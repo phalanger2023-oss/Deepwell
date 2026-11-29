@@ -352,44 +352,87 @@ export function startNotionComments(userId, token, opts = {}) {
   return job;
 }
 
+const normTitle = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Rattache les commentaires Notion aux pages DeepWell EXISTANTES, sans rien réimporter :
+ *  - la page Notion est retrouvée par son identifiant Notion si elle a été importée, sinon par son NOM (insensible à la casse et aux accents) ;
+ *  - un nom qui existe en plusieurs exemplaires côté DeepWell est ignoré (signalé) plutôt que de deviner ;
+ *  - commentaires de blocs : le bloc DeepWell est retrouvé par son texte exact ; sinon le commentaire est posé sur la page, avec le texte du bloc en citation.
+ */
 async function runComments(job, userId, token, withBlocks) {
   const n = new Notion(token), log = (m) => job.log.push(m);
-  const pages = db.prepare("SELECT id,notion_id,title FROM pages WHERE owner_id=? AND notion_id IS NOT NULL AND archived=0 ORDER BY created_at").all(userId);
-  if (!pages.length) throw new Error("Aucune page importée de Notion : lancez d'abord l'import complet.");
-  const targets = []; // { page, blockId|null, notionId }
-  for (const p of pages) {
-    targets.push({ page: p.id, title: p.title, block: null, notion: p.notion_id });
-    if (withBlocks) for (const b of db.prepare(`SELECT id,notion_id FROM blocks WHERE page_id=? AND notion_id IS NOT NULL AND type IN (${COMMENTABLE.map(() => '?').join(',')})`).all(p.id, ...COMMENTABLE)) targets.push({ page: p.id, title: p.title, block: b.id, notion: b.notion_id });
-  }
-  job.progress.total = targets.length;
-  log(`${pages.length} page(s) à lire${withBlocks ? `, ${targets.length - pages.length} bloc(s) de texte compris` : ''}.`);
+  const mine = db.prepare("SELECT id,notion_id,title FROM pages WHERE owner_id=? AND archived=0 AND kind IN ('page','database')").all(userId);
+  if (!mine.length) throw new Error('Aucune page dans DeepWell.');
+  const byNotion = new Map(mine.filter((p) => p.notion_id).map((p) => [p.notion_id, p])), byTitle = new Map();
+  for (const p of mine) { const k = normTitle(p.title); if (k) byTitle.set(k, [...(byTitle.get(k) || []), p]); }
+
+  const found = [];
+  for await (const it of n.paginate('/search', 'POST', { filter: { property: 'object', value: 'page' } })) if (!it.archived && !it.in_trash) found.push(it);
+  if (!found.length) throw new Error('Aucune page visible. Dans Notion : ouvrez la page racine → ••• → Connexions → ajoutez votre intégration.');
+  const titleOf = (it) => plain(Object.values(it.properties || {}).find((p) => p.type === 'title')?.title);
+  job.progress.total = found.length;
+  log(`${found.length} page(s) Notion visibles par l'intégration, ${mine.length} page(s) dans DeepWell.`);
+
   const findByNotion = db.prepare('SELECT id FROM comments WHERE page_id=? AND notion_id=?');
-  const ins = db.prepare('INSERT INTO comments(id,page_id,block_id,parent_id,author_id,author_name,body,quote,resolved,notion_id,created_at,updated_at) VALUES(?,?,?,?,NULL,?,?,\'\',0,?,?,?)');
-  let denied = 0;
-  for (const t of targets) {
-    job.progress.done++;
-    let list = [];
-    try { for await (const c of n.paginate(`/comments?block_id=${t.notion}`)) list.push(c); }
-    catch (e) {
-      if (e.status === 403 && /comment/i.test(e.message)) { throw new Error("L'intégration Notion n'a pas la capacité « Lire les commentaires » : activez-la sur notion.so/my-integrations puis relancez."); }
-      if (e.status === 404 || e.status === 403) { if (!t.block && ++denied <= 5) { job.counts.warnings++; log(`« ${t.title || 'Sans titre'} » : page inaccessible à l'intégration.`); } continue; }
-      job.counts.warnings++; log(`« ${t.title || 'Sans titre'} » : ${e.message}`); continue;
+  const ins = db.prepare('INSERT INTO comments(id,page_id,block_id,parent_id,author_id,author_name,body,quote,resolved,notion_id,created_at,updated_at) VALUES(?,?,?,?,NULL,?,?,?,0,?,?,?)');
+  const blocksOf = db.prepare('SELECT id,type,text FROM blocks WHERE page_id=?');
+  const unmatched = [], dups = [];
+  /** Enregistre une liste de commentaires Notion (fils reconstruits). `block` : bloc local ; `quote` : texte cité. */
+  const save = (page, block, quote, list) => tx(() => {
+    const roots = new Map();
+    for (const c of list) {
+      const had = findByNotion.get(page, c.id), disc = c.discussion_id || c.id;
+      if (had) { job.counts.skipped++; if (!roots.has(disc)) roots.set(disc, had.id); continue; }
+      const id = uid(), parent = roots.get(disc) || null;
+      if (!parent) roots.set(disc, id);
+      const t0 = Date.parse(c.created_time) || now();
+      ins.run(id, page, block, parent, c.created_by?.name || 'Notion', plain(c.rich_text) || '(commentaire vide)', parent ? '' : (quote || '').slice(0, 300), c.id, t0, Date.parse(c.last_edited_time) || t0);
+      parent ? job.counts.replies++ : job.counts.comments++;
     }
-    if (!list.length) continue;
-    t.block ? job.counts.blocks++ : job.counts.pages++;
-    const roots = new Map(); // discussion_id -> id local du premier commentaire du fil
-    tx(() => {
-      for (const c of list) {
-        const had = findByNotion.get(t.page, c.id);
-        const disc = c.discussion_id || c.id;
-        if (had) { job.counts.skipped++; if (!roots.has(disc)) roots.set(disc, had.id); continue; }
-        const id = uid(), parent = roots.get(disc) || null;
-        if (!parent) roots.set(disc, id);
-        const t0 = Date.parse(c.created_time) || now();
-        ins.run(id, t.page, t.block, parent, c.created_by?.name || 'Notion', plain(c.rich_text) || '(commentaire vide)', c.id, t0, Date.parse(c.last_edited_time) || t0);
-        parent ? job.counts.replies++ : job.counts.comments++;
-      }
-    });
+  });
+  const list = async (id) => {
+    const out = [];
+    try { for await (const c of n.paginate(`/comments?block_id=${id}`)) out.push(c); }
+    catch (e) {
+      if (e.status === 403 && /comment/i.test(e.message)) throw new Error("L'intégration Notion n'a pas la capacité « Lire les commentaires » : activez-la sur notion.so/my-integrations puis relancez.");
+      if (e.status === 404 || e.status === 403) return [];
+      job.counts.warnings++; log(e.message); return [];
+    }
+    return out;
+  };
+  /** Blocs d'une page Notion (récursif, sauf sous-pages et bases) avec leur texte. */
+  async function* notionBlocks(id, depth = 0) {
+    let kids; try { kids = []; for await (const b of n.paginate(`/blocks/${id}/children`)) kids.push(b); } catch { return; }
+    for (const b of kids) {
+      if (COMMENTABLE.includes(b.type)) yield { id: b.id, type: b.type, text: plain(b[b.type]?.rich_text) };
+      if (b.has_children && depth < 6 && !['child_page', 'child_database'].includes(b.type)) yield* notionBlocks(b.id, depth + 1);
+    }
   }
+
+  for (const it of found) {
+    job.progress.done++;
+    const title = titleOf(it) || '';
+    let page = byNotion.get(it.id);
+    if (!page) {
+      const cands = byTitle.get(normTitle(title)) || [];
+      if (cands.length === 1) page = cands[0];
+      else if (cands.length > 1) { dups.push(title); continue; }
+      else { if (normTitle(title)) unmatched.push(title); continue; }
+    }
+    const pl = await list(it.id);
+    if (pl.length) { save(page.id, null, '', pl); job.counts.pages++; }
+    if (!withBlocks) continue;
+    const local = blocksOf.all(page.id);
+    for await (const nb of notionBlocks(it.id)) {
+      const cl = await list(nb.id); if (!cl.length) continue;
+      const key = normTitle(nb.text), hit = key ? local.filter((b) => normTitle(b.text) === key) : [];
+      if (hit.length === 1) { save(page.id, hit[0].id, nb.text, cl); job.counts.blocks++; }
+      else { save(page.id, null, nb.text, cl); job.counts.unsupported++; } // bloc introuvable ou ambigu : le commentaire va sur la page, avec le texte cité
+    }
+  }
+  if (dups.length) { job.counts.warnings += dups.length; log(`${dups.length} page(s) ignorée(s) car plusieurs pages DeepWell portent le même nom : ${dups.slice(0, 8).join(' · ')}${dups.length > 8 ? '…' : ''}`); }
+  if (unmatched.length) { job.counts.missing = unmatched.length; log(`${unmatched.length} page(s) Notion sans page du même nom dans DeepWell (ignorées) : ${unmatched.slice(0, 8).join(' · ')}${unmatched.length > 8 ? '…' : ''}`); }
+  if (job.counts.unsupported) log(`${job.counts.unsupported} commentaire(s) de bloc posés sur la page (bloc introuvable ou texte modifié), avec le texte du bloc en citation.`);
   log(`${job.counts.comments} commentaire(s) et ${job.counts.replies} réponse(s) ajouté(s), ${job.counts.skipped} déjà présent(s).`);
 }

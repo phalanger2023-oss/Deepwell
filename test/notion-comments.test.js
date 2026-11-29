@@ -15,14 +15,19 @@ async function api(method, url, body) {
   const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; } return { status: r.status, body: j };
 }
 const cm = (id, disc, text, who = 'Alice') => ({ id, discussion_id: disc, created_time: '2026-05-01T10:00:00.000Z', last_edited_time: '2026-05-01T10:00:00.000Z', created_by: { name: who }, rich_text: [{ plain_text: text }] });
-const DATA = { 'page-n1': [cm('c1', 'd1', 'Premier'), cm('c2', 'd1', 'Réponse', 'Bob'), cm('c3', 'd2', 'Autre fil')], 'blk-n1': [cm('c4', 'd3', 'Sur le bloc')] };
+const DATA = { 'page-n1': [cm('c1', 'd1', 'Premier'), cm('c2', 'd1', 'Réponse', 'Bob'), cm('c3', 'd2', 'Autre fil')], 'blk-n1': [cm('c4', 'd3', 'Sur le bloc')], 'blk-n2': [cm('c5', 'd4', 'Bloc modifié')] };
+const NP = (id, title) => ({ object: 'page', id, properties: { Name: { type: 'title', title: [{ plain_text: title }] } } });
+const PAGES = [NP('page-n1', 'IMPORTÉE'), NP('page-n2', 'Doublon'), NP('page-n3', 'Absente de DeepWell')];
+const BLOCKS = { 'page-n1': [{ id: 'blk-n1', type: 'paragraph', paragraph: { rich_text: [{ plain_text: 'Du texte' }] } }, { id: 'blk-n2', type: 'paragraph', paragraph: { rich_text: [{ plain_text: 'Texte qui a changé' }] } }] };
 
 before(async () => {
   notion = http.createServer((req, res) => {
-    const id = new URL(req.url, 'http://x').searchParams.get('block_id');
-    if (denyAll) { res.statusCode = 403; return res.end(JSON.stringify({ message: 'Insufficient permissions for this endpoint: comment read' })); }
+    const u = new URL(req.url, 'http://x');
     res.setHeader('content-type', 'application/json');
-    if (!(id in DATA) && id !== 'page-n2') { res.statusCode = 404; return res.end('{}'); }
+    if (denyAll && u.pathname.endsWith('/comments')) { res.statusCode = 403; return res.end(JSON.stringify({ message: 'Insufficient permissions for this endpoint: comment read' })); }
+    if (u.pathname.endsWith('/search')) return res.end(JSON.stringify({ results: PAGES, has_more: false }));
+    const kids = u.pathname.match(/blocks\/([^/]+)\/children/); if (kids) return res.end(JSON.stringify({ results: BLOCKS[kids[1]] || [], has_more: false }));
+    const id = u.searchParams.get('block_id');
     res.end(JSON.stringify({ results: DATA[id] || [], has_more: false }));
   });
   await new Promise((r) => notion.listen(0, '127.0.0.1', r));
@@ -36,30 +41,29 @@ after(() => { server?.close(); notion?.close(); fs.rmSync(dir, { recursive: true
 
 async function waitJob(id) { for (let i = 0; i < 100; i++) { const j = (await api('GET', '/api/import/' + id)).body; if (j.status !== 'running') return j; await new Promise((r) => setTimeout(r, 50)); } throw new Error('délai'); }
 
-test('commentaires Notion : fils reconstruits, blocs optionnels, sans doublon', async () => {
-  const { db, uid, now } = await import('../server/db.js');
+test('commentaires Notion rattachés par nom aux pages existantes', async () => {
+  const { db, now } = await import('../server/db.js');
   const u = db.prepare('SELECT id FROM users').get(), t = now();
-  db.prepare("INSERT INTO pages(id,owner_id,kind,title,notion_id,created_at,updated_at) VALUES('p1',?,'page','Importée','page-n1',?,?)").run(u.id, t, t);
-  db.prepare("INSERT INTO pages(id,owner_id,kind,title,notion_id,created_at,updated_at) VALUES('p2',?,'page','Sans commentaire','page-n2',?,?)").run(u.id, t, t);
-  db.prepare("INSERT INTO blocks(id,page_id,type,content,text,position,notion_id,created_at,updated_at) VALUES('b1','p1','paragraph','{}','Du texte',0,'blk-n1',?,?)").run(t, t);
+  const P = db.prepare("INSERT INTO pages(id,owner_id,kind,title,created_at,updated_at) VALUES(?,?,'page',?,?,?)");
+  P.run('p1', u.id, 'Importée', t, t); P.run('d1', u.id, 'doublon', t, t); P.run('d2', u.id, 'Doublon ', t, t);
+  db.prepare("INSERT INTO blocks(id,page_id,type,content,text,position,created_at,updated_at) VALUES('b1','p1','paragraph','{}','Du texte',0,?,?)").run(t, t);
 
   let r = await api('POST', '/api/import/notion-comments', { token: 'secret_x' }); assert.equal(r.status, 200);
   let j = await waitJob(r.body.id); assert.equal(j.status, 'done', j.error);
-  let rows = db.prepare('SELECT * FROM comments WHERE page_id=\'p1\' ORDER BY created_at, notion_id').all();
-  assert.equal(rows.length, 3, 'pages seules : 3 commentaires'); // c1,c2,c3
-  const c1 = rows.find((x) => x.notion_id === 'c1'), c2 = rows.find((x) => x.notion_id === 'c2'), c3 = rows.find((x) => x.notion_id === 'c3');
-  assert.equal(c1.parent_id, null); assert.equal(c2.parent_id, c1.id, 'la réponse pointe sur la racine du fil'); assert.equal(c3.parent_id, null);
-  assert.equal(c2.author_name, 'Bob'); assert.equal(c1.block_id, null);
-  assert.equal(j.counts.comments, 2); assert.equal(j.counts.replies, 1);
+  let rows = db.prepare("SELECT * FROM comments WHERE page_id='p1'").all();
+  assert.equal(rows.length, 3, 'page retrouvée par son nom malgré casse et accents');
+  const c1 = rows.find((x) => x.notion_id === 'c1'), c2 = rows.find((x) => x.notion_id === 'c2');
+  assert.equal(c1.parent_id, null); assert.equal(c2.parent_id, c1.id); assert.equal(c2.author_name, 'Bob');
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM comments WHERE page_id IN ('d1','d2')").get().c, 0, 'nom en double : on ne devine pas');
+  assert.equal(j.counts.missing, 1); assert.ok(j.log.some((l) => /plusieurs pages DeepWell/.test(l)));
 
-  // relance avec les blocs : ajoute seulement le commentaire de bloc
   r = await api('POST', '/api/import/notion-comments', { token: 'secret_x', blocks: true }); j = await waitJob(r.body.id);
-  rows = db.prepare('SELECT * FROM comments WHERE page_id=\'p1\'').all(); assert.equal(rows.length, 4);
-  assert.equal(rows.find((x) => x.notion_id === 'c4').block_id, 'b1'); assert.equal(j.counts.skipped, 3);
+  rows = db.prepare("SELECT * FROM comments WHERE page_id='p1'").all(); assert.equal(rows.length, 5);
+  assert.equal(rows.find((x) => x.notion_id === 'c4').block_id, 'b1', 'bloc retrouvé par son texte');
+  const c5 = rows.find((x) => x.notion_id === 'c5'); assert.equal(c5.block_id, null); assert.equal(c5.quote, 'Texte qui a changé', 'bloc introuvable : sur la page, texte cité');
+  assert.equal(j.counts.skipped, 3);
 
-  // intégration sans la capacité « commentaires »
   denyAll = true; r = await api('POST', '/api/import/notion-comments', { token: 'secret_x' }); j = await waitJob(r.body.id);
   assert.equal(j.status, 'error'); assert.match(j.error, /Lire les commentaires/); denyAll = false;
-  // jeton manquant
   assert.equal((await api('POST', '/api/import/notion-comments', {})).status, 400);
 });

@@ -15,7 +15,7 @@ export const RELEASES = [
       'Connexions : recherche libre (IP, compte, e-mail, page, appareil, ville, pays, type d’événement), filtre par type d’événement, période réglable ; clic sur un compte = ses pages consultées (nombre de visites, temps passé, dernière visite) et ses dernières connexions.',
       'Suivi de liens : clic droit sur un lien d’une page (administrateur) → « Suivre les clics sur ce lien ». Chaque clic est enregistré avec qui, quand, IP et position estimée — y compris pour les visiteurs d’un lien public.',
       'Statistiques de la page (administrateur, menu ••• de la page) : consultations, visiteurs distincts, temps total et moyen, courbe par jour, qui consulte (avec IP et position), clics sur les liens suivis, commentaires, versions et auteurs des modifications.',
-      'Import Notion — commentaires : nouveau bouton « Importer les commentaires » (Réglages → Import Notion) qui complète les pages déjà importées avec les commentaires Notion, fils de discussion reconstruits, sans doublon, et en option les commentaires attachés aux blocs.',
+      'Import Notion — commentaires : nouveau bouton « Importer les commentaires » (Réglages → Import Notion) qui pose les commentaires Notion sur les pages DeepWell existantes, retrouvées par leur nom, sans rien réimporter ni perdre tes modifications. Fils de discussion reconstruits, sans doublon, et en option les commentaires attachés aux blocs (bloc retrouvé par son texte, sinon commentaire sur la page avec le texte cité).',
       'Flèche gauche (et droite) dans l’éditeur : au bord d’un bloc, le curseur passe au bloc voisin au lieu de se perdre dans une zone vide.',
     ],
     ameliorations: [
