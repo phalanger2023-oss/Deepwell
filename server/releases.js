@@ -14,6 +14,7 @@ export const RELEASES = [
     ],
     ameliorations: [
       'Import des commentaires Notion : avec l’option « commentaires attachés au texte », le mot ou la phrase commentés dans Notion sont retrouvés et surlignés dans DeepWell. Les commentaires déjà importés sont complétés au passage, sans doublon.',
+      'Import des commentaires Notion : nouvelle case « Éviter les doublons » (cochée par défaut). Un commentaire identique (même texte, même auteur) déjà présent n’est pas recréé : il est rattaché à Notion, ce qui permet de relancer l’import sans risque.',
       'Texte commenté : en passant la souris dessus, une bulle affiche l’auteur et le début du commentaire ; un clic ouvre la discussion.',
     ],
     corrections: [],

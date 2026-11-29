@@ -345,7 +345,7 @@ const COMMENTABLE = ['paragraph', 'heading_1', 'heading_2', 'heading_3', 'bullet
 export function startNotionComments(userId, token, opts = {}) {
   const job = { id: uid(), kind: 'notion-comments', status: 'running', startedAt: now(), log: [], counts: { pages: 0, blocks: 0, comments: 0, replies: 0, skipped: 0, warnings: 0, files: 0, databases: 0, unsupported: 0, missing: 0 }, progress: { done: 0, total: 0 } };
   jobs.set(job.id, job);
-  runComments(job, userId, token, !!opts.blocks).then(
+  runComments(job, userId, token, !!opts.blocks, opts.dedupe !== false).then(
     () => { job.status = 'done'; job.log.push('Import des commentaires terminé.'); },
     (e) => { job.status = 'error'; job.error = e.message; job.log.push(`Erreur : ${e.message}`); },
   );
@@ -384,7 +384,7 @@ const normTitle = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(
  *  - commentaires de blocs : le bloc DeepWell est retrouvé par son texte exact ; sinon le commentaire est posé sur la page, avec le texte du bloc en citation.
  */
 const MD_VERSION = '2026-03-11';
-async function runComments(job, userId, token, withBlocks) {
+async function runComments(job, userId, token, withBlocks, dedupe = true) {
   let mdWarned = false;
   const n = new Notion(token), log = (m) => job.log.push(m);
   const mine = db.prepare("SELECT id,notion_id,title FROM pages WHERE owner_id=? AND archived=0 AND kind IN ('page','database')").all(userId);
@@ -400,6 +400,11 @@ async function runComments(job, userId, token, withBlocks) {
   log(`${found.length} page(s) Notion visibles par l'intégration, ${mine.length} page(s) dans DeepWell.`);
 
   const findByNotion = db.prepare('SELECT id,parent_id,anchor FROM comments WHERE page_id=? AND notion_id=?');
+  // même texte, même auteur (ou même heure) et pas encore relié à Notion : c'est le même commentaire (import précédent, saisie à la main)
+  const sameBody = db.prepare('SELECT id,parent_id,anchor,author_name,created_at FROM comments WHERE page_id=? AND notion_id IS NULL AND body=?');
+  const adopt = db.prepare('UPDATE comments SET notion_id=? WHERE id=? AND notion_id IS NULL');
+  const nk = (t) => String(t ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  const twin = (page, c, body) => sameBody.all(page, body).find((r) => nk(r.author_name) === nk(c.created_by?.name || 'Notion') || r.created_at === (Date.parse(c.created_time) || -1));
   const setAnchor = db.prepare('UPDATE comments SET block_id=?, quote=?, anchor=? WHERE id=? AND parent_id IS NULL AND anchor IS NULL AND notion_id IS NOT NULL');
   const ins = db.prepare('INSERT INTO comments(id,page_id,block_id,parent_id,author_id,author_name,body,quote,anchor,resolved,notion_id,created_at,updated_at) VALUES(?,?,?,?,NULL,?,?,?,?,0,?,?,?)');
   const blocksOf = db.prepare('SELECT id,type,text FROM blocks WHERE page_id=?');
@@ -408,7 +413,9 @@ async function runComments(job, userId, token, withBlocks) {
   const save = (page, block, quote, list, anchor = null) => tx(() => {
     const roots = new Map();
     for (const c of list) {
-      const had = findByNotion.get(page, c.id), disc = c.discussion_id || c.id;
+      const body = plain(c.rich_text) || '(commentaire vide)', disc = c.discussion_id || c.id;
+      let had = findByNotion.get(page, c.id);
+      if (!had && dedupe) { const tw = twin(page, c, body); if (tw) { adopt.run(c.id, tw.id); had = tw; job.counts.merged = (job.counts.merged || 0) + 1; } } // doublon évité : l'existant est rattaché à Notion
       if (had) {
         job.counts.skipped++; if (!roots.has(disc)) roots.set(disc, had.id);
         if (anchor != null && !had.parent_id && had.anchor == null && block && setAnchor.run(block, (quote || '').slice(0, 300), anchor, had.id).changes) job.counts.anchored = (job.counts.anchored || 0) + 1; // commentaire déjà importé : on lui ajoute seulement sa plage de texte
@@ -417,7 +424,7 @@ async function runComments(job, userId, token, withBlocks) {
       const id = uid(), parent = roots.get(disc) || null;
       if (!parent) roots.set(disc, id);
       const t0 = Date.parse(c.created_time) || now();
-      ins.run(id, page, block, parent, c.created_by?.name || 'Notion', plain(c.rich_text) || '(commentaire vide)', parent ? '' : (quote || '').slice(0, 300), parent ? null : anchor, c.id, t0, Date.parse(c.last_edited_time) || t0);
+      ins.run(id, page, block, parent, c.created_by?.name || 'Notion', body, parent ? '' : (quote || '').slice(0, 300), parent ? null : anchor, c.id, t0, Date.parse(c.last_edited_time) || t0);
       parent ? job.counts.replies++ : job.counts.comments++;
     }
   });
@@ -473,5 +480,6 @@ async function runComments(job, userId, token, withBlocks) {
   if (unmatched.length) { job.counts.missing = unmatched.length; log(`${unmatched.length} page(s) Notion sans page du même nom dans DeepWell (ignorées) : ${unmatched.slice(0, 8).join(' · ')}${unmatched.length > 8 ? '…' : ''}`); }
   if (job.counts.unsupported) log(`${job.counts.unsupported} commentaire(s) de bloc posés sur la page (bloc introuvable ou texte modifié), avec le texte du bloc en citation.`);
   if (withBlocks) log(`${job.counts.highlighted || 0} commentaire(s) rattaché(s) à leur mot ou phrase (surlignés), ${job.counts.anchored || 0} déjà importé(s) complété(s).`);
+  if (job.counts.merged) log(`${job.counts.merged} commentaire(s) identique(s) déjà présent(s) : pas de doublon, rattachés à Notion.`);
   log(`${job.counts.comments} commentaire(s) et ${job.counts.replies} réponse(s) ajouté(s), ${job.counts.skipped} déjà présent(s).`);
 }

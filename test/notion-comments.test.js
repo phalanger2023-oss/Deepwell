@@ -49,10 +49,13 @@ test('commentaires Notion rattachés par nom aux pages existantes', async () => 
   P.run('p1', u.id, 'Importée', t, t); P.run('d1', u.id, 'doublon', t, t); P.run('d2', u.id, 'Doublon ', t, t);
   db.prepare("INSERT INTO blocks(id,page_id,type,content,text,position,created_at,updated_at) VALUES('b1','p1','paragraph','{}','Du texte',0,?,?)").run(t, t);
 
+  // commentaire identique déjà présent (saisi à la main / ancien import) : ne doit pas être dupliqué
+  db.prepare("INSERT INTO comments(id,page_id,block_id,parent_id,author_id,author_name,body,quote,resolved,created_at,updated_at) VALUES('loc1','p1',NULL,NULL,NULL,'alice','Premier','',0,?,?)").run(t, t);
   let r = await api('POST', '/api/import/notion-comments', { token: 'secret_x' }); assert.equal(r.status, 200);
   let j = await waitJob(r.body.id); assert.equal(j.status, 'done', j.error);
   let rows = db.prepare("SELECT * FROM comments WHERE page_id='p1'").all();
   assert.equal(rows.length, 3, 'page retrouvée par son nom malgré casse et accents');
+  assert.equal(j.counts.merged, 1); assert.equal(rows.find((x) => x.id === 'loc1').notion_id, 'c1', 'doublon rattaché, pas recréé');
   const c1 = rows.find((x) => x.notion_id === 'c1'), c2 = rows.find((x) => x.notion_id === 'c2');
   assert.equal(c1.parent_id, null); assert.equal(c2.parent_id, c1.id); assert.equal(c2.author_name, 'Bob');
   assert.equal(db.prepare("SELECT COUNT(*) c FROM comments WHERE page_id IN ('d1','d2')").get().c, 0, 'nom en double : on ne devine pas');

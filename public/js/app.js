@@ -1357,10 +1357,10 @@ async function tabImport(p) {
     try { const { id } = await api.post('/api/import/notion', { token: token.value.trim(), overwrite: overwrite.checked }); token.value = ''; await follow(id); }
     catch (e) { toast(e.message, 'error'); }
   };
-  const cToken = h('input', { class: 'input', type: 'password', placeholder: 'secret_… ou ntn_…', autocomplete: 'off' }), cBlocks = h('input', { type: 'checkbox' });
+  const cToken = h('input', { class: 'input', type: 'password', placeholder: 'secret_… ou ntn_…', autocomplete: 'off' }), cBlocks = h('input', { type: 'checkbox' }), cDedupe = h('input', { type: 'checkbox', checked: true });
   const startComments = async () => {
     if (!cToken.value.trim()) return;
-    try { const { id } = await api.post('/api/import/notion-comments', { token: cToken.value.trim(), blocks: cBlocks.checked }); cToken.value = ''; await follow(id); }
+    try { const { id } = await api.post('/api/import/notion-comments', { token: cToken.value.trim(), blocks: cBlocks.checked, dedupe: cDedupe.checked }); cToken.value = ''; await follow(id); }
     catch (e) { toast(e.message, 'error'); }
   };
   const zip = h('input', { type: 'file', accept: '.zip' });
@@ -1385,6 +1385,7 @@ async function tabImport(p) {
     h('p', { class: 'muted' }, 'Pose les commentaires de vos pages Notion sur vos pages DeepWell existantes, sans rien réimporter : vos modifications sont conservées. Les pages sont retrouvées par leur nom (sans tenir compte des majuscules ni des accents) ; un nom en double côté DeepWell est ignoré et signalé. Fils de discussion reconstruits, aucun doublon si vous relancez. Les pages doivent être partagées avec l’intégration Notion, et la capacité « Lire les commentaires » cochée ; l’API ne donne que les commentaires non résolus.'),
     h('div', { class: 'share-row' }, cToken, h('button', { class: 'btn', onclick: startComments }, 'Importer les commentaires')),
     h('label', { class: 'check overwrite' }, cBlocks, h('span', {}, 'Aussi les commentaires attachés au texte (discussions en ligne) — nettement plus long. Le mot ou la phrase commentés sont surlignés comme dans Notion (déjà importés : ils sont complétés, sans doublon). Si le bloc est introuvable, le commentaire va sur la page avec le texte cité.')),
+    h('label', { class: 'check overwrite' }, cDedupe, h('span', {}, 'Éviter les doublons : un commentaire identique (même texte, même auteur) déjà présent n’est pas recréé, il est simplement rattaché à Notion.')),
     h('h3', {}, '2. Import du ZIP d’export Notion (Markdown & CSV)'),
     h('p', { class: 'muted' }, 'Sans jeton : Notion → Paramètres → Exporter tout le contenu → « Markdown & CSV » (incluez les sous-pages). Plus simple mais moins fidèle : l’export Notion lui-même perd les types exacts de propriétés, les couleurs, les mentions et les vues.'),
     h('div', { class: 'share-row' }, zip, h('button', { class: 'btn', onclick: async () => { if (!zip.files[0]) return; try { const { id } = await api.importZip(zip.files[0]); await follow(id); } catch (e) { toast(e.message, 'error'); } } }, 'Importer le ZIP')),

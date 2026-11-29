@@ -126,7 +126,7 @@ app.post('/api/import/notion', requireAuth, (req, res) => {
 app.post('/api/import/notion-comments', requireAuth, (req, res) => {
   const token = String(req.body?.token || '').trim();
   if (!token) return res.status(400).json({ error: 'Jeton d’intégration Notion requis' });
-  res.json({ id: startNotionComments(req.user.id, token, { blocks: req.body?.blocks === true }).id });
+  res.json({ id: startNotionComments(req.user.id, token, { blocks: req.body?.blocks === true, dedupe: req.body?.dedupe !== false }).id });
 });
 app.post('/api/import/zip', requireAuth, express.raw({ type: () => true, limit: `${process.env.MAX_UPLOAD_MB || 500}mb` }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'ZIP manquant' });
