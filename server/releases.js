@@ -6,6 +6,16 @@
  */
 export const RELEASES = [
   {
+    version: '3.0.3', date: '2026-11-29',
+    nouveautes: [
+      'Cadres qui contiennent des blocs : dans un cadre, Entrée sur le titre ouvre une ligne dans le cadre, et tous les blocs et commandes « / » y fonctionnent (titres, listes, images, cadres imbriqués…). Entrée sur une ligne vide en fin de cadre en sort.',
+      'Déplacer des blocs dans un cadre : glisser un bloc sur la moitié basse d’un cadre (trait en pointillés) le range dedans.',
+      'Encadrer la sélection : après Ctrl+clic sur plusieurs blocs, le bouton « Encadrer » les met dans un nouveau cadre ; le menu d’un bloc propose aussi « Mettre dans un cadre » et, pour un cadre, « Retirer le cadre (garder le contenu) ». Tout s’annule avec Ctrl+Z.',
+    ],
+    ameliorations: [],
+    corrections: [],
+  },
+  {
     version: '3.0.2', date: '2026-11-27',
     nouveautes: [
       'Nouvelle ligne avec propriétés : dans une base de données, le bouton crayon à côté de « Nouveau » ouvre un écran de création où l’on choisit le titre, les propriétés et, si la base en a, un modèle (copie des propriétés et du contenu) avant de créer la ligne, avec correcteur orthographique dans les champs texte.',

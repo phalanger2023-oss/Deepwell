@@ -351,7 +351,10 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     el.append(row);
     if (node.type === 'column_list' || node.type === 'table') return el; // leurs enfants sont rendus par le bloc lui-même
     const k = kids(node, !isTog || open);
-    if (k) el.append(k);
+    if (k) {
+      if (node.type === 'callout') { el.classList.add('has-kids'); k.classList.add('callout-body'); const bg = c.color?.endsWith('_background') ? colorClass(c.color) : ''; if (bg) k.classList.add(bg); } // le cadre entoure son titre ET son contenu
+      el.append(k);
+    }
     if (node.type === 'table_of_contents') queueMicrotask(() => buildToc(el));
     return el;
   }
@@ -434,6 +437,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       () => { removeNode(node.id); if (!tree.length) tree.push(newBlock('paragraph')); render(); changed(); })));
     if (node.type === 'button') m.append(item('settings-2', 'Configurer le bouton', () => configureButton(node)));
     if (node.type === 'child_database') m.append(item(node.content.no_preview ? 'table' : 'eye-off', node.content.no_preview ? 'Afficher l’aperçu de la base' : 'Masquer l’aperçu (garder le lien)', () => { node.content.no_preview = node.content.no_preview ? undefined : true; if (!node.content.no_preview) delete node.content.no_preview; render({ id: node.id }); changed(); }));
+    if (editable && node.type === 'callout' && node.children.length) m.append(item('box', 'Retirer le cadre (garder le contenu)', () => { const f = unwrapFrame(node); render(f ? { id: f.id } : undefined); changed(); }));
+    else if (editable && node.type !== 'column_list') m.append(item('box', 'Mettre dans un cadre', () => { const f = wrapInFrame([node]); if (f) { render({ id: f.id }); changed(); } }));
     m.append(item('copy', 'Dupliquer', () => { const i = info(node.id); i.arr.splice(i.i + 1, 0, cloneNode(node)); render({ id: node.id }); changed(); }));
     if (hooks.commentBlock) m.append(item('message-square-plus', 'Commenter', () => hooks.commentBlock(node.id, label, nodePlain(node))));
     if (nodePlain(node)) m.append(item('text', 'Copier le texte', () => navigator.clipboard?.writeText(nodePlain(node)).then(() => toast('Texte copié'))));
@@ -538,6 +543,25 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   }
   function insertAfter(id, nb) { const i = info(id); i.arr.splice(i.i + 1, 0, nb); }
   function removeNode(id) { const i = info(id); i.arr.splice(i.i, 1); }
+  /** Met les blocs `nodes` (même niveau) dans un nouveau cadre ; renvoie le cadre, ou null. */
+  function wrapInFrame(nodes) {
+    const infos = nodes.map((n) => info(n.id)).filter(Boolean).sort((a, b) => a.i - b.i);
+    if (!infos.length) return null;
+    if (infos.some((x) => x.arr !== infos[0].arr)) { toast('Pour les encadrer, sélectionne des blocs du même niveau'); return null; }
+    const arr = infos[0].arr, at = infos[0].i, frame = newBlock('callout');
+    for (let k = infos.length - 1; k >= 0; k--) arr.splice(infos[k].i, 1);
+    frame.children = infos.map((x) => x.node);
+    arr.splice(at, 0, frame);
+    return frame;
+  }
+  /** Retire le cadre en gardant son contenu (le titre devient un paragraphe s'il n'est pas vide). */
+  function unwrapFrame(node) {
+    const i = info(node.id); if (!i) return;
+    const out = [];
+    if (nodePlain(node).trim()) { const p = newBlock('paragraph'); p.content.rich_text = node.content.rich_text; out.push(p); }
+    i.arr.splice(i.i, 1, ...out, ...node.children);
+    return out[0] || node.children[0];
+  }
   function indent(id) {
     const i = info(id); if (!i || i.i === 0) return false;
     const prev = i.arr[i.i - 1]; i.arr.splice(i.i, 1); prev.children.push(i.node); opened.add(prev.id); return true;
@@ -547,11 +571,12 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const p = info(i.parent.id); i.arr.splice(i.i, 1); p.arr.splice(p.i + 1, 0, i.node); return true;
   }
   const flatText = () => $$('.txt', host).filter((e) => !e.closest('.media, .tbl-tools') && !e.classList.contains('cap') && !e.classList.contains('cell'));
-  function moveBlock(id, targetId, after) {
+  function moveBlock(id, targetId, after, inside) {
     const src = info(id), tgt = info(targetId);
     if (!src || !tgt || id === targetId) return;
     if (blockEl(id)?.contains(blockEl(targetId))) return;
     src.arr.splice(src.i, 1);
+    if (inside && tgt.node.type === 'callout') { tgt.node.children.unshift(src.node); render({ id }); changed(); return; } // déposé DANS le cadre, en premier
     const t2 = info(targetId); // indices ont pu changer ; on recalcule
     const arr = t2.arr, i = arr.indexOf(t2.node);
     arr.splice(after ? i + 1 : i, 0, src.node);
@@ -904,7 +929,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       const text = nbsp(el.textContent);
       if (SC_TYPES.has(node.type) && /^---+$/.test(text) && collapsed && !(node.children || []).length) { convert(node, 'divider'); const nb = newBlock('paragraph'); insertAfter(node.id, nb); render({ id: nb.id }); changed(); return; }
       if (node.type === 'paragraph' && /^```\w*$/.test(text) && collapsed) { const lang = text.slice(3); convert(node, 'code'); if (lang) node.content.language = LANGS.includes(lang) ? lang : 'plain text'; render({ id: node.id }); changed(); return; }
-      if (!text && ['bulleted_list_item', 'numbered_list_item', 'to_do', 'quote', 'callout', 'toggle'].includes(node.type)) {
+      const lastInFrame = (() => { const i = info(node.id); return node.type === 'paragraph' && i?.parent?.type === 'callout' && i.i === i.arr.length - 1 && !node.children.length; })();
+      if (!text && (['bulleted_list_item', 'numbered_list_item', 'to_do', 'quote', 'toggle'].includes(node.type) || lastInFrame)) {
         if (info(node.id).parent && outdent(node.id)) render({ id: node.id }); else { convert(node, 'paragraph'); render({ id: node.id }); }
         changed(); return;
       }
@@ -914,7 +940,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       const nb = newBlock(cont ? node.type : 'paragraph');
       nb.content.rich_text = b;
       if (node.type === 'to_do') nb.content.checked = false;
-      if ((cont || node.type === 'toggle') && (node.children.length || node.type === 'toggle' && opened.has(node.id))) { node.children.unshift(nb); if (node.type === 'toggle') opened.add(node.id); }
+      if (node.type === 'callout') node.children.unshift(nb); // Entrée dans le titre d'un cadre : on passe dans son corps
+      else if ((cont || node.type === 'toggle') && (node.children.length || node.type === 'toggle' && opened.has(node.id))) { node.children.unshift(nb); if (node.type === 'toggle') opened.add(node.id); }
       else insertAfter(node.id, nb);
       render({ id: nb.id, offset: 'start' }); changed(); return;
     }
@@ -1066,15 +1093,16 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const target = e.target.closest?.('.block'); if (!target) return;
     if (!dragId && ![...(e.dataTransfer?.types || [])].includes('Files')) return;
     e.preventDefault();
-    const r = target.querySelector(':scope > .row').getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-    const hr = host.getBoundingClientRect();
-    dropLine.hidden = false; dropLine.style.top = `${(after ? r.bottom : r.top) - hr.top + host.scrollTop}px`; dropLine.style.left = `${r.left - hr.left}px`; dropLine.style.width = `${r.width}px`;
-    dropLine.dataset.target = target.dataset.id; dropLine.dataset.after = after ? '1' : '';
+    const r = target.querySelector(':scope > .row').getBoundingClientRect(), low = e.clientY > r.top + r.height / 2;
+    const inside = low && !!dragId && target.classList.contains('t-callout') && dragId !== target.dataset.id && !blockEl(dragId)?.contains(target), after = low && !inside; // moitié basse d'un cadre = dedans
+    const hr = host.getBoundingClientRect(), pad = inside ? 28 : 0;
+    dropLine.hidden = false; dropLine.style.top = `${(after || inside ? r.bottom : r.top) - hr.top + host.scrollTop}px`; dropLine.style.left = `${r.left - hr.left + pad}px`; dropLine.style.width = `${r.width - pad}px`;
+    dropLine.dataset.target = target.dataset.id; dropLine.dataset.after = after ? '1' : ''; dropLine.dataset.inside = inside ? '1' : '';
     if (!dropLine.isConnected) host.append(dropLine);
   });
   host.addEventListener('drop', async (e) => {
     if (!editable) return;
-    const tid = dropLine.dataset.target, after = !!dropLine.dataset.after; dropLine.hidden = true;
+    const tid = dropLine.dataset.target, after = !!dropLine.dataset.after, inside = !!dropLine.dataset.inside; dropLine.hidden = true;
     const files = [...(e.dataTransfer?.files || [])];
     if (files.length && tid) {
       e.preventDefault();
@@ -1082,7 +1110,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       for (const f of files) { try { const up = await hooks.upload(f); const nb = newBlock(f.type.startsWith('image/') ? 'image' : 'file', { type: 'external', external: { url: up.url }, caption: [], name: up.name }); insertAfter(at, nb); at = nb.id; } catch (err) { toast(err.message, 'error'); } }
       render({ id: at }); changed(); return;
     }
-    if (dragId && tid) { e.preventDefault(); moveBlock(dragId, tid, after); }
+    if (dragId && tid) { e.preventDefault(); moveBlock(dragId, tid, after, inside); }
   });
 
   // barre flottante de mise en forme
@@ -1214,6 +1242,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       btn(h('b', {}, 'G'), 'Gras', () => { const ns = selTextNodes(), all = ns.every((x) => (x.content.rich_text || []).every((r) => r.annotations?.bold)); ns.forEach((x) => { x.content.rich_text = (x.content.rich_text || []).map((r) => ({ ...r, annotations: { ...(r.annotations || {}), bold: !all } })); }); afterSel(); }),
       btn(h('span', { class: 'fmt-A' }, 'A'), 'Couleur du texte', (b) => colorGrid(b, 'text')), btn('▮', 'Arrière-plan', (b) => colorGrid(b, 'bg')),
       btn('type', 'Transformer en…', (b) => { const r = b.getBoundingClientRect(); popMenu(r.left, r.top - 330, [['paragraph', 'Texte'], ['heading_1', 'Titre 1'], ['heading_2', 'Titre 2'], ['heading_3', 'Titre 3'], ['bulleted_list_item', 'Puces'], ['numbered_list_item', 'Numérotée'], ['to_do', 'À faire'], ['quote', 'Citation'], ['callout', 'Cadre']].map(([t, l]) => ({ label: l, fn: () => { selTextNodes().forEach((x) => convert(x, t)); afterSel(); } }))); }),
+      btn('box', 'Encadrer la sélection (les blocs vont dans un cadre)', () => { const f = wrapInFrame(topmost().map((i) => i.node)); if (f) { clearSel(); render({ id: f.id }); changed(); } }),
       btn('smile-plus', 'Changer l’icône', async () => {
         const callouts = topmost().map((i) => i.node).filter((x) => x.type === 'callout'), pages = topmost().map((i) => i.node).filter((x) => ['child_page', 'child_database', 'link_to_page'].includes(x.type)).map((x) => x.content.page_id || x.content.database_id || x.content.id).filter(Boolean);
         if (!callouts.length && !pages.length) { toast('Aucun cadre ni lien de page dans la sélection'); return; }
