@@ -17,7 +17,10 @@ export const RELEASES = [
       'Import des commentaires Notion : nouvelle case « Éviter les doublons » (cochée par défaut). Un commentaire identique (même texte, même auteur) déjà présent n’est pas recréé : il est rattaché à Notion, ce qui permet de relancer l’import sans risque.',
       'Texte commenté : en passant la souris dessus, une bulle affiche l’auteur et le début du commentaire ; un clic ouvre la discussion.',
     ],
-    corrections: [],
+    corrections: [
+      'En changeant de page, les commentaires de la page quittée disparaissent : panneau fermé, surlignage et pastille remis à zéro.',
+      'Navigation rapide : la réponse tardive d’une page déjà quittée ne s’affiche plus par-dessus la page ouverte.',
+    ],
   },
   {
     version: '3.0.2', date: '2026-11-27',

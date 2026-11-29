@@ -19,12 +19,16 @@ export const openThreadCount = (list) => list.filter((c) => !c.parent_id && !c.r
  * Ouvre (ou ferme) le panneau. Retourne { close, refresh }.
  * ctx : { page, role, me, list, reload(): Promise, onChange(list), goToBlock(id), target?: { block_id, quote, label } }
  */
+let closeCurrent = null;
+/** Ferme le panneau des commentaires (changement de page : ceux de l'ancienne page ne doivent pas rester). */
+export function closeComments() { closeCurrent?.(); document.querySelector('.comments-drawer')?.remove(); }
 export function openComments(ctx) {
-  document.querySelector('.comments-drawer')?.remove();
+  closeComments();
   const canWrite = ['comment', 'edit', 'owner'].includes(ctx.role);
   let showResolved = false, target = ctx.target || null;
   const drawer = h('aside', { class: 'comments-drawer', role: 'complementary', 'aria-label': 'Commentaires' });
-  const close = () => { drawer.remove(); document.removeEventListener('keydown', onKey); };
+  const close = () => { drawer.remove(); document.removeEventListener('keydown', onKey); if (closeCurrent === close) closeCurrent = null; };
+  closeCurrent = close;
   const onKey = (e) => { if (e.key === 'Escape' && !e.target.closest?.('textarea')) close(); };
   document.addEventListener('keydown', onKey);
 

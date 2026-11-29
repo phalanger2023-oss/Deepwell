@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { createEditor } from './editor.js';
 import { propEditor, titleKey, typeIcon } from './database.js';
 import { renderDatabase } from './dbviews.js';
-import { openComments, openThreadsByBlock, openThreadCount } from './comments.js';
+import { openComments, closeComments, openThreadsByBlock, openThreadCount } from './comments.js';
 import { rtPlain, plainRt } from './richtext.js';
 import { titleToDom, domToRt, attachTitleMentions } from './titlemention.js';
 import { prettify, formatDate, getPrefs, setPrefs, deviceTz, allTimezones, todayIso } from './dates.js';
@@ -602,12 +602,16 @@ function startPing(pageId) {
   send(false); S.pingTimer = setInterval(() => send(false), 30_000);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.pingVisit && S.current) api.post('/api/activity', { page_id: S.current.id, visit: S.pingVisit, token: S.token || undefined }, { keepalive: true }).catch(() => {}); });
+let navSeq = 0;
 async function showPage(id) {
+  const nav = ++navSeq;
   S.editor?.destroy(); S.editor = null; S.current = null; S.dirty = false; S.tocCleanup?.(); S.tocCleanup = null;
+  closeComments(); S.comments = []; const cmb = $('#cm-count'); if (cmb) cmb.hidden = true; // les commentaires de la page quittée ne restent pas affichés
   mainEl.replaceChildren(h('div', { class: 'loading' }, loadingText()));
   let data;
   try { data = await api.get(`/api/pages/${id}${S.token ? `?token=${encodeURIComponent(S.token)}` : ''}`); }
   catch (e) {
+    if (nav !== navSeq) return; // on est déjà parti sur une autre page
     if (e.status === 423 && e.data?.locked) return lockScreen(id, e.data);
     const notFound = e.status !== 401;
     return mainEl.replaceChildren(topbar([]), h('div', { class: 'empty' }, h('h2', { title: 'REDACTED' }, notFound ? 'Page introuvable' : 'Connexion requise'),
@@ -615,6 +619,7 @@ async function showPage(id) {
       notFound ? h('p', { class: 'small' }, 'Si vous suivez un lien issu de Notion : cette page n’a probablement pas été importée (non partagée avec l’intégration Notion). Partagez-la dans Notion (••• → Connexions), puis relancez l’import dans Réglages → Import Notion.') : null,
       notFound ? null : h('a', { class: 'btn primary', href: '#/' }, 'Se connecter')));
   }
+  if (nav !== navSeq) return; // réponse tardive d'une page quittée entre-temps : on n'affiche rien
   const { page, blocks, children, crumbs } = data;
   const guest = S.guest === page.id && !S.token;                  // « Aperçu invité » : on voit la page comme quelqu'un qui n'a que la lecture
   const role = guest ? 'view' : data.role;
@@ -814,8 +819,9 @@ async function showPage(id) {
 
 // ================= commentaires =================
 async function loadComments(pageId) {
-  try { S.comments = await api.get(`/api/pages/${pageId}/comments`); } catch { S.comments = []; }
-  if (S.current?.id !== pageId) return;
+  let list; try { list = await api.get(`/api/pages/${pageId}/comments`); } catch { list = []; }
+  if (S.current?.id !== pageId) return; // réponse tardive d'une page déjà quittée : ignorée
+  S.comments = list;
   S.editor?.setComments(openThreadsByBlock(S.comments));
   S.editor?.setCommentMarks?.(S.comments.filter((c) => !c.parent_id && !c.resolved));
   const b = $('#cm-count'); if (b) { const n = openThreadCount(S.comments); b.textContent = n; b.hidden = !n; }
