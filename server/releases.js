@@ -20,6 +20,7 @@ export const RELEASES = [
     corrections: [
       'En changeant de page, les commentaires de la page quittée disparaissent : panneau fermé, surlignage et pastille remis à zéro.',
       'Navigation rapide : la réponse tardive d’une page déjà quittée ne s’affiche plus par-dessus la page ouverte.',
+      'Téléphone : toucher en dehors du panneau latéral le referme (fond assombri), et plus de bande d’ombre sur le bord gauche quand il est fermé ; le contenu d’un cadre est moins décalé sur petit écran.',
     ],
   },
   {

@@ -127,6 +127,8 @@ export function applyPhoneMode() {
 window.addEventListener('resize', applyPhoneMode); applyPhoneMode();
 /** Panneau latéral : masqué/affiché (mémorisé sur l'appareil) ; sur petit écran il s'ouvre en tiroir. */
 function applySidebarState() { document.querySelector('.shell')?.classList.toggle('sb-hidden', !isNarrow() && store.get('dw_sb_hidden', false)); }
+// petit écran : toucher en dehors du tiroir le referme
+document.addEventListener('click', (e) => { if (document.body.classList.contains('sidebar-open') && !e.target.closest?.('.sidebar, .menu-btn, .sb-toggle')) document.body.classList.remove('sidebar-open'); });
 function toggleSidebar() {
   if (isNarrow()) document.body.classList.toggle('sidebar-open');
   else { store.set('dw_sb_hidden', !store.get('dw_sb_hidden', false)); applySidebarState(); }
