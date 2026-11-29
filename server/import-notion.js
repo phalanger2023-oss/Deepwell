@@ -352,6 +352,29 @@ export function startNotionComments(userId, token, opts = {}) {
   return job;
 }
 
+/**
+ * Texte commenté d'une page Notion. L'API publique ne donne pas la plage d'un commentaire en ligne, mais la page rendue en
+ * markdown Notion entoure le texte commenté de <span discussion-urls="discussion://page/bloc/fil,…">texte</span>.
+ * Renvoie Map(identifiant de fil sans tirets → texte commenté).
+ */
+export function parseDiscussionSpans(md) {
+  const out = new Map(), src = String(md || '');
+  const clean = (t) => t.replace(/<br\s*\/?>/gi, ' ').replace(/<\/?[a-z][^>]*>/gi, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|~~|`)/g, '').replace(/(^|[^\\])\*([^*]+)\*/g, '$1$2').replace(/\\([\\`*_{}\[\]()#+\-.!|<>~$"'])/g, '$1').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+  const open = /<span\b([^>]*)>/gi; let m;
+  while ((m = open.exec(src))) {
+    const um = /discussion-urls="([^"]*)"/.exec(m[1]); if (!um) continue;
+    let depth = 1, i = open.lastIndex; const tag = /<(\/?)span\b[^>]*>/gi; tag.lastIndex = i; let t, end = -1;
+    while ((t = tag.exec(src))) { depth += t[1] ? -1 : 1; if (!depth) { end = t.index; break; } }
+    if (end < 0) continue;
+    const text = clean(src.slice(i, end)); if (!text.trim()) continue;
+    for (const u of um[1].split(',')) {
+      const id = u.trim().split(/[/?#]/).filter(Boolean).pop()?.replace(/-/g, '').toLowerCase(); if (!id) continue;
+      out.set(id, (out.get(id) || '') + text);
+    }
+  }
+  return out;
+}
 const normTitle = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
 /**
@@ -360,7 +383,9 @@ const normTitle = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(
  *  - un nom qui existe en plusieurs exemplaires côté DeepWell est ignoré (signalé) plutôt que de deviner ;
  *  - commentaires de blocs : le bloc DeepWell est retrouvé par son texte exact ; sinon le commentaire est posé sur la page, avec le texte du bloc en citation.
  */
+const MD_VERSION = '2026-03-11';
 async function runComments(job, userId, token, withBlocks) {
+  let mdWarned = false;
   const n = new Notion(token), log = (m) => job.log.push(m);
   const mine = db.prepare("SELECT id,notion_id,title FROM pages WHERE owner_id=? AND archived=0 AND kind IN ('page','database')").all(userId);
   if (!mine.length) throw new Error('Aucune page dans DeepWell.');
@@ -374,20 +399,25 @@ async function runComments(job, userId, token, withBlocks) {
   job.progress.total = found.length;
   log(`${found.length} page(s) Notion visibles par l'intégration, ${mine.length} page(s) dans DeepWell.`);
 
-  const findByNotion = db.prepare('SELECT id FROM comments WHERE page_id=? AND notion_id=?');
-  const ins = db.prepare('INSERT INTO comments(id,page_id,block_id,parent_id,author_id,author_name,body,quote,resolved,notion_id,created_at,updated_at) VALUES(?,?,?,?,NULL,?,?,?,0,?,?,?)');
+  const findByNotion = db.prepare('SELECT id,parent_id,anchor FROM comments WHERE page_id=? AND notion_id=?');
+  const setAnchor = db.prepare('UPDATE comments SET block_id=?, quote=?, anchor=? WHERE id=? AND parent_id IS NULL AND anchor IS NULL AND notion_id IS NOT NULL');
+  const ins = db.prepare('INSERT INTO comments(id,page_id,block_id,parent_id,author_id,author_name,body,quote,anchor,resolved,notion_id,created_at,updated_at) VALUES(?,?,?,?,NULL,?,?,?,?,0,?,?,?)');
   const blocksOf = db.prepare('SELECT id,type,text FROM blocks WHERE page_id=?');
   const unmatched = [], dups = [];
   /** Enregistre une liste de commentaires Notion (fils reconstruits). `block` : bloc local ; `quote` : texte cité. */
-  const save = (page, block, quote, list) => tx(() => {
+  const save = (page, block, quote, list, anchor = null) => tx(() => {
     const roots = new Map();
     for (const c of list) {
       const had = findByNotion.get(page, c.id), disc = c.discussion_id || c.id;
-      if (had) { job.counts.skipped++; if (!roots.has(disc)) roots.set(disc, had.id); continue; }
+      if (had) {
+        job.counts.skipped++; if (!roots.has(disc)) roots.set(disc, had.id);
+        if (anchor != null && !had.parent_id && had.anchor == null && block && setAnchor.run(block, (quote || '').slice(0, 300), anchor, had.id).changes) job.counts.anchored = (job.counts.anchored || 0) + 1; // commentaire déjà importé : on lui ajoute seulement sa plage de texte
+        continue;
+      }
       const id = uid(), parent = roots.get(disc) || null;
       if (!parent) roots.set(disc, id);
       const t0 = Date.parse(c.created_time) || now();
-      ins.run(id, page, block, parent, c.created_by?.name || 'Notion', plain(c.rich_text) || '(commentaire vide)', parent ? '' : (quote || '').slice(0, 300), c.id, t0, Date.parse(c.last_edited_time) || t0);
+      ins.run(id, page, block, parent, c.created_by?.name || 'Notion', plain(c.rich_text) || '(commentaire vide)', parent ? '' : (quote || '').slice(0, 300), parent ? null : anchor, c.id, t0, Date.parse(c.last_edited_time) || t0);
       parent ? job.counts.replies++ : job.counts.comments++;
     }
   });
@@ -424,15 +454,24 @@ async function runComments(job, userId, token, withBlocks) {
     if (pl.length) { save(page.id, null, '', pl); job.counts.pages++; }
     if (!withBlocks) continue;
     const local = blocksOf.all(page.id);
+    let marks = new Map();
+    try { const r = await n.req('GET', `/pages/${it.id}/markdown`, null, MD_VERSION); marks = parseDiscussionSpans(r?.markdown ?? r?.content ?? (typeof r === 'string' ? r : '')); }
+    catch (e) { if (!mdWarned) { mdWarned = true; log(`Texte commenté indisponible (${e.message}) : les commentaires seront posés sur le bloc entier.`); } }
     for await (const nb of notionBlocks(it.id)) {
       const cl = await list(nb.id); if (!cl.length) continue;
       const key = normTitle(nb.text), hit = key ? local.filter((b) => normTitle(b.text) === key) : [];
-      if (hit.length === 1) { save(page.id, hit[0].id, nb.text, cl); job.counts.blocks++; }
+      // texte exactement commenté (fil du premier commentaire) et sa position dans le bloc DeepWell
+      const hl = marks.get(String(cl[0].discussion_id || cl[0].id).replace(/-/g, '').toLowerCase()) || '';
+      let target = hit.length === 1 ? hit[0] : null;
+      if (!target && hl) { const c2 = local.filter((b) => b.text.includes(hl)); if (c2.length === 1) target = c2[0]; } // bloc modifié depuis Notion : on retrouve le texte commenté
+      const at = target && hl ? target.text.indexOf(hl) : -1;
+      if (target) { save(page.id, target.id, at >= 0 ? hl : nb.text, cl, at >= 0 ? at : null); job.counts.blocks++; if (at >= 0) job.counts.highlighted = (job.counts.highlighted || 0) + 1; }
       else { save(page.id, null, nb.text, cl); job.counts.unsupported++; } // bloc introuvable ou ambigu : le commentaire va sur la page, avec le texte cité
     }
   }
   if (dups.length) { job.counts.warnings += dups.length; log(`${dups.length} page(s) ignorée(s) car plusieurs pages DeepWell portent le même nom : ${dups.slice(0, 8).join(' · ')}${dups.length > 8 ? '…' : ''}`); }
   if (unmatched.length) { job.counts.missing = unmatched.length; log(`${unmatched.length} page(s) Notion sans page du même nom dans DeepWell (ignorées) : ${unmatched.slice(0, 8).join(' · ')}${unmatched.length > 8 ? '…' : ''}`); }
   if (job.counts.unsupported) log(`${job.counts.unsupported} commentaire(s) de bloc posés sur la page (bloc introuvable ou texte modifié), avec le texte du bloc en citation.`);
+  if (withBlocks) log(`${job.counts.highlighted || 0} commentaire(s) rattaché(s) à leur mot ou phrase (surlignés), ${job.counts.anchored || 0} déjà importé(s) complété(s).`);
   log(`${job.counts.comments} commentaire(s) et ${job.counts.replies} réponse(s) ajouté(s), ${job.counts.skipped} déjà présent(s).`);
 }

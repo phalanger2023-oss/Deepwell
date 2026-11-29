@@ -12,7 +12,10 @@ export const RELEASES = [
       'Déplacer des blocs dans un cadre : glisser un bloc sur la moitié basse d’un cadre (trait en pointillés) le range dedans.',
       'Encadrer la sélection : après Ctrl+clic sur plusieurs blocs, le bouton « Encadrer » les met dans un nouveau cadre ; le menu d’un bloc propose aussi « Mettre dans un cadre » et, pour un cadre, « Retirer le cadre (garder le contenu) ». Tout s’annule avec Ctrl+Z.',
     ],
-    ameliorations: [],
+    ameliorations: [
+      'Import des commentaires Notion : avec l’option « commentaires attachés au texte », le mot ou la phrase commentés dans Notion sont retrouvés et surlignés dans DeepWell. Les commentaires déjà importés sont complétés au passage, sans doublon.',
+      'Texte commenté : en passant la souris dessus, une bulle affiche l’auteur et le début du commentaire ; un clic ouvre la discussion.',
+    ],
     corrections: [],
   },
   {

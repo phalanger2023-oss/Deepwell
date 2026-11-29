@@ -27,6 +27,7 @@ before(async () => {
     if (denyAll && u.pathname.endsWith('/comments')) { res.statusCode = 403; return res.end(JSON.stringify({ message: 'Insufficient permissions for this endpoint: comment read' })); }
     if (u.pathname.endsWith('/search')) return res.end(JSON.stringify({ results: PAGES, has_more: false }));
     const kids = u.pathname.match(/blocks\/([^/]+)\/children/); if (kids) return res.end(JSON.stringify({ results: BLOCKS[kids[1]] || [], has_more: false }));
+    const md = u.pathname.match(/pages\/([^/]+)\/markdown/); if (md) return res.end(JSON.stringify({ object: 'page_markdown', markdown: md[1] === 'page-n1' ? 'Du <span discussion-urls="discussion://page-n1/blk-n1/d3">texte</span>\n\nAutre' : '' }));
     const id = u.searchParams.get('block_id');
     res.end(JSON.stringify({ results: DATA[id] || [], has_more: false }));
   });
@@ -62,8 +63,21 @@ test('commentaires Notion rattachés par nom aux pages existantes', async () => 
   assert.equal(rows.find((x) => x.notion_id === 'c4').block_id, 'b1', 'bloc retrouvé par son texte');
   const c5 = rows.find((x) => x.notion_id === 'c5'); assert.equal(c5.block_id, null); assert.equal(c5.quote, 'Texte qui a changé', 'bloc introuvable : sur la page, texte cité');
   assert.equal(j.counts.skipped, 3);
+  const c4 = rows.find((x) => x.notion_id === 'c4'); assert.equal(c4.quote, 'texte', 'texte exactement commenté'); assert.equal(c4.anchor, 3, 'position du mot dans le bloc'); assert.equal(j.counts.highlighted, 1);
+  // commentaire déjà importé sans plage : relancer le complète, sans rien dupliquer
+  db.prepare("UPDATE comments SET anchor=NULL, quote='Du texte' WHERE notion_id='c4'").run();
+  r = await api('POST', '/api/import/notion-comments', { token: 'secret_x', blocks: true }); j = await waitJob(r.body.id);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM comments WHERE page_id='p1'").get().c, 5);
+  const c4b = db.prepare("SELECT * FROM comments WHERE notion_id='c4'").get(); assert.equal(c4b.anchor, 3); assert.equal(c4b.quote, 'texte'); assert.equal(j.counts.anchored, 1);
 
   denyAll = true; r = await api('POST', '/api/import/notion-comments', { token: 'secret_x' }); j = await waitJob(r.body.id);
   assert.equal(j.status, 'error'); assert.match(j.error, /Lire les commentaires/); denyAll = false;
   assert.equal((await api('POST', '/api/import/notion-comments', {})).status, 400);
+});
+
+test('lecture du texte commenté dans le markdown Notion', async () => {
+  const { parseDiscussionSpans } = await import('../server/import-notion.js');
+  const m = parseDiscussionSpans('A <span discussion-urls="discussion://p/b/AAAA-1111">un **mot**</span> et <span color="red"><span discussion-urls="discussion://p/b/c2,discussion://p/b/c3">deux [liens](http://x) \\* ok</span></span> <span color="blue">sans fil</span>');
+  assert.equal(m.get('aaaa1111'), 'un mot'); assert.equal(m.get('c2'), 'deux liens * ok'); assert.equal(m.get('c3'), 'deux liens * ok'); assert.equal(m.size, 3);
+  assert.equal(parseDiscussionSpans('').size, 0);
 });

@@ -921,3 +921,6 @@ body.is-peek .props { gap: 6px; }
 @media print { #print-root .t-callout > .kids.callout-body { background: var(--hover); border-left: 3pt solid #9a9890; border-radius: 0 0 3pt 3pt; padding-left: 14pt; margin-left: 0; } }
 .t-callout > .kids.callout-body .block:not(.t-callout) > .row:not([class*="bg-"]) { background: none !important; box-shadow: none; border-radius: 0; padding: 3px 2px; min-height: 0; }
 .t-callout > .kids.callout-body .block:not(.t-callout) > .row .txt { font-size: 1em; }
+.cm-tip { position: fixed; z-index: 60; max-width: 280px; padding: 8px 10px; border-radius: var(--radius); background: var(--bg, #fff); color: var(--text, #222); border: 1px solid var(--border, #ddd); box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: .85em; line-height: 1.4; pointer-events: none; }
+.cm-tip b { display: block; margin-bottom: 2px; } .cm-tip small { display: block; margin-top: 4px; opacity: .6; }
+.cm-tip[hidden] { display: none; }

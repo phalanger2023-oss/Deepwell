@@ -219,12 +219,27 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       const loc = (pos, end) => { for (const [nd, st] of nodes) if (pos >= st && (pos < st + nd.data.length || (end && pos === st + nd.data.length))) return [nd, pos - st]; return null; };
       const a = loc(at, false), z = loc(at + m.quote.length, true); if (!a || !z) continue;
       const rg = document.createRange(); try { rg.setStart(...a); rg.setEnd(...z); } catch { continue; }
-      markRanges.push({ rg, block_id: m.block_id });
+      markRanges.push({ rg, block_id: m.block_id, body: m.body, author: m.author });
     }
     if (markRanges.length) CSS.highlights.set('cm-hl', new Highlight(...markRanges.map((x) => x.rg))); else CSS.highlights.delete('cm-hl');
   }
   let markTimer = 0; const repaintSoon = () => { clearTimeout(markTimer); markTimer = setTimeout(paintMarks, 250); };
   host.addEventListener('input', repaintSoon);
+  // info-bulle au survol d'un texte commenté
+  const cmTip = h('div', { class: 'cm-tip', hidden: true, contenteditable: 'false' }); document.body.append(cmTip);
+  let tipAt = 0;
+  host.addEventListener('mousemove', (e) => {
+    if (!markRanges.length || e.buttons) { cmTip.hidden = true; return; }
+    const now = Date.now(); if (now - tipAt < 60) return; tipAt = now;
+    let node = null, off = 0;
+    if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(e.clientX, e.clientY); node = p?.offsetNode; off = p?.offset || 0; }
+    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(e.clientX, e.clientY); node = r?.startContainer; off = r?.startOffset || 0; }
+    const hit = node && markRanges.find((x) => { try { return x.rg.isPointInRange(node, off) && x.rg.getClientRects && [...x.rg.getClientRects()].some((q) => e.clientX >= q.left - 1 && e.clientX <= q.right + 1 && e.clientY >= q.top - 1 && e.clientY <= q.bottom + 1); } catch { return false; } });
+    if (!hit || !hit.body) { cmTip.hidden = true; return; }
+    cmTip.replaceChildren(h('b', {}, hit.author || 'Commentaire'), h('div', {}, String(hit.body).slice(0, 240) + (String(hit.body).length > 240 ? '…' : '')), h('small', {}, 'Cliquer pour ouvrir la discussion'));
+    cmTip.hidden = false; cmTip.style.left = `${Math.min(e.clientX + 12, innerWidth - 300)}px`; cmTip.style.top = `${e.clientY + 18}px`;
+  });
+  host.addEventListener('mouseleave', () => { cmTip.hidden = true; });
   host.addEventListener('click', () => {
     const s = getSelection(); if (!s.rangeCount || !s.isCollapsed || !markRanges.length) return;
     const hit = markRanges.find((x) => { try { return x.rg.isPointInRange(s.anchorNode, s.anchorOffset); } catch { return false; } });
