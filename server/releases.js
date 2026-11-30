@@ -6,6 +6,16 @@
  */
 export const RELEASES = [
   {
+    version: '3.0.4', date: '2026-11-30',
+    nouveautes: [
+      'Base de données, clic droit sur une ligne : « Dupliquer la ligne » et « Copier le lien » s’ajoutent à Ouvrir, Renommer, Modèle, Verrou et Supprimer.',
+    ],
+    ameliorations: [
+      'Clic droit sur une ligne de tableau : le menu s’ouvre aussi quand on clique sur le titre (il n’est ignoré que si on est déjà en train d’y écrire).',
+    ],
+    corrections: [],
+  },
+  {
     version: '3.0.3', date: '2026-11-29',
     nouveautes: [
       'Cadres qui contiennent des blocs : dans un cadre, Entrée sur le titre ouvre une ligne dans le cadre, et tous les blocs et commandes « / » y fonctionnent (titres, listes, images, cadres imbriqués…). Entrée sur une ligne vide en fin de cadre en sort.',

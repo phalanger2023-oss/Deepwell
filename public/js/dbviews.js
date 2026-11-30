@@ -253,6 +253,8 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
         const n = await ask('Renommer', 'Titre', r.title || ''); if (n === null || !n.trim() || n.trim() === r.title) return;
         await commitRow(r, tk, { type: 'title', title: plainRt(n.trim()) }); draw();
       } } : null,
+      { label: 'Copier le lien', icon: 'link-2', fn: async () => { try { await navigator.clipboard.writeText(`${location.origin}/#/page/${r.id}`); toast('Lien copié'); } catch { toast('Copie impossible', 'error'); } } },
+      editable ? { label: 'Dupliquer la ligne', icon: 'copy', fn: async () => { try { await api.post(`/api/pages/${r.id}/duplicate`); toast('Ligne dupliquée'); window.dispatchEvent(new Event('dw-refresh-page')); } catch (err) { toast(err.message, 'error'); } } } : null,
       editable ? { label: 'Enregistrer comme modèle', icon: 'copy', fn: async () => { try { await (await import('./templates.js')).templateFromRow(page, r); } catch (err) { toast(err.message, 'error'); } } } : null,
       editable ? 'sep' : null,
       editable && !r.locked ? (own ? { label: 'Modifier le code ou la durée…', icon: 'lock', fn: () => lock('edit') } : { label: 'Rendre privée (verrouiller avec un code)…', icon: 'lock', fn: () => lock('set') }) : null,
@@ -423,7 +425,7 @@ function drawTable(root, v, c) {
   const body = list.map((r) => r.locked ? h('tr', { class: 'row-locked' }, cols.map((col, i) => h('td', { class: col === tk ? 'title-cell' : '' },
       col === tk ? h('div', { class: 'title-wrap' }, h('a', { href: `/#/page/${r.id}`, class: 'open-row', title: 'Page verrouillée : ouvrir pour saisir le code' }, vi('lock', 15)), ttl(r)) : redBar(r.id, i + 1))),
     editable ? h('td', { class: 'row-x' }) : null)
-    : h('tr', { oncontextmenu: (e) => { if (!e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) c.rowMenu(e, r); } }, cols.map((col) => h('td', { class: col === tk ? 'title-cell' : '' },
+    : h('tr', { onmousedown: (e) => { e.currentTarget._prevFocus = document.activeElement; }, oncontextmenu: (e) => { const t = e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'); if (!t || e.currentTarget._prevFocus !== t) c.rowMenu(e, r); } }, cols.map((col) => h('td', { class: col === tk ? 'title-cell' : '' },
     col === tk ? h('div', { class: 'title-wrap' }, h('a', { href: `/#/page/${r.id}`, class: 'open-row', title: 'Ouvrir' }, iconNode(r.icon, 16, 'file-text')), legacyDot(r),
       propEditor(schema[col], r.props?.[col] || { type: 'title', title: plainRt(r.title) }, editable, (np) => c.commitRow(r, col, np), c.saveSchema))
       : propEditor(schema[col], r.props?.[col], editable, (np) => c.commitRow(r, col, np), c.saveSchema))),
