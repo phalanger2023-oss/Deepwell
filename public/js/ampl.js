@@ -1,7 +1,7 @@
-/* Mémo — petite console de notes, identique dans DeepWell et PDM : des notes de texte liées au compte DeepWell, qu'on peut coller dans la zone
+/* Console — petite console geek, identique dans DeepWell et PDM : des notes de texte liées au compte DeepWell, qu'on peut coller dans la zone
    où l'on écrit, « taper » à l'écran lettre par lettre, ou faire sortir à la place de ses vraies frappes (mode fantôme).
-   Ctrl+Alt+K ouvre/ferme la console. Les notes sont verrouillées : taper 7274 dans la console les déverrouille, retaper 7274 les reverrouille
-   (verrou de confort côté navigateur, pas une vraie sécurité). Déverrouillé : Ctrl+Alt+J = mode fantôme, Ctrl+Alt+1…9 = arme la note N, Ctrl+Alt+0 = stop. */
+   Ctrl+Alt+K ouvre/ferme la console. Taper 7274 dans la console active le « mode mémo » (les notes), retaper 7274 le désactive
+   (simple interrupteur côté navigateur, pas une sécurité). En mode mémo : Ctrl+Alt+J = mode fantôme, Ctrl+Alt+1…9 = arme la note N, Ctrl+Alt+0 = stop. */
 (() => {
   if (window.__ampl) return; window.__ampl = true;
   const API = "/api/copion", CK = "ampl_cache_v1";
@@ -54,8 +54,8 @@
     const prompt = (t) => { ps.textContent = t || (unlocked ? "memo#" : "memo$"); };
     const say = (t, c) => { const d = document.createElement("div"); d.textContent = t; if (c) d.style.color = c; out.append(d); out.scrollTop = out.scrollHeight; };
     prompt();
-    say("Mémo v1.1 — console de notes", "#ffe2bd");
-    say(unlocked ? "Notes déverrouillées. Tapez « aide »." : "Tapez « aide ».", "#b8793a");
+    say("console v1.1", "#ffe2bd");
+    say(unlocked ? "Mode mémo actif. Tapez « aide »." : "Tapez « aide ».", "#b8793a");
     let multi = null;
     const nom = (a) => { const k = Number(a); return Number.isInteger(k) && k >= 1 && k <= items.length ? k - 1 : -1; };
     const list = () => { if (!items.length) return say("(aucune note — « ajouter » pour en créer une)", "#b8793a"); items.forEach((c, i) => say(`${i + 1}. ${c.name}  [${c.text.length} car.]`)); };
@@ -64,7 +64,7 @@
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const help = () => {
       const l = ["date · heure · citation · blague · de [N] · pile · whoami · uname · echo TEXTE", "vide · quitter (ou Échap)"];
-      if (unlocked) l.push("— notes (déverrouillées ; 7274 pour reverrouiller) —", "liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N", "raccourcis : Ctrl+Alt+K console · Ctrl+Alt+J fantôme · Ctrl+Alt+1…9 arme la note N · Ctrl+Alt+0 stop");
+      if (unlocked) l.push("— mode mémo (7274 pour le quitter) —", "liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N", "raccourcis : Ctrl+Alt+K console · Ctrl+Alt+J fantôme · Ctrl+Alt+1…9 arme la note N · Ctrl+Alt+0 stop");
       l.forEach((x) => say(x, "#ffc27a"));
     };
     const fun = (cmd, arg) => {
@@ -77,7 +77,7 @@
         case "de": case "dé": { const n = Math.max(2, Math.min(1000, Number(arg) || 6)); say(`🎲 d${n} → ${1 + Math.floor(Math.random() * n)}`); return true; }
         case "pile": case "face": say(Math.random() < 0.5 ? "pile" : "face"); return true;
         case "whoami": say("un geek, visiblement"); return true;
-        case "uname": say("Mémo 1.1 (navigateur) — " + (navigator.platform || "inconnu")); return true;
+        case "uname": say("console 1.1 (navigateur) — " + (navigator.platform || "inconnu")); return true;
         case "echo": say(arg); return true;
       }
       return false;
@@ -89,7 +89,7 @@
         multi.lines.push(line); return;
       }
       const m = line.match(/^(\S+)\s*(.*)$/); if (!m) return; const cmd = m[1].toLowerCase(), arg = m[2];
-      if (line.trim() === "7274") { unlocked = !unlocked; prompt(); return say(unlocked ? "notes déverrouillées." : "notes verrouillées.", "#b8793a"); }
+      if (line.trim() === "7274") { unlocked = !unlocked; prompt(); return say(unlocked ? "mode mémo activé." : "mode mémo désactivé.", "#b8793a"); }
       if (unlocked) await load();
       if (cmd === "aide") return help();
       if (fun(cmd, arg)) return;
