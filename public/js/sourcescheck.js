@@ -1,4 +1,4 @@
-// Outils de révision (sans IA) : vérification des sources (Ctrl+Alt+S), correcteur orthographique (Ctrl+Alt+C / X), liste des raccourcis (Ctrl+Alt+H ou ?)
+// Outils de révision (sans IA) : vérification des sources (Ctrl+Alt+S), correcteur orthographique (Ctrl+Alt+C / X), liste des raccourcis (Ctrl+Alt+H)
 import { h, modal, toast } from './util.js';
 
 // texte d'un bloc sous forme de « runs » {t, i, u}, pour vérifier l'italique / le souligné du titre
@@ -49,7 +49,7 @@ const KEYS = [
   ['Ctrl + Maj + ↑ / ↓', 'Déplacer le bloc'], ['Ctrl + Maj + M', 'Commenter le texte sélectionné'], ['Tab', 'Indenter (listes)'],
   ['# , ## , - , 1. , [] , >', 'Raccourcis Markdown en début de ligne, suivis d\'une espace'],
   ['Ctrl + Alt + S', 'Vérifier les sources (sélection, sinon toute la page) : livre, article imprimé, article d\'internet, vidéo'],
-  ['Ctrl + Alt + C / X', 'Correcteur orthographique : activé / désactivé'], ['Ctrl + Alt + H  ou  ?', 'Cette liste'], ['Échap', 'Fermer'],
+  ['Ctrl + Alt + C / X', 'Correcteur orthographique : activé / désactivé'], ['Ctrl + Alt + H', 'Cette liste'], ['Échap', 'Fermer'],
 ];
 function openKeys() {
   const dl = h('dl', { class: 'keys' });
@@ -63,6 +63,4 @@ document.addEventListener('keydown', (e) => {
     if (m) { e.preventDefault(); e.stopPropagation(); if (!document.querySelector('.modal')) m(); }
     return;
   }
-  const t = e.target;
-  if (e.key === '?' && !e.ctrlKey && !e.altKey && !e.metaKey && !(t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && !document.querySelector('.modal')) { e.preventDefault(); openKeys(); }
 }, true);

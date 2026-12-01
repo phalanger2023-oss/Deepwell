@@ -10,7 +10,7 @@ export const RELEASES = [
     nouveautes: [
       "Vérification des sources (Ctrl+Alt+S) : compare chaque référence de la sélection (ou de la page) aux 4 modèles du cours — livre, article imprimé, article d'internet, vidéo — et indique ✔ conforme ou ✖ avec ce qui ne va pas. Sans IA, tout se passe dans le navigateur.",
       'Correcteur orthographique : Ctrl+Alt+C l\'active, Ctrl+Alt+X le désactive dans les pages.',
-      'Liste de tous les raccourcis clavier : Ctrl+Alt+H ou la touche ? (hors zone de texte).',
+      'Liste de tous les raccourcis clavier : Ctrl+Alt+H.',
       'Nouvelle carte (Kanban) : la fenêtre propose maintenant, en plus du titre et du modèle, les propriétés à choisir avant la création. Celle de la colonne où tu crées la carte garde la priorité.',
     ],
     ameliorations: [],

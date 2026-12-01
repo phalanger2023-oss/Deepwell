@@ -23,6 +23,6 @@ with sync_playwright() as p:
     pg.keyboard.press('Control+Alt+x'); pg.wait_for_timeout(200); sp = pg.evaluate("document.querySelector('.editor').spellcheck"); print('x', sp); assert sp is False
     pg.keyboard.press('Control+Alt+c'); pg.wait_for_timeout(200); sp = pg.evaluate("document.querySelector('.editor').spellcheck"); print('c', sp); assert sp is True
     pg.keyboard.press('Control+Alt+h'); pg.wait_for_selector('.modal dl.keys'); assert 'Ctrl + Alt + S' in pg.inner_text('.modal'); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
-    pg.evaluate("document.activeElement.blur()"); pg.mouse.click(5, 5); pg.keyboard.press('?'); pg.wait_for_selector('.modal dl.keys'); pg.keyboard.press('Escape')
-    pg.click('.editor .txt >> nth=0'); pg.keyboard.type('?'); pg.wait_for_timeout(200); assert pg.locator('.modal').count() == 0  # taper « ? » dans le texte n'ouvre rien
+    pg.mouse.click(5, 5); pg.keyboard.press('?'); pg.wait_for_timeout(200); assert pg.locator('.modal').count() == 0  # plus de raccourci « ? »
+    pg.click('.editor .txt >> nth=0'); pg.keyboard.type('?'); pg.wait_for_timeout(200); assert pg.locator('.modal').count() == 0
     print('erreurs', errs); assert not errs; print('OK'); b.close()
