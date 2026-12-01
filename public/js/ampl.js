@@ -1,11 +1,11 @@
-/* AMPL — « Aide-Mémoire Parfaitement Légal » (aucun rapport avec une quelconque antisèche).
-   Petit terminal caché, identique dans DeepWell et PDM : des notes de texte liées au compte DeepWell, qu'on peut coller dans la zone
+/* Mémo — petite console de notes, identique dans DeepWell et PDM : des notes de texte liées au compte DeepWell, qu'on peut coller dans la zone
    où l'on écrit, « taper » à l'écran lettre par lettre, ou faire sortir à la place de ses vraies frappes (mode fantôme).
-   Raccourcis volontairement absents des menus et de l'aide : Ctrl+Alt+K ouvre/ferme le terminal, Ctrl+Alt+J lance/arrête le mode fantôme, Ctrl+Alt+1…9 arme directement la note N (Ctrl+Alt+0 : stop). */
+   Ctrl+Alt+K ouvre/ferme la console. Les notes sont verrouillées : taper 7274 dans la console les déverrouille, retaper 7274 les reverrouille
+   (verrou de confort côté navigateur, pas une vraie sécurité). Déverrouillé : Ctrl+Alt+J = mode fantôme, Ctrl+Alt+1…9 = arme la note N, Ctrl+Alt+0 = stop. */
 (() => {
   if (window.__ampl) return; window.__ampl = true;
   const API = "/api/copion", CK = "ampl_cache_v1";
-  let items = null, term = null, target = null, ghost = null, lastIdx = 0, typing = 0;
+  let unlocked = false, items = null, term = null, target = null, ghost = null, lastIdx = 0, typing = 0;
 
   const editable = (e) => e && (e.isContentEditable || (e.tagName === "TEXTAREA") || (e.tagName === "INPUT" && /^(text|search|url|email|)$/.test(e.type || "")));
   const inTerm = (e) => term && e && term.contains(e);
@@ -41,41 +41,66 @@
   const put = (t) => document.execCommand("insertText", false, t);
 
   // ---- terminal
-  const css = "position:fixed;left:12px;bottom:12px;width:min(480px,calc(100vw - 24px));height:min(280px,50vh);z-index:2147483000;background:rgba(12,14,12,.94);color:#8fe28f;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;border:1px solid #2e5a2e;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden";
+  const css = "position:fixed;left:12px;bottom:12px;width:min(480px,calc(100vw - 24px));height:min(280px,50vh);z-index:2147483000;background:rgba(22,13,4,.95);color:#ffb347;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;border:1px solid #8a4b0f;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden";
   function openTerm() {
     if (term) return;
     const keepT = target, keepR = savedRange;
     term = document.createElement("div"); term.style.cssText = css; term.setAttribute("data-ampl", "1");
     const out = document.createElement("div"); out.style.cssText = "flex:1;overflow:auto;padding:8px 10px;white-space:pre-wrap;word-break:break-word";
-    const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;padding:6px 10px;border-top:1px solid #1f3b1f";
+    const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;padding:6px 10px;border-top:1px solid #4a2c0a";
     const ps = document.createElement("span"); const inp = document.createElement("input");
-    inp.type = "text"; inp.spellcheck = false; inp.autocomplete = "off"; inp.style.cssText = "flex:1;background:transparent;border:0;outline:0;color:#c8f7c8;font:inherit;min-width:0";
+    inp.type = "text"; inp.spellcheck = false; inp.autocomplete = "off"; inp.style.cssText = "flex:1;background:transparent;border:0;outline:0;color:#ffd9a0;font:inherit;min-width:0";
     row.append(ps, inp); term.append(out, row); document.body.append(term);
-    const prompt = (t) => { ps.textContent = t || "rien-à-signaler$"; };
+    const prompt = (t) => { ps.textContent = t || (unlocked ? "memo#" : "memo$"); };
     const say = (t, c) => { const d = document.createElement("div"); d.textContent = t; if (c) d.style.color = c; out.append(d); out.scrollTop = out.scrollHeight; };
     prompt();
-    say("AMPL v1.0 — Aide-Mémoire Parfaitement Légal™", "#d8ffd8");
-    say("Aucun rapport avec une quelconque antisèche. Tapez « aide ».", "#5f9f5f");
+    say("Mémo v1.1 — console de notes", "#ffe2bd");
+    say(unlocked ? "Notes déverrouillées. Tapez « aide »." : "Tapez « aide ».", "#b8793a");
     let multi = null;
     const nom = (a) => { const k = Number(a); return Number.isInteger(k) && k >= 1 && k <= items.length ? k - 1 : -1; };
-    const list = () => { if (!items.length) return say("(rien — comme votre conscience)", "#5f9f5f"); items.forEach((c, i) => say(`${i + 1}. ${c.name}  [${c.text.length} car.]`)); };
-    const help = () => ["liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N · vide · quitter (ou Échap)"].forEach((l) => say(l, "#9fd89f"));
+    const list = () => { if (!items.length) return say("(aucune note — « ajouter » pour en créer une)", "#b8793a"); items.forEach((c, i) => say(`${i + 1}. ${c.name}  [${c.text.length} car.]`)); };
+    const QUOTES = ["Un bon commentaire vaut mieux qu'un long débogage.", "Fais-le marcher, puis fais-le bien, puis fais-le vite.", "Il n'y a que deux difficultés en informatique : nommer les choses, invalider les caches et les erreurs d'un-en-trop.", "Sauvegarde. Puis sauvegarde la sauvegarde.", "Le meilleur code est celui qu'on n'a pas eu besoin d'écrire."];
+    const JOKES = ["Pourquoi les développeurs confondent Halloween et Noël ? Parce que 31 oct = 25 déc.", "Il y a 10 types de personnes : celles qui comprennent le binaire et les autres.", "Mon code marche, je ne sais pas pourquoi. Mon code ne marche pas, je ne sais pas pourquoi non plus."];
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const help = () => {
+      const l = ["date · heure · citation · blague · de [N] · pile · whoami · uname · echo TEXTE", "vide · quitter (ou Échap)"];
+      if (unlocked) l.push("— notes (déverrouillées ; 7274 pour reverrouiller) —", "liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N", "raccourcis : Ctrl+Alt+K console · Ctrl+Alt+J fantôme · Ctrl+Alt+1…9 arme la note N · Ctrl+Alt+0 stop");
+      l.forEach((x) => say(x, "#ffc27a"));
+    };
+    const fun = (cmd, arg) => {
+      const d = new Date();
+      switch (cmd) {
+        case "date": say(d.toLocaleDateString("fr-BE", { weekday: "long", day: "numeric", month: "long", year: "numeric" })); return true;
+        case "heure": case "time": say(d.toLocaleTimeString("fr-BE")); return true;
+        case "citation": say(pick(QUOTES)); return true;
+        case "blague": say(pick(JOKES)); return true;
+        case "de": case "dé": { const n = Math.max(2, Math.min(1000, Number(arg) || 6)); say(`🎲 d${n} → ${1 + Math.floor(Math.random() * n)}`); return true; }
+        case "pile": case "face": say(Math.random() < 0.5 ? "pile" : "face"); return true;
+        case "whoami": say("un geek, visiblement"); return true;
+        case "uname": say("Mémo 1.1 (navigateur) — " + (navigator.platform || "inconnu")); return true;
+        case "echo": say(arg); return true;
+      }
+      return false;
+    };
     async function run(line) {
-      say("$ " + line, "#d8ffd8");
+      say("$ " + line, "#ffe2bd");
       if (multi) { // saisie multiligne
         if (line === "") { const txt = multi.lines.join("\n").trim(); const n = multi.name; multi = null; prompt(); if (!txt) return say("annulé : texte vide."); items.push({ name: n, text: txt }); say((await save()) ? `ajouté : « ${n} » (${txt.length} car.)` : "ajouté sur cet appareil (synchro impossible pour l'instant)."); return; }
         multi.lines.push(line); return;
       }
       const m = line.match(/^(\S+)\s*(.*)$/); if (!m) return; const cmd = m[1].toLowerCase(), arg = m[2];
-      await load();
-      if (cmd === "aide" || cmd === "?") return help();
+      if (line.trim() === "7274") { unlocked = !unlocked; prompt(); return say(unlocked ? "notes déverrouillées." : "notes verrouillées.", "#b8793a"); }
+      if (unlocked) await load();
+      if (cmd === "aide") return help();
+      if (fun(cmd, arg)) return;
+      if (!unlocked && ["liste", "ls", "voir", "coller", "frappe", "fantome", "fantôme", "suppr", "rm", "ajouter", "+"].includes(cmd)) return say(`commande inconnue : ${cmd} — tapez « aide ».`, "#e08f8f");
       if (cmd === "liste" || cmd === "ls") return list();
       if (cmd === "vide" || cmd === "clear") { out.textContent = ""; return; }
       if (cmd === "quitter" || cmd === "exit") return closeTerm();
       if (cmd === "ajouter" || cmd === "+") {
         const [n, ...rest] = arg.split("|"), name = (n || "").trim() || `copion ${items.length + 1}`, one = rest.join("|").trim();
         if (one) { items.push({ name, text: one.replace(/\\n/g, "\n") }); return say((await save()) ? `ajouté : « ${name} »` : "ajouté sur cet appareil (synchro impossible pour l'instant)."); }
-        multi = { name, lines: [] }; prompt("texte>"); return say("Tapez le texte (une ligne vide pour terminer).", "#5f9f5f");
+        multi = { name, lines: [] }; prompt("texte>"); return say("Tapez le texte (une ligne vide pour terminer).", "#b8793a");
       }
       const i = nom(arg.split(/\s+/)[0]);
       if (["voir", "coller", "frappe", "fantome", "fantôme", "suppr", "rm"].includes(cmd)) {
@@ -126,6 +151,7 @@
     // Ctrl+Alt+1…9 : arme directement la note N (aucun terminal, aucun écran) ; ensuite chaque touche tapée écrit la lettre suivante. Ctrl+Alt+0 : stop.
     const dg = /^(?:Digit|Numpad)([0-9])$/.exec(e.code || "");
     if (dg && e.ctrlKey && e.altKey && !e.metaKey) {
+      if (!unlocked) return;
       e.preventDefault(); e.stopPropagation();
       const n = Number(dg[1]); if (n === 0) return stopGhost();
       await load(); const c = items[n - 1]; if (!c) return;
@@ -136,6 +162,7 @@
       e.preventDefault(); e.stopPropagation();
       if (e.code === "KeyJ" || k === "j") {
         if (ghost) return stopGhost();
+        if (!unlocked) return;
         await load(); if (!items.length) return; if (!(target && target.isConnected)) return;
         refocus(); startGhost(Math.min(lastIdx, items.length - 1)); return;
       }
