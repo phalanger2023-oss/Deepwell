@@ -10,6 +10,7 @@ import { prettify, formatDate, getPrefs, setPrefs, deviceTz, allTimezones, today
 import { iconNode, vi, pickIcon, kindIcon, makeIcon, parseIcon, ICON_COLORS } from './icons.js';
 import { popMenu, movePicker, autoClose } from './menus.js';
 import './math.js';
+import './sourcescheck.js';
 import { loadingText, o5Page, redactedLine, redBar } from './clins.js';
 import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
 

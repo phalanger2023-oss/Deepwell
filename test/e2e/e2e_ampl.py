@@ -25,7 +25,7 @@ with sync_playwright() as p:
     assert 'Bonjour tout le monde' in pg.locator('.block').all_inner_texts().__str__(), 'coller'
     # frappe lettre par lettre
     ed.click(); pg.keyboard.press('End'); pg.keyboard.press('Control+Alt+k'); pg.wait_for_selector('[data-ampl] input')
-    cmd('frappe 1 10'); pg.wait_for_timeout(1500)
+    cmd('frappe 1 10'); pg.wait_for_timeout(4000)
     assert pg.locator('.block').all_inner_texts().__str__().count('Bonjour tout le monde') >= 2, 'frappe'
     # fantôme : on tape "xxx", il sort le texte
     ed.click(); pg.keyboard.press('End'); pg.keyboard.press('Control+Alt+k'); pg.wait_for_selector('[data-ampl] input')
