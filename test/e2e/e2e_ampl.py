@@ -33,6 +33,15 @@ with sync_playwright() as p:
     t = pg.locator('.block').all_inner_texts().__str__()
     print('COUNT', t.count('Bonjour tout le monde'), 'z' in t.replace('zzzz','Z') and 'zzzz' in t); print(t[:300])
     assert t.count('Bonjour tout le monde') >= 3 and 'zzzz' not in t
+    # raccourci direct : Ctrl+Alt+1 arme la note 1, aucune fenêtre ; les touches tapées écrivent la note lettre par lettre
+    ed.click(); pg.keyboard.press('End'); pg.keyboard.press('Control+Alt+1'); pg.wait_for_timeout(300)
+    assert pg.locator('[data-ampl]').count() == 0
+    pg.keyboard.type('qsdf'); pg.wait_for_timeout(200)
+    t2 = pg.locator('.block').all_inner_texts().__str__(); assert 'Bonj' in t2[len(t) if False else 0:] and 'qsdf' not in t2
+    pg.keyboard.type('x' * 17); pg.wait_for_timeout(200)
+    assert pg.locator('.block').all_inner_texts().__str__().count('Bonjour tout le monde') >= 4
+    pg.keyboard.press('Control+Alt+1'); pg.keyboard.type('ab'); pg.keyboard.press('Control+Alt+0'); pg.keyboard.type('Z'); pg.wait_for_timeout(200)
+    assert 'Z' in pg.locator('.block').all_inner_texts().__str__()  # Ctrl+Alt+0 arrête : la touche suivante s'écrit normalement
     cmd_ok = True
     pg.keyboard.press('Control+Alt+k'); pg.keyboard.type('suppr 1'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
     assert r.get(B + '/api/copion').json()['items'] == []

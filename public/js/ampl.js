@@ -1,7 +1,7 @@
 /* AMPL — « Aide-Mémoire Parfaitement Légal » (aucun rapport avec une quelconque antisèche).
    Petit terminal caché, identique dans DeepWell et PDM : des notes de texte liées au compte DeepWell, qu'on peut coller dans la zone
    où l'on écrit, « taper » à l'écran lettre par lettre, ou faire sortir à la place de ses vraies frappes (mode fantôme).
-   Raccourcis volontairement absents des menus et de l'aide : Ctrl+Alt+K ouvre/ferme le terminal, Ctrl+Alt+J lance/arrête le mode fantôme. */
+   Raccourcis volontairement absents des menus et de l'aide : Ctrl+Alt+K ouvre/ferme le terminal, Ctrl+Alt+J lance/arrête le mode fantôme, Ctrl+Alt+1…9 arme directement la note N (Ctrl+Alt+0 : stop). */
 (() => {
   if (window.__ampl) return; window.__ampl = true;
   const API = "/api/copion", CK = "ampl_cache_v1";
@@ -21,12 +21,12 @@
   async function load() {
     if (items) return items;
     items = cache();
-    try { const r = await fetch(API, { credentials: "same-origin" }); if (r.ok) { items = (await r.json()).items || []; localStorage.setItem(CK, JSON.stringify(items)); } } catch (e) { /* hors ligne : copie locale */ }
+    try { const r = await fetch(API, { credentials: "same-origin", signal: AbortSignal.timeout(3000) }); if (r.ok) { items = (await r.json()).items || []; localStorage.setItem(CK, JSON.stringify(items)); } } catch (e) { /* hors ligne : copie locale */ }
     return items;
   }
   async function save() {
     try { localStorage.setItem(CK, JSON.stringify(items)); } catch (e) {}
-    try { const r = await fetch(API, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-DW": "1" }, body: JSON.stringify({ items }) }); if (r.ok) { items = (await r.json()).items || items; localStorage.setItem(CK, JSON.stringify(items)); return true; } } catch (e) {}
+    try { const r = await fetch(API, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-DW": "1" }, body: JSON.stringify({ items }), signal: AbortSignal.timeout(4000) }); if (r.ok) { items = (await r.json()).items || items; localStorage.setItem(CK, JSON.stringify(items)); return true; } } catch (e) {}
     return false;
   }
 
@@ -123,6 +123,15 @@
   function stopGhost() { ghost = null; }
   window.addEventListener("keydown", async (e) => {
     const k = e.key.toLowerCase();
+    // Ctrl+Alt+1…9 : arme directement la note N (aucun terminal, aucun écran) ; ensuite chaque touche tapée écrit la lettre suivante. Ctrl+Alt+0 : stop.
+    const dg = /^(?:Digit|Numpad)([0-9])$/.exec(e.code || "");
+    if (dg && e.ctrlKey && e.altKey && !e.metaKey) {
+      e.preventDefault(); e.stopPropagation();
+      const n = Number(dg[1]); if (n === 0) return stopGhost();
+      await load(); const c = items[n - 1]; if (!c) return;
+      closeTerm(); if (!editable(document.activeElement)) { if (!(target && target.isConnected)) return; refocus(); }
+      lastIdx = n - 1; startGhost(n - 1); return;
+    }
     if (e.ctrlKey && e.altKey && !e.metaKey && (k === "k" || k === "j" || e.code === "KeyK" || e.code === "KeyJ")) {
       e.preventDefault(); e.stopPropagation();
       if (e.code === "KeyJ" || k === "j") {
