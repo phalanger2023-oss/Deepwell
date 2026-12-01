@@ -6,6 +6,14 @@
  */
 export const RELEASES = [
   {
+    version: '3.0.5', date: '2026-12-01',
+    nouveautes: [
+      'Nouvelle carte (Kanban) : la fenêtre propose maintenant, en plus du titre et du modèle, les propriétés à choisir avant la création. Celle de la colonne où tu crées la carte garde la priorité.',
+    ],
+    ameliorations: [],
+    corrections: [],
+  },
+  {
     version: '3.0.4', date: '2026-11-30',
     nouveautes: [
       'Base de données, clic droit sur une ligne : « Dupliquer la ligne » et « Copier le lien » s’ajoutent à Ouvrir, Renommer, Modèle, Verrou et Supprimer.',

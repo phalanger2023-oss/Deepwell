@@ -106,6 +106,17 @@ const ttl = (r) => {
   return nodes ? h('span', { class: 'rt-title' }, ...nodes) : (prettify(r.title) || 'Sans titre');
 };
 const legacyDot = (r) => (r.legacy ? h('span', { class: 'arch-dot', title: 'À mettre à jour : ouvre la page pour la moderniser', 'aria-label': 'À mettre à jour' }) : null);
+/** Champs « propriétés à choisir avant la création » (titre exclu) : remplit vals au fil des choix ; skip = propriétés déjà imposées. */
+function createPropFields(c, vals, skip = []) {
+  const out = [], no = new Set([c.tk, ...skip]);
+  for (const k of c.allProps.filter((p) => !no.has(p) && c.schema[p] && EDITABLE.includes(c.schema[p].type) && c.schema[p].type !== 'unique_id')) {
+    const ed = propEditor(c.schema[k], null, true, (np) => { vals[k] = np; });
+    out.push(h('div', { class: 'create-field' }, h('span', { class: 'muted small' }, k), ed));
+  }
+  out.forEach((f) => f.querySelectorAll('input:not([type=checkbox]):not([type=number]):not([type=date]), textarea, [contenteditable="true"]').forEach((el) => { el.setAttribute('spellcheck', 'true'); el.setAttribute('lang', 'fr'); }));
+  return out;
+}
+
 export function renderDatabase(host, { page, rows, role, onChange }) {
   const editable = role === 'edit' || role === 'owner';
   const schema = page.schema || { Name: { id: 'title', name: 'Name', type: 'title', title: {} } };
@@ -152,12 +163,7 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
       tplBox.append(sel); tplBox.hidden = false;
     }).catch(() => {});
     fields.append(tplBox);
-    const skip = new Set([tk]);
-    for (const k of allProps.filter((c) => !skip.has(c) && schema[c] && EDITABLE.includes(schema[c].type) && schema[c].type !== 'unique_id')) {
-      const ed = propEditor(schema[k], null, true, (np) => { vals[k] = np; });
-      fields.append(h('div', { class: 'create-field' }, h('span', { class: 'muted small' }, k), ed));
-    }
-    fields.querySelectorAll('input:not([type=checkbox]):not([type=number]):not([type=date]), textarea, [contenteditable="true"]').forEach((el) => { el.setAttribute('spellcheck', 'true'); el.setAttribute('lang', 'fr'); });
+    fields.append(...createPropFields({ schema, allProps, tk }, vals));
     const go = h('button', { class: 'btn primary', onclick: async () => {
       go.disabled = true;
       try { const r = tplSel ? await createFromTemplate(tplSel, { title: title.value.trim() || undefined, props: { ...vals }, stay: true }) : await createRow(title.value.trim(), { ...vals }); m.close(); if (view().type === 'table') draw(); else open(r); }
@@ -458,15 +464,17 @@ function drawBoard(root, v, c) {
   async function newCardDialog(key, forced) {
     let tpls = [];
     try { tpls = await api.get(`/api/pages/${c.page.id}/templates`); } catch { /* sans modèle : création simple */ }
-    const defId = c.page.props?.dw_default_template, input = h('input', { class: 'input', placeholder: 'Titre (facultatif avec un modèle)', autofocus: true });
+    const vals = {}, defId = c.page.props?.dw_default_template, input = h('input', { class: 'input', placeholder: 'Titre (facultatif avec un modèle)', autofocus: true });
+    const propBox = h('div', { class: 'create-form' }, createPropFields(c, vals, Object.keys(forced || {})));
     const sel = h('select', { class: 'input' }, h('option', { value: '' }, 'Aucun modèle (carte vide)'), tpls.map((t) => h('option', { value: t.id, selected: t.id === defId ? true : null }, t.title || 'Sans titre')));
     if (defId && tpls.some((t) => t.id === defId)) sel.value = defId;
     const go = async (btn) => {
       btn.disabled = true;
       try {
         const t = tpls.find((x) => x.id === sel.value), title = input.value.trim();
-        if (t) await c.createFromTemplate(t, { title, props: forced, stay: true });
-        else { const r = await c.createRow(title, forced); if (c.schoolDrive()) api.post(`/api/school/pages/${r.id}/folder`).catch(() => {}); }
+        const props = { ...vals, ...(forced || {}) }; // la colonne où l'on crée la carte l'emporte sur les propriétés choisies
+        if (t) await c.createFromTemplate(t, { title, props, stay: true });
+        else { const r = await c.createRow(title, props); if (c.schoolDrive()) api.post(`/api/school/pages/${r.id}/folder`).catch(() => {}); }
         m.close(); c.redraw();
       } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
     };
@@ -474,6 +482,7 @@ function drawBoard(root, v, c) {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
     const m = modal(`Nouvelle carte${key ? ` — ${key}` : ''}`, h('div', {}, h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Titre'), input),
       tpls.length ? h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Modèle'), sel) : h('p', { class: 'muted small' }, 'Aucun modèle dans cette base pour l’instant.'),
+      propBox.children.length ? h('div', {}, h('p', { class: 'muted small' }, 'Propriétés (facultatif)'), propBox) : '',
       h('div', { class: 'row-end' }, ok)));
     setTimeout(() => input.focus(), 30);
   }
