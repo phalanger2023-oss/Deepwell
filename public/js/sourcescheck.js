@@ -1,5 +1,5 @@
 // Outils de révision (sans IA) : vérification des sources (Ctrl+Alt+S), correcteur orthographique (Ctrl+Alt+C / X), liste des raccourcis (Ctrl+Alt+H)
-import { h, modal, toast } from './util.js';
+import { h, modal, toast, esc } from './util.js';
 
 // texte d'un bloc sous forme de « runs » {t, i, u}, pour vérifier l'italique / le souligné du titre
 function runsOf(root) {
@@ -18,7 +18,7 @@ function openSources() {
   const sel = getSelection(), picked = sel && !sel.isCollapsed && host.contains(sel.anchorNode);
   const txts = [...host.querySelectorAll('.txt')].filter((el) => !picked || sel.containsNode(el, true));
   const found = [];
-  for (const el of txts) { const runs = runsOf(el), s = runs.map((r) => r.t).join(''); if (s.trim() && S.looksLikeSource(s)) found.push({ s: s.trim(), r: S.checkSource(runs) }); }
+  for (const el of txts) { const runs = runsOf(el), s = runs.map((r) => r.t).join(''); if (s.trim() && S.looksLikeSource(s)) found.push({ s: s.trim(), r: S.checkSource(runs), runs, el }); }
   const bad = found.filter((f) => !f.r.ok).length;
   const body = h('div', { class: 'srcpanel' });
   if (!found.length) body.append(h('p', {}, picked ? 'Aucune ligne de la sélection ne ressemble à « Nom, I. (Année). … ».' : 'Aucune source détectée dans la page. Une source commence par « Nom, I. (Année) … ».'));
@@ -26,7 +26,13 @@ function openSources() {
     const it = h('div', { class: 'srcitem ' + (f.r.ok ? 'ok' : 'ko') }, h('div', { class: 'srcline' }, h('span', { class: 'srcmark' }, f.r.ok ? '✔' : '✖'), h('strong', {}, ' ' + f.r.label + ' '), h('span', { class: 'srctxt' }, f.s.length > 90 ? f.s.slice(0, 88) + '…' : f.s)));
     if (f.r.ok && !f.r.problems.length) it.append(h('div', { class: 'srcmsg ok' }, 'Conforme au modèle.'));
     for (const p of f.r.problems) it.append(h('div', { class: 'srcmsg ' + p.lvl }, (p.lvl === 'err' ? '• ' : '⚠ ') + p.msg));
-    if (!f.r.ok) it.append(h('div', { class: 'srcmodel' }, 'Modèle : ' + f.r.modele));
+    if (!f.r.ok) {
+      it.append(h('div', { class: 'srcmodel' }, 'Modèle : ' + f.r.modele));
+      it.append(S.fixUI(f.runs, { onReplace: (parts) => { // réécrit le texte du bloc : l'éditeur enregistre la modification tout seul
+        f.el.innerHTML = parts.map((p) => (p.i ? `<i>${esc(p.t)}</i>` : esc(p.t))).join('');
+        f.el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      } }));
+    }
     body.append(it);
   }
   modal(found.length ? `Sources : ${found.length - bad} conforme(s), ${bad} à corriger` : 'Vérification des sources', body, { wide: true });

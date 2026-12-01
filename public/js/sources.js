@@ -131,5 +131,139 @@
     return res(kind);
   }
 
-  window.PDMSources = { checkSource, looksLikeSource, LABEL, MODELE };
+
+  // ---------- Proposition de correction : récupère les informations de la référence et la réécrit selon le modèle choisi ----------
+  const MOIS_PRE = [["janv", 0], ["févr", 1], ["fevr", 1], ["mars", 2], ["avr", 3], ["mai", 4], ["juin", 5], ["juil", 6], ["août", 7], ["aout", 7], ["sept", 8], ["oct", 9], ["nov", 10], ["déc", 11], ["dec", 11]];
+  const moisIdx = (w) => { const x = w.toLowerCase(); for (const [p, i] of MOIS_PRE) if (x.startsWith(p)) return i; return -1; };
+  const RX_MOIS = "janv\\w*|f[ée]vr\\w*|mars|avr\\w*|mai|juin|juil\\w*|ao[uû]t|sept\\w*|oct\\w*|nov\\w*|d[ée]c\\w*";
+  const maj1 = (w) => (w ? w[0].toLocaleUpperCase("fr") + w.slice(1) : w);
+
+  function fmtAuteur(a, video) {
+    a = a.replace(/\([^)]*\)/g, "").replace(/[.,\s]+$/, "").replace(/^\s+/, "");
+    if (!a) return { txt: "", sure: false };
+    let name, first = "", sure = true;
+    const ini = (w) => /^\p{Lu}\.?(?:-\p{Lu}\.?)*$/u.test(w);
+    if (a.includes(",")) { const [n, ...r] = a.split(","); name = n.trim(); first = r.join(" ").trim(); }
+    else {
+      const t = a.split(/\s+/), k = t.findIndex((w, j) => j > 0 && ini(w));
+      if (k > 0) { name = t.slice(0, k).join(" "); first = t.slice(k).join(" "); }
+      else if (t.length >= 2 && /\p{L}/u.test(t[0]) && t[0] === t[0].toLocaleUpperCase("fr")) { name = t[0]; first = t.slice(1).join(" "); }
+      else if (t.length >= 2) { name = t[t.length - 1]; first = t.slice(0, -1).join(" "); sure = false; }
+      else name = a;
+    }
+    name = name.split(" ").map((w) => (w === w.toLocaleUpperCase("fr") && w.length > 1 ? maj1(w.toLocaleLowerCase("fr")) : maj1(w))).join(" ");
+    if (!first) return { txt: video ? name : name, sure: video ? true : false, noInitial: !video };
+    const initials = first.split(/\s+/).filter(Boolean).map((w) => w.split("-").map((x) => x[0].toLocaleUpperCase("fr") + ".").join("-")).join(" ");
+    return { txt: `${name}, ${initials}`, sure };
+  }
+
+  /** input : texte ou runs ; forceKind : livre | imprime | internet | video (sinon le type détecté). Retourne { kind, parts:[{t,i?,miss?}], text, missing:[…], notes:[…] }. */
+  function suggest(input, forceKind) {
+    const plain = typeof input === "string" ? input : input.map((r) => r.t).join("");
+    const det = checkSource(plain).kind, kind = forceKind || det;
+    const missing = [], notes = [];
+    let s = plain.replace(/\s+/g, " ").trim().replace(/\s+([.,;)])/g, "$1");
+    const isVid = /\[\s*vid[ée]o\s*\]/i.test(s); s = s.replace(/\[\s*vid[ée]o\s*\]\.?/gi, " ").replace(/\s+/g, " ").trim();
+    // consultation + lien
+    let cd = "", link = "";
+    const ci = s.search(/consult[ée]e?(?![\p{L}])/iu);
+    let tailTxt = ""; if (ci >= 0) { tailTxt = s.slice(ci); s = s.slice(0, ci).replace(/[\s.,;]+$/, ""); }
+    const dm = tailTxt.match(/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})/);
+    if (dm) { const y = dm[3].length === 2 ? "20" + dm[3] : dm[3]; cd = `${dm[1].padStart(2, "0")}/${dm[2].padStart(2, "0")}/${y}`; }
+    const URL = /(https?:\/\/[^\s]+|www\.[^\s]+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|be|fr|org|net|eu|ch|ca|info|tv|io|lu)\b[^\s]*)/i;
+    let um = tailTxt.match(URL) || s.match(URL);
+    if (um) { link = um[1].replace(/[.,;]+$/, ""); if (!tailTxt.match(URL)) s = s.replace(um[1], " ").replace(/\s+/g, " ").replace(/\s+[.,;:]/g, "").trim(); }
+    // date : entre parenthèses, sinon la première année trouvée
+    let year = "", day = "", mon = -1, auteurRaw = "", after = "", realis = /\(\s*réalisateur\s*\)/i.test(s);
+    s = s.replace(/\(\s*réalisateur\s*\)\.?/gi, " ").replace(/\s+/g, " ");
+    const parseDM = (txt) => {
+      const a = txt.match(new RegExp("(1er|\\d{1,2})\\s+(" + RX_MOIS + ")\\b", "i")); if (a) { day = a[1].toLowerCase() === "1er" ? "1er" : String(+a[1]); mon = moisIdx(a[2]); return; }
+      const b = txt.match(/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(?:1[5-9]|20)\d\d/); if (b) { day = String(+b[1]); mon = +b[2] - 1; }
+    };
+    const pm = s.match(/\(([^)]*\b(?:1[5-9]|20)\d\d\b[^)]*)\)/);
+    if (pm) { year = pm[1].match(/\b(?:1[5-9]|20)\d\d\b/)[0]; parseDM(pm[1]); auteurRaw = s.slice(0, pm.index); after = s.slice(pm.index + pm[0].length); }
+    else { const ym = s.match(/\b(?:1[5-9]|20)\d\d\b/); if (ym) { year = ym[0]; auteurRaw = s.slice(0, ym.index).replace(/[\s(,]+$/, ""); after = s.slice(ym.index + 4).replace(/^[\s).,]+/, ""); parseDM(after.slice(0, 30)); const w = after.match(new RegExp("^\\s*,?\\s*(?:1er|\\d{1,2})\\s+(?:" + RX_MOIS + ")\\b\\.?", "i")); if (w) after = after.slice(w[0].length); } else { auteurRaw = ""; after = s; } }
+    after = after.replace(/^[\s.,;:)\-–]+/, "").replace(/\s+pp?\.\s*(?=\d)/gi, " ");
+    const aut = fmtAuteur(auteurRaw, kind === "video");
+    // titre et dernier élément (maison d'édition / journal / site / plateforme)
+    let segs = after.split(/\.\s+(?=\S)/).map((x) => x.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+    let titre = "", dernier = "", page = "";
+    const last = segs.length ? segs[segs.length - 1] : "";
+    if (kind === "imprime") {
+      const pmx = last.match(/^(.+?),?\s*(?:pp?\.?\s*|pages?\s+)?(\d+(?:\s?[-–]\s?\d+)?)$/i);
+      if (pmx && segs.length >= 2) { dernier = pmx[1].trim(); page = pmx[2].replace(/\s/g, ""); titre = segs.slice(0, -1).join(". "); }
+      else if (segs.length >= 2) { dernier = last; titre = segs.slice(0, -1).join(". "); }
+      else titre = segs.join(". ");
+      if (pmx && segs.length === 1) { titre = ""; dernier = pmx[1].trim(); page = pmx[2]; }
+    } else if (segs.length >= 2) { dernier = last; titre = segs.slice(0, -1).join(". "); }
+    else if (kind === "livre" && segs.length === 1 && segs[0].includes(", ")) { const k = segs[0].lastIndexOf(", "); titre = segs[0].slice(0, k); dernier = segs[0].slice(k + 2); notes.push("La maison d'édition a été repérée après la dernière virgule : vérifie-la."); }
+    else titre = segs.join(". ");
+    if (!dernier && (kind === "internet" || kind === "video") && link) {
+      const host = link.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[\/?#]/)[0].replace(/\.[a-z]{2,}$/i, "");
+      if (host) { dernier = maj1(host); notes.push(`Le nom du site a été déduit du lien (« ${dernier} ») : vérifie-le.`); }
+    }
+    const todayStr = () => { const d = new Date(); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
+    const needWeb = kind === "internet" || kind === "video";
+    if (needWeb && !cd) { cd = todayStr(); notes.push("La date de consultation manquait : elle est mise à aujourd'hui, à vérifier."); }
+    if (needWeb && !link) { missing.push("lien"); }
+    // assemblage
+    const parts = []; const T = (t, i) => parts.push(i ? { t, i: true } : { t }), M = (t) => { parts.push({ t, miss: true }); };
+    const put = (v, ph, key) => { if (v) T(v); else { M(ph); missing.push(key); } };
+    if (aut.txt) T(aut.txt); else { M("[Nom, I.]"); missing.push("auteur"); }
+    if (aut.noInitial && aut.txt && kind !== "video") { missing.push("initiale du prénom"); parts.push({ t: " ", }); parts.push({ t: "[I.]", miss: true }); }
+    if (aut.txt && !aut.sure && kind !== "video") notes.push("L'ordre Nom / Prénom a été deviné : vérifie l'auteur.");
+    if (kind === "video") T(" (Réalisateur).");
+    const dateTxt = () => {
+      if (kind === "livre") return year || null;
+      return year ? (day && mon >= 0 ? `${year}, ${day} ${MOIS[mon]}` : null) : null;
+    };
+    T(" (");
+    if (kind === "livre") put(year, "[année]", "année");
+    else { const d = dateTxt(); if (d) T(d); else { if (year) T(year + ", "); else missing.push("année"); M("[jour mois]"); missing.push("jour et mois"); } }
+    T("). ");
+    if (kind === "livre") { if (titre) T(titre, true); else { M("[titre]"); missing.push("titre"); } T(". "); put(dernier, "[maison d'édition]", "maison d'édition"); T("."); }
+    else if (kind === "imprime") { if (titre) T(titre); else { M("[titre de l'article]"); missing.push("titre"); } T(". "); if (dernier) T(dernier, true); else { M("[journal]"); missing.push("journal"); } T(", "); put(page, "[n° de page]", "n° de page"); T("."); }
+    else {
+      if (titre) T(titre, true); else { M("[titre]"); missing.push("titre"); }
+      if (kind === "video") T(" [vidéo]"); T(". "); put(dernier, kind === "video" ? "[plateforme]" : "[nom du site]", kind === "video" ? "plateforme" : "nom du site"); T(". Consulté le " + cd + " sur "); if (link) T(link); else M("[lien]");
+    }
+    const text = parts.map((p) => p.t).join("").replace(/\s{2,}/g, " ");
+    return { kind, parts, text, missing: [...new Set(missing)], notes };
+  }
+
+
+  /** Bloc « Proposition » pour une source fausse : choix du type, texte proposé (italiques, parties à compléter en surbrillance), Copier / Remplacer.
+      src : texte ou runs ; opts.onReplace(parts) : appelée avec [{t, i?}] quand on clique sur « Remplacer dans le texte » (absente = pas de bouton). */
+  function fixUI(src, opts) {
+    opts = opts || {};
+    const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const box = mk("div", "srcfix"), row = mk("div", "srcfixrow"), sel = mk("select", "srcfixsel");
+    const det = checkSource(src).kind;
+    ["livre", "imprime", "internet", "video"].forEach((k) => { const o = mk("option", "", LABEL[k]); o.value = k; if (k === det) o.selected = true; sel.append(o); });
+    sel.setAttribute("aria-label", "Type de source");
+    row.append(mk("span", "", "Proposition pour : "), sel);
+    const prop = mk("div", "srcprop"), info = mk("div", "srcfixinfo"), btns = mk("div", "srcfixbtns");
+    const bCopy = mk("button", "srcbtn", "Copier"); bCopy.type = "button";
+    const bRep = opts.onReplace ? mk("button", "srcbtn primary", "Remplacer dans le texte") : null; if (bRep) bRep.type = "button";
+    btns.append(...(bRep ? [bRep, bCopy] : [bCopy]));
+    box.append(row, prop, info, btns);
+    let cur = null;
+    const draw = () => {
+      cur = suggest(src, sel.value); prop.textContent = "";
+      cur.parts.forEach((p) => { const e = mk(p.miss ? "mark" : p.i ? "i" : "span", "", p.t); prop.append(e); });
+      info.textContent = "";
+      if (cur.missing.length) info.append(mk("div", "srcmsg err", "À compléter (zones surlignées) : " + cur.missing.join(", ") + "."));
+      cur.notes.forEach((n) => info.append(mk("div", "srcmsg warn", "⚠ " + n)));
+      if (!cur.missing.length) { const r = checkSource(cur.text); info.append(mk("div", "srcmsg " + (r.ok ? "ok" : "err"), r.ok ? "La proposition respecte le modèle." : "À vérifier : " + r.problems.map((x) => x.msg).join(" "))); }
+    };
+    sel.addEventListener("change", draw);
+    bCopy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(cur.text); bCopy.textContent = "Copié ✔"; } catch (e) { const ta = mk("textarea"); ta.value = cur.text; document.body.append(ta); ta.select(); try { document.execCommand("copy"); bCopy.textContent = "Copié ✔"; } catch (e2) { bCopy.textContent = "Copie impossible"; } ta.remove(); }
+      setTimeout(() => { bCopy.textContent = "Copier"; }, 1800);
+    });
+    if (bRep) bRep.addEventListener("click", () => { opts.onReplace(cur.parts.map((p) => (p.i ? { t: p.t, i: true } : { t: p.t }))); bRep.textContent = "Remplacé ✔"; bRep.disabled = true; });
+    draw(); return box;
+  }
+
+  window.PDMSources = { checkSource, looksLikeSource, suggest, fixUI, LABEL, MODELE };
 })();

@@ -934,3 +934,9 @@ body.is-peek .props { gap: 6px; }
 .srctxt { opacity: .8; overflow-wrap: anywhere; } .srcmsg { margin: 4px 0 0 22px; } .srcmsg.err { color: #c0392b; } .srcmsg.warn { color: #a66a00; } .srcmsg.ok { color: #2e8b3d; }
 .srcmodel { margin: 6px 0 0 22px; font-size: .92em; opacity: .75; }
 dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; } dl.keys dt { font-weight: 600; white-space: nowrap; } dl.keys dd { margin: 0; opacity: .85; }
+
+.srcfix { margin: 8px 0 2px 22px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.srcfixrow { margin-bottom: 6px; } .srcfixsel { font: inherit; padding: 2px 4px; }
+.srcprop { padding: 6px 8px; background: var(--hover, rgba(127,127,127,.12)); border-radius: 6px; overflow-wrap: anywhere; } .srcprop mark { background: #ffb34766; color: inherit; border-radius: 3px; padding: 0 2px; }
+.srcfixinfo .srcmsg { margin-left: 0; } .srcfixbtns { display: flex; gap: 8px; margin-top: 8px; }
+.srcbtn { font: inherit; padding: 4px 10px; border: 1px solid var(--border); background: var(--card); color: inherit; border-radius: 6px; cursor: pointer; } .srcbtn:hover { opacity: .85; } .srcbtn.primary { border-color: var(--accent, #2563eb); } .srcbtn:disabled { opacity: .6; cursor: default; }
