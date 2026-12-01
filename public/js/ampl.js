@@ -1,11 +1,11 @@
 /* Console — petite console geek, identique dans DeepWell et PDM : des notes de texte liées au compte DeepWell, qu'on peut coller dans la zone
    où l'on écrit, « taper » à l'écran lettre par lettre, ou faire sortir à la place de ses vraies frappes (mode fantôme).
    Ctrl+Alt+K ouvre/ferme la console. Taper 7274 dans la console active le « mode mémo » (les notes), retaper 7274 le désactive
-   (simple interrupteur côté navigateur, pas une sécurité). En mode mémo : Ctrl+Alt+J = mode fantôme, Ctrl+Alt+1…9 = arme la note N, Ctrl+Alt+0 = stop. */
+   (simple interrupteur côté navigateur, pas une sécurité). En mode mémo : Ctrl+Alt+J = mode fantôme, Ctrl+Alt+1…9 = arme la note N (3 appuis rapides = collée d'un coup), Ctrl+Alt+0 = stop. */
 (() => {
   if (window.__ampl) return; window.__ampl = true;
   const API = "/api/copion", CK = "ampl_cache_v1";
-  let unlocked = false, items = null, term = null, target = null, ghost = null, lastIdx = 0, typing = 0;
+  let tap = 0, lastDigit = 0, lastDigitT = 0, unlocked = false, items = null, term = null, target = null, ghost = null, lastIdx = 0, typing = 0;
 
   const editable = (e) => e && (e.isContentEditable || (e.tagName === "TEXTAREA") || (e.tagName === "INPUT" && /^(text|search|url|email|)$/.test(e.type || "")));
   const inTerm = (e) => term && e && term.contains(e);
@@ -64,7 +64,7 @@
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const help = () => {
       const l = ["date · heure · citation · blague · de [N] · pile · whoami · uname · echo TEXTE", "vide · quitter (ou Échap)"];
-      if (unlocked) l.push("— mode mémo (7274 pour le quitter) —", "liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N", "raccourcis : Ctrl+Alt+K console · Ctrl+Alt+J fantôme · Ctrl+Alt+1…9 arme la note N · Ctrl+Alt+0 stop");
+      if (unlocked) l.push("— mode mémo (7274 pour le quitter) —", "liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N", "raccourcis : Ctrl+Alt+K console · Ctrl+Alt+J fantôme · Ctrl+Alt+1…9 arme la note N (3 appuis rapides : collée d'un coup) · Ctrl+Alt+0 stop");
       l.forEach((x) => say(x, "#ffc27a"));
     };
     const fun = (cmd, arg) => {
@@ -156,7 +156,11 @@
       const n = Number(dg[1]); if (n === 0) return stopGhost();
       await load(); const c = items[n - 1]; if (!c) return;
       closeTerm(); if (!editable(document.activeElement)) { if (!(target && target.isConnected)) return; refocus(); }
-      lastIdx = n - 1; startGhost(n - 1); return;
+      lastIdx = n - 1;
+      // trois appuis rapprochés sur le même chiffre : la note est collée d'un coup
+      const now = Date.now(); tap = (lastDigit === n && now - lastDigitT < 900) ? tap + 1 : 1; lastDigit = n; lastDigitT = now;
+      if (tap >= 3) { tap = 0; stopGhost(); put(flat(c.text)); return; }
+      startGhost(n - 1); return;
     }
     if (e.ctrlKey && e.altKey && !e.metaKey && (k === "k" || k === "j" || e.code === "KeyK" || e.code === "KeyJ")) {
       e.preventDefault(); e.stopPropagation();
