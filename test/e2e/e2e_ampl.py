@@ -20,7 +20,7 @@ with sync_playwright() as p:
     cmd('date'); cmd('de 6'); assert '🎲' in pg.locator('[data-ampl]').inner_text()
     cmd('7274'); assert 'mode mémo activé' in pg.locator('[data-ampl]').inner_text()
     cmd('aide'); assert 'coller N' in pg.locator('[data-ampl]').inner_text() and 'Ctrl+Alt+1' in pg.locator('[data-ampl]').inner_text()
-    cmd('ajouter salut | Bonjour tout le monde')
+    cmd('ajouter salut / Bonjour tout le monde')
     cmd('liste')
     assert 'salut' in pg.locator('[data-ampl]').inner_text()
     assert r.get(B + '/api/copion').json()['items'][0]['name'] == 'salut'
@@ -50,5 +50,6 @@ with sync_playwright() as p:
     cmd_ok = True
     pg.keyboard.press('Control+Alt+k'); pg.keyboard.type('suppr 1'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
     assert r.get(B + '/api/copion').json()['items'] == []
-    pg.keyboard.press('Control+Alt+k'); pg.wait_for_selector('[data-ampl] input'); cmd('7274'); assert 'mode mémo désactivé' in pg.locator('[data-ampl]').inner_text(); cmd('liste'); assert 'commande inconnue : liste' in pg.locator('[data-ampl]').inner_text().split('mode mémo désactivé')[-1]
+    if not pg.locator('[data-ampl]').count(): pg.keyboard.press('Control+Alt+k')
+    pg.wait_for_selector('[data-ampl] input'); cmd('7274'); assert 'mode mémo désactivé' in pg.locator('[data-ampl]').inner_text(); cmd('liste'); assert 'commande inconnue : liste' in pg.locator('[data-ampl]').inner_text().split('mode mémo désactivé')[-1]
     print('erreurs', errs); assert not errs; print('OK'); br.close()

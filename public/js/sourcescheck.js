@@ -55,6 +55,7 @@ const KEYS = [
   ['Ctrl + Maj + ↑ / ↓', 'Déplacer le bloc'], ['Ctrl + Maj + M', 'Commenter le texte sélectionné'], ['Tab', 'Indenter (listes)'],
   ['# , ## , - , 1. , [] , >', 'Raccourcis Markdown en début de ligne, suivis d\'une espace'],
   ['Ctrl + Alt + S', 'Vérifier les sources (sélection, sinon toute la page) : livre, article imprimé, article d\'internet, vidéo'],
+  ['Ctrl + Alt + P', 'Pense-bête des sources : les 4 modèles, des exemples, les astuces du cours (rappuyer : fermer / rouvrir)'],
   ['Ctrl + Alt + C / X', 'Correcteur orthographique : activé / désactivé'], ['Ctrl + Alt + H', 'Cette liste'], ['Échap', 'Fermer'],
 ];
 function openKeys() {
@@ -65,8 +66,8 @@ function openKeys() {
 
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.altKey && !e.metaKey) {
-    const m = { KeyS: openSources, KeyC: () => setSpell(true), KeyX: () => setSpell(false), KeyH: openKeys }[e.code];
-    if (m) { e.preventDefault(); e.stopPropagation(); if (!document.querySelector('.modal')) m(); }
+    const m = { KeyS: openSources, KeyC: () => setSpell(true), KeyX: () => setSpell(false), KeyH: openKeys, KeyP: () => window.PDMSources?.penseBete() }[e.code];
+    if (m) { e.preventDefault(); e.stopPropagation(); if (e.code === 'KeyP' || !document.querySelector('.modal')) m(); }
     return;
   }
 }, true);

@@ -940,3 +940,9 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .srcprop { padding: 6px 8px; background: var(--hover, rgba(127,127,127,.12)); border-radius: 6px; overflow-wrap: anywhere; } .srcprop mark { background: #ffb34766; color: inherit; border-radius: 3px; padding: 0 2px; }
 .srcfixinfo .srcmsg { margin-left: 0; } .srcfixbtns { display: flex; gap: 8px; margin-top: 8px; }
 .srcbtn { font: inherit; padding: 4px 10px; border: 1px solid var(--border); background: var(--card); color: inherit; border-radius: 6px; cursor: pointer; } .srcbtn:hover { opacity: .85; } .srcbtn.primary { border-color: var(--accent, #2563eb); } .srcbtn:disabled { opacity: .6; cursor: default; }
+
+.srcmemo { position: fixed; right: 14px; bottom: 14px; z-index: 2147480900; width: min(380px, calc(100vw - 28px)); max-height: 70vh; overflow: auto; padding: 8px 12px; background: var(--surface, var(--card, #fff)); color: inherit; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.25); font-size: 12.5px; line-height: 1.4; }
+.srcmemohead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.srcmemo .srcx { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 15px; padding: 2px 6px; }
+.srcmemoitem { padding: 5px 0; border-top: 1px solid var(--border); } .srcmemokind { font-weight: 700; } .srcmemomodel { opacity: .75; } .srcmemoex { margin-top: 2px; overflow-wrap: anywhere; }
+.srcmemotips { margin: 6px 0 4px; padding-left: 18px; } .srcmemofoot { opacity: .6; font-size: 11.5px; margin-top: 4px; }

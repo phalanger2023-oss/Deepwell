@@ -17,7 +17,14 @@
   };
 
   /** Une ligne ressemble-t-elle à une référence ? (un nom, puis une année entre parenthèses près du début) */
-  function looksLikeSource(s) { return /^[^\n]{1,90}?\(\s*(?:1[5-9]|20)\d\d\b/.test(String(s).trim()); }
+  function looksLikeSource(s) {
+    s = String(s).trim();
+    return /^[^\n]{1,90}?\(\s*(?:1[5-9]|20)\d\d\b/.test(s) // Nom, I. (Année
+      || /^[^\n]{1,90}?\(\s*(?:s\.?\s?d\.?|n\.?\s?d\.?|\?+)\s*\)/i.test(s) // (s.d.) = sans date
+      || /^\p{Lu}[\p{L}'’\-]+,?\s+\p{Lu}\.?[^\n]{0,40}\b(?:1[5-9]|20)\d\d\b/u.test(s) // Sadin É. 2022 …
+      || (/consult[ée]e?\s+le\s+\d/i.test(s) && /\b(?:1[5-9]|20)\d\d\b/.test(s)) // …Consulté le … avec une année
+      || (/\[\s*vid[ée]o\s*\]/i.test(s) && /\b(?:1[5-9]|20)\d\d\b/.test(s));
+  }
 
   const dateOk = (jj, mm, aaaa) => { const d = +jj, m = +mm, y = +aaaa; return m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2100; };
 
@@ -33,6 +40,10 @@
     const probs = [], err = (msg) => probs.push({ lvl: "err", msg }), warn = (msg) => probs.push({ lvl: "warn", msg });
     const res = (kind) => ({ kind, label: kind ? LABEL[kind] : "Source", modele: kind ? MODELE[kind] : "", ok: !probs.some((p) => p.lvl === "err"), problems: probs });
 
+    // --- parties laissées à compléter ([titre], [?]…) : on le signale sans casser le reste
+    const holes = (s.match(/\[(?!\s*vid[ée]o\s*\])[^\]]*\]/gi) || []);
+    if (holes.length) { err("Il reste à compléter : " + holes.join(", ") + "."); return res(/consult[ée]/i.test(s) ? "internet" : /\(\s*réalisateur/i.test(s) ? "video" : /\((?:1[5-9]|20)\d\d,/.test(s) ? "imprime" : "livre"); }
+
     // --- type
     const isVideo = /\[\s*vid[ée]o\s*\]/i.test(s) || /\(\s*réalisateur\s*\)/i.test(s), isWeb = /consult[ée]/i.test(s);
     const m1 = s.match(/\(([^)]*)\)/);
@@ -47,10 +58,13 @@
     // --- auteur
     const iPar = s.indexOf("(");
     const auteur = iPar > 0 ? s.slice(0, iPar) : "";
-    if (kind === "video") {
-      if (!auteur.trim()) err("L'auteur manque : Nom, I. (ou le pseudo / nom de la chaîne), avant les parenthèses.");
-    } else if (!/^\p{Lu}[\p{L}'’\-]*(?: [\p{L}'’\-]+)*, (?:\p{Lu}\.(?: ?-?\p{Lu}\.)* ?)$/u.test(auteur)) {
-      err("L'auteur doit s'écrire « Nom, I. » : le nom, une virgule, l'initiale du prénom suivie d'un point, puis une espace avant la parenthèse.");
+    const A1 = "\\p{Lu}[\\p{L}'’\\-]*(?: [\\p{L}'’\\-]+)*, (?:\\p{Lu}\\.(?: ?-?\\p{Lu}\\.)*)";
+    const reAut = new RegExp("^" + A1 + "(?:,? (?:&|et) " + A1 + ")*(?:,? et al\\.)? ?$", "u");
+    if (!auteur.trim()) err("L'auteur manque : Nom, I. (ou, pour une vidéo, le pseudo / nom de la chaîne) avant les parenthèses.");
+    else if (kind === "video") { /* pseudo, nom de chaîne ou Nom, I. : tout est accepté */ }
+    else if (!reAut.test(auteur)) {
+      if (/,/.test(auteur) || /\p{Lu}[\p{L}'’\-]+ \p{Lu}\.?\s*$/u.test(auteur.trim())) err("L'auteur doit s'écrire « Nom, I. » : le nom, une virgule, l'initiale du prénom suivie d'un point, puis une espace avant la parenthèse.");
+      else warn("Si l'auteur est une personne, écris « Nom, I. ». Si c'est une organisation ou un site (UNESCO, Le Vif…), tu peux garder son nom tel quel.");
     }
 
     // --- parenthèses : [Réalisateur] puis date
@@ -63,7 +77,8 @@
     const dp = pars[dateIdx];
     if (!dp) { err("La date entre parenthèses manque : (Année) pour un livre, (Année, jour mois) sinon."); return res(kind); }
     const inside = dp[1].trim();
-    if (kind === "livre") {
+    if (/^(?:s\.?\s?d\.?|n\.?\s?d\.?)$/i.test(inside)) warn("Date inconnue : « (s.d.) » est accepté, mais cherche la date si tu peux (page « mentions légales », fin de l'article, description de la vidéo).");
+    else if (kind === "livre") {
       if (!/^(?:1[5-9]|20)\d\d$/.test(inside)) err("Pour un livre, seule l'année va entre parenthèses : (2022).");
     } else if (!new RegExp("^(?:1[5-9]|20)\\d\\d, (?:1er|\\d{1,2}) (?:" + MOIS.join("|") + ")$").test(inside)) {
       err("La date doit être (Année, jour mois) avec le mois en toutes lettres et en minuscules, par exemple (2013, 27 octobre).");
@@ -106,14 +121,15 @@
       const ic = rest.search(/consult[ée]/i);
       if (ic < 0) { err("« Consulté le jj/mm/aaaa sur lien » manque à la fin."); return res(kind); }
       const tail = rest.slice(ic), head = rest.slice(0, ic).replace(/\s+$/, "");
-      const mm = tail.match(/^Consulté le (\d{2})\/(\d{2})\/(\d{4}) sur (\S+)$/);
+      const mm = tail.match(/^Consulté le (\d{1,2})\/(\d{1,2})\/(\d{4}) sur (\S+)$/);
       if (!mm) {
         if (!/^Consulté/.test(tail)) err("Écris « Consulté » avec une majuscule.");
-        else if (!/^Consulté le \d{2}\/\d{2}\/\d{4}/.test(tail)) err("La date de consultation s'écrit jj/mm/aaaa, par exemple « Consulté le 20/08/2024 ».");
+        else if (!/^Consulté le \d{1,2}\/\d{1,2}\/\d{4}/.test(tail)) err("La date de consultation s'écrit jj/mm/aaaa, par exemple « Consulté le 20/08/2024 ».");
         else if (!/ sur \S+/.test(tail)) err("Il manque « sur » puis le lien du site après la date de consultation.");
         else err("Après le lien, rien ne doit suivre (pas d'espace ni de texte en plus).");
       } else {
         if (!dateOk(mm[1], mm[2], mm[3])) err("La date de consultation n'existe pas.");
+        else if (mm[1].length < 2 || mm[2].length < 2) warn("Écris la date de consultation avec deux chiffres : jj/mm/aaaa (ex. 05/03/2026).");
         if (!/^(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(mm[4])) err("Le lien doit ressembler à une adresse (…​.com, .be, .fr, …).");
       }
       if (!/\.$/.test(head)) err("Un point doit finir le nom du site / de la plateforme, avant « Consulté ».");
@@ -265,5 +281,30 @@
     draw(); return box;
   }
 
-  window.PDMSources = { checkSource, looksLikeSource, suggest, fixUI, LABEL, MODELE };
+
+  /** Pense-bête : petit panneau (Ctrl+Alt+P) qui rappelle les 4 modèles, des exemples et les astuces du cours. Rappuyer sur la touche le ferme / le rouvre. */
+  function penseBete() {
+    const old = document.querySelector(".srcmemo"); if (old) { old.remove(); return false; }
+    const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const box = mk("div", "srcmemo"); box.setAttribute("role", "note"); box.setAttribute("aria-label", "Pense-bête sources");
+    const head = mk("div", "srcmemohead"), x = mk("button", "srcx", "✕"); x.type = "button"; x.setAttribute("aria-label", "Fermer"); x.addEventListener("click", () => box.remove());
+    head.append(mk("strong", "", "Pense-bête : écrire une source"), x); box.append(head);
+    const ITAL = { livre: "Titre", imprime: "Titre du journal", internet: "Titre", video: "Titre" };
+    const EX = {
+      livre: ["Sadin, É. (2022). ", ["L’ère de l’individu tyran : La fin d’un monde commun", 1], ". Le Livre de poche."],
+      imprime: ["Bilteryst, A. (2013, 27 octobre). Trop d'enfants cassés dans les cours de récré. ", ["L'Avenir", 1], ", 3."],
+      internet: ["Leroy, C. (2023, 10 août). ", ["Cybersécurité : Il y a énormément de vulnérabilités…", 1], ". Le Vif. Consulté le 20/08/2024 sur https://www.levif.be/…"],
+      video: ["Nom, I. (Réalisateur). (2020, 5 mars). ", ["Titre de la vidéo", 1], " [vidéo]. YouTube. Consulté le 12/11/2026 sur youtube.com"],
+    };
+    for (const k of ["livre", "imprime", "internet", "video"]) {
+      const it = mk("div", "srcmemoitem"); it.append(mk("div", "srcmemokind", LABEL[k]), mk("div", "srcmemomodel", MODELE[k]));
+      const ex = mk("div", "srcmemoex"); EX[k].forEach((p) => ex.append(Array.isArray(p) ? mk("i", "", p[0]) : document.createTextNode(p))); it.append(ex); box.append(it);
+    }
+    const tips = mk("ul", "srcmemotips");
+    ["Le titre (ou le journal pour un article imprimé) est en italique si tu tapes, souligné si tu écris à la main.", "Mois en toutes lettres et en minuscules : (2013, 27 octobre). Un livre : seulement (2022).", "« Consulté le » = le jour où tu as ouvert la page (jj/mm/aaaa). Si tu écris à la main, le lien peut s'arrêter à .com / .be / .fr.", "Vidéo : à la place de l'auteur, tu peux mettre le pseudo ou le nom de la chaîne.", "Tu ne sais pas une info ? Mets-la entre crochets, ex. [maison d'édition] : Ctrl+Alt+S te rappelle ce qui manque.", "L'essentiel : être logique et cohérent d'une source à l'autre."].forEach((t) => tips.append(mk("li", "", t)));
+    box.append(tips, mk("div", "srcmemofoot", "Ctrl+Alt+P : fermer / rouvrir · Ctrl+Alt+S : vérifier mes sources"));
+    document.body.append(box); return true;
+  }
+
+  window.PDMSources = { checkSource, looksLikeSource, suggest, fixUI, penseBete, LABEL, MODELE };
 })();

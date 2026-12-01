@@ -56,16 +56,28 @@
     prompt();
     say("console v1.1", "#ffe2bd");
     say(unlocked ? "Mode mémo actif. Tapez « aide »." : "Tapez « aide ».", "#b8793a");
-    let multi = null;
+    let multi = null, pend = null;
+    const RED = "#e08f8f";
+    // enregistre une note : k = index (0-based) choisi, ou -1 pour la mettre à la fin ; demande confirmation avant d'écraser
+    const putNote = async (k, name, text) => {
+      const idx = k < 0 ? items.length : k;
+      const doIt = async () => {
+        if (idx < items.length) items[idx] = { name, text }; else items.push({ name, text });
+        say((await save()) ? `enregistré : n° ${idx + 1} « ${name} » (${text.length} car.)` : `enregistré sur cet appareil : n° ${idx + 1} (synchro impossible pour l'instant).`);
+      };
+      if (idx < items.length) { pend = doIt; prompt("o/n>"); return say(`Le n° ${idx + 1} existe déjà (« ${items[idx].name} »). L'écraser ? (o/n)`, "#ffc27a"); }
+      return doIt();
+    };
     const nom = (a) => { const k = Number(a); return Number.isInteger(k) && k >= 1 && k <= items.length ? k - 1 : -1; };
     const list = () => { if (!items.length) return say("(aucune note — « ajouter » pour en créer une)", "#b8793a"); items.forEach((c, i) => say(`${i + 1}. ${c.name}  [${c.text.length} car.]`)); };
     const QUOTES = ["Un bon commentaire vaut mieux qu'un long débogage.", "Fais-le marcher, puis fais-le bien, puis fais-le vite.", "Il n'y a que deux difficultés en informatique : nommer les choses, invalider les caches et les erreurs d'un-en-trop.", "Sauvegarde. Puis sauvegarde la sauvegarde.", "Le meilleur code est celui qu'on n'a pas eu besoin d'écrire."];
     const JOKES = ["Pourquoi les développeurs confondent Halloween et Noël ? Parce que 31 oct = 25 déc.", "Il y a 10 types de personnes : celles qui comprennent le binaire et les autres.", "Mon code marche, je ne sais pas pourquoi. Mon code ne marche pas, je ne sais pas pourquoi non plus."];
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const help = () => {
-      const l = ["date · heure · citation · blague · de [N] · pile · whoami · uname · echo TEXTE", "vide · quitter (ou Échap)"];
-      if (unlocked) l.push("— mode mémo (7274 pour le quitter) —", "liste · voir N · ajouter NOM  (puis le texte, ligne vide pour finir)", "ajouter NOM | texte en une ligne", "coller N      → écrit le texte d'un coup dans la zone", "frappe N [ms] → le « tape » lettre par lettre", "fantome N     → vos touches font sortir le texte (Échap ou Ctrl+Alt+J : stop)", "suppr N", "raccourcis : Ctrl+Alt+K console · Ctrl+Alt+J fantôme · Ctrl+Alt+1…9 arme la note N (3 appuis rapides : collée d'un coup) · Ctrl+Alt+0 stop");
-      l.forEach((x) => say(x, "#ffc27a"));
+      const l = ["COMMANDES DE LA CONSOLE", "  date · heure           → la date, l'heure", "  citation · blague      → une citation, une blague au hasard", "  de [N] · pile          → lancer un dé (N faces, 6 par défaut) · pile ou face", "  whoami · uname         → qui es-tu · quelle version", "  echo TEXTE             → répète le texte", "  vide                   → efface l'écran", "  quitter                → ferme la console (Échap aussi)"];
+      if (unlocked) l.push("", "MODE MÉMO (tape 7274 pour le quitter)", "  liste                  → montre tes notes, numérotées", "  voir N                 → affiche la note N", "  ajouter NOM / TEXTE    → crée une note en une ligne ; le « / » se tape vraiment dans la console. Exemple : ajouter cours / Bonjour tout le monde", "  ajouter N NOM / TEXTE  → la crée au numéro N (si le N existe déjà : confirmation o/n avant d'écraser). Exemple : ajouter 2 maths / Pythagore", "  ajouter NOM            → note sur plusieurs lignes : tape le texte, puis une ligne vide pour finir", "  deplacer A B           → change le numéro d'une note : la note A passe au numéro B (les autres se décalent)", "  suppr N                → supprime la note N", "  coller N               → écrit la note N d'un coup dans la zone de texte où tu étais (clique dedans AVANT d'ouvrir la console)", "  frappe N [ms]          → l'écrit lettre par lettre (ms = vitesse, 45 par défaut)", "  fantome N              → chaque touche que tu tapes écrit la lettre suivante de la note", "", "RACCOURCIS (sans ouvrir la console)", "  Ctrl+Alt+K             → ouvre / ferme la console", "  Ctrl+Alt+1 … 9         → arme la note correspondante (mode fantôme) ; 3 appuis rapides = collée d'un coup", "  Ctrl+Alt+J             → lance / arrête le fantôme avec la dernière note", "  Ctrl+Alt+0 ou Échap    → arrête le fantôme");
+      else l.push("", "Astuce : ↑ et ↓ rappellent les commandes précédentes.");
+      l.forEach((x) => say(x, /^[A-ZÉ ]+(\(|$)/.test(x) ? "#ffe2bd" : "#ffc27a"));
     };
     const fun = (cmd, arg) => {
       const d = new Date();
@@ -84,8 +96,9 @@
     };
     async function run(line) {
       say("$ " + line, "#ffe2bd");
+      if (pend) { const f = pend; pend = null; prompt(); return /^(o|oui|y|yes)$/i.test(line.trim()) ? f() : say("annulé : rien n'a été modifié."); }
       if (multi) { // saisie multiligne
-        if (line === "") { const txt = multi.lines.join("\n").trim(); const n = multi.name; multi = null; prompt(); if (!txt) return say("annulé : texte vide."); items.push({ name: n, text: txt }); say((await save()) ? `ajouté : « ${n} » (${txt.length} car.)` : "ajouté sur cet appareil (synchro impossible pour l'instant)."); return; }
+        if (line === "") { const txt = multi.lines.join("\n").trim(), mm = multi; multi = null; prompt(); if (!txt) return say("annulé : texte vide."); return putNote(mm.k, mm.name, txt); }
         multi.lines.push(line); return;
       }
       const m = line.match(/^(\S+)\s*(.*)$/); if (!m) return; const cmd = m[1].toLowerCase(), arg = m[2];
@@ -93,14 +106,22 @@
       if (unlocked) await load();
       if (cmd === "aide") return help();
       if (fun(cmd, arg)) return;
-      if (!unlocked && ["liste", "ls", "voir", "coller", "frappe", "fantome", "fantôme", "suppr", "rm", "ajouter", "+"].includes(cmd)) return say(`commande inconnue : ${cmd} — tapez « aide ».`, "#e08f8f");
+      if (!unlocked && ["liste", "ls", "voir", "coller", "frappe", "fantome", "fantôme", "suppr", "rm", "ajouter", "+", "deplacer", "déplacer", "mv"].includes(cmd)) return say(`commande inconnue : ${cmd} — tapez « aide ».`, "#e08f8f");
       if (cmd === "liste" || cmd === "ls") return list();
       if (cmd === "vide" || cmd === "clear") { out.textContent = ""; return; }
       if (cmd === "quitter" || cmd === "exit") return closeTerm();
       if (cmd === "ajouter" || cmd === "+") {
-        const [n, ...rest] = arg.split("|"), name = (n || "").trim() || `copion ${items.length + 1}`, one = rest.join("|").trim();
-        if (one) { items.push({ name, text: one.replace(/\\n/g, "\n") }); return say((await save()) ? `ajouté : « ${name} »` : "ajouté sur cet appareil (synchro impossible pour l'instant)."); }
-        multi = { name, lines: [] }; prompt("texte>"); return say("Tapez le texte (une ligne vide pour terminer).", "#b8793a");
+        let rest = arg, k = -1; const mn = rest.match(/^(\d+)(?:\s+(.*))?$/);
+        if (mn) { k = Number(mn[1]) - 1; rest = mn[2] || ""; if (k < 0 || k > items.length) return say(`Numéro impossible : choisis entre 1 et ${items.length + 1}.`, RED); }
+        const sep = rest.search(/[\/|]/), name = (sep < 0 ? rest : rest.slice(0, sep)).trim() || `note ${k < 0 ? items.length + 1 : k + 1}`, one = sep < 0 ? "" : rest.slice(sep + 1).trim();
+        if (one) return putNote(k, name, one.replace(/\\n/g, "\n"));
+        multi = { name, k, lines: [] }; prompt("texte>"); return say("Tapez le texte (une ligne vide pour terminer).", "#b8793a");
+      }
+      if (cmd === "deplacer" || cmd === "déplacer" || cmd === "mv") {
+        const [x, y] = arg.split(/\s+/).map(Number);
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 1 || y < 1 || x > items.length || y > items.length) return say(`Usage : deplacer ANCIEN NOUVEAU (numéros entre 1 et ${items.length}).`, RED);
+        if (x === y) return say("Même numéro : rien à faire.");
+        const [it] = items.splice(x - 1, 1); items.splice(y - 1, 0, it); await save(); say(`« ${it.name} » passe du n° ${x} au n° ${y}.`); return list();
       }
       const i = nom(arg.split(/\s+/)[0]);
       if (["voir", "coller", "frappe", "fantome", "fantôme", "suppr", "rm"].includes(cmd)) {
@@ -126,16 +147,24 @@
     }, true);
     ["keyup", "keypress", "input"].forEach((t) => inp.addEventListener(t, (e) => e.stopPropagation()));
     term._keep = { t: keepT, r: keepR };
-    load(); setTimeout(() => inp.focus(), 0);
+    inp.focus(); load(); setTimeout(() => inp.focus(), 0);
   }
   function closeTerm() { if (!term) return; term.remove(); term = null; }
   const refocusSoon = () => setTimeout(refocus, 0);
+
+  // ---- petit point discret (coin bas-droit) : la note est entièrement écrite
+  function doneDot() {
+    const d = document.createElement("div"); d.setAttribute("data-ampl-done", "1");
+    d.style.cssText = "position:fixed;right:6px;bottom:6px;width:5px;height:5px;border-radius:50%;background:#ffb347;opacity:.55;z-index:2147483000;pointer-events:none;transition:opacity .6s";
+    document.body.append(d); setTimeout(() => { d.style.opacity = "0"; }, 1200); setTimeout(() => d.remove(), 1900);
+  }
 
   // ---- « fausse frappe » : le texte s'écrit tout seul, lettre par lettre
   function typeOut(text, ms) {
     const id = ++typing; let k = 0;
     const step = () => {
-      if (id !== typing || k >= text.length || !target || !target.isConnected) return;
+      if (id !== typing || !target || !target.isConnected) return;
+      if (k >= text.length) return doneDot();
       if (document.activeElement !== target && !target.contains(document.activeElement)) refocus();
       const ch = text[k++]; put(ch);
       setTimeout(step, ms * (0.6 + Math.random() * 0.9) + (ch === " " && Math.random() < 0.12 ? ms * 4 : 0));
@@ -159,7 +188,7 @@
       lastIdx = n - 1;
       // trois appuis rapprochés sur le même chiffre : la note est collée d'un coup
       const now = Date.now(); tap = (lastDigit === n && now - lastDigitT < 900) ? tap + 1 : 1; lastDigit = n; lastDigitT = now;
-      if (tap >= 3) { tap = 0; stopGhost(); put(flat(c.text)); return; }
+      if (tap >= 3) { tap = 0; stopGhost(); put(flat(c.text)); doneDot(); return; }
       startGhost(n - 1); return;
     }
     if (e.ctrlKey && e.altKey && !e.metaKey && (k === "k" || k === "j" || e.code === "KeyK" || e.code === "KeyJ")) {
@@ -180,6 +209,6 @@
     e.preventDefault(); e.stopImmediatePropagation();
     if (ghost.pos >= ghost.text.length) return stopGhost();
     put(ghost.text[ghost.pos++]);
-    if (ghost.pos >= ghost.text.length) stopGhost();
+    if (ghost.pos >= ghost.text.length) { stopGhost(); doneDot(); }
   }, true);
 })();

@@ -30,6 +30,7 @@ with sync_playwright() as p:
     rts = blk['content']['rich_text']; print('SAUVE', [(x['plain_text'], x['annotations'].get('italic')) for x in rts])
     assert ''.join(x['plain_text'] for x in rts).endswith("L'Avenir, 3.") and any(x['annotations'].get('italic') and x['plain_text'] == "L'Avenir" for x in rts)
     pg.click('.editor .txt >> nth=0'); pg.keyboard.press('Control+Alt+s'); pg.wait_for_selector('.modal .srcitem'); assert 'Conforme au modèle' in pg.inner_text('.modal'); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    pg.click('.editor .txt >> nth=0'); pg.keyboard.press('Control+Alt+p'); pg.wait_for_selector('.srcmemo'); pg.keyboard.press('Control+Alt+p'); pg.wait_for_timeout(200); assert pg.locator('.srcmemo').count() == 0
     pg.click('.editor .txt >> nth=0')
     pg.keyboard.press('Control+Alt+x'); pg.wait_for_timeout(200); sp = pg.evaluate("document.querySelector('.editor').spellcheck"); print('x', sp); assert sp is False
     pg.keyboard.press('Control+Alt+c'); pg.wait_for_timeout(200); sp = pg.evaluate("document.querySelector('.editor').spellcheck"); print('c', sp); assert sp is True
