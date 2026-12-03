@@ -23,6 +23,7 @@ export const RELEASES = [
       'Barre de sélection du texte : deux boutons dédiés, « surlignage noir » et « RED » (REDACTED avec étiquette), sans passer par le menu Couleur.',
       'Titres : taper # tout au début d’un Titre 3 ou d’un Titre 2 le fait monter d’un niveau.',
       'Déplacer une page dans une base de données : « Déplacer vers… » propose maintenant deux menus (Pages / Bases de données), on peut aussi glisser la page depuis la barre latérale sur la base (ou sur sa vue), et le menu clic droit d’une ligne a « Déplacer vers… » pour la sortir ou la changer de base.',
+      'Mention de date écrite dans le contenu d’un titre repliable : elle garde la taille normale du texte (elle apparaissait minuscule).',
       'REDACTED : seul un administrateur peut voir ce qu’il y a derrière (double-clic) et utiliser le menu clic droit des zones.',
       'Zone REDACTED vide (/REDACTED) : elle s’intègre de nouveau dans la ligne de texte (elle déformait la mise en page, surtout dans l’aperçu latéral) ; le mot REDACTED est plus grand dans les cases.',
       'Pages verrouillées ouvertes : deux puces sous le titre — « reverrouiller » et « Auto : durée · modifier » (code, durée actuelle et note) ; la durée actuelle est préremplie.',

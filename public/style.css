@@ -488,8 +488,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 /* ===== Dates sans cadre ; plus petites dans les titres ; liens et sous-pages en gras ===== */
 .atom-date { background: transparent !important; padding: 0 !important; border-radius: 0; }
 .atom-date:hover { background: transparent; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fg) 30%, transparent); }
-.t-heading_1 .atom-date, .t-heading_2 .atom-date, .t-heading_3 .atom-date, .t-heading_4 .atom-date { font-size: .62em; font-weight: 500; vertical-align: .12em; }
-.t-heading_1 .atom-date { font-size: .5em; }
+/* date dans un titre ou dans le contenu d'un titre repliable : même taille que le texte autour (jamais réduite) */
+.t-heading_1 .atom-date, .t-heading_2 .atom-date, .t-heading_3 .atom-date, .t-heading_4 .atom-date { font-size: inherit; font-weight: inherit; vertical-align: baseline; }
 a.atom-page, .page-link, .txt a[href]:not(.atom-date):not(.atom-user) { font-weight: 600; }
 .page-link { padding: 2px 0; }
 
