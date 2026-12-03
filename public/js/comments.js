@@ -99,7 +99,7 @@ export function openComments(ctx) {
       setTimeout(() => target && ta.focus(), 0);
       return h('div', { class: 'cm-compose' },
         target ? h('div', { class: 'cm-target' }, vi('message-square-text', 14), h('span', {}, target.quote || target.label || 'Bloc'), h('button', { class: 'icon-btn', title: 'Commenter la page entière', onclick: () => { target = null; draw(); } }, vi('x', 14))) : null,
-        ta, h('div', { class: 'cm-actions' }, h('span', { class: 'muted small' }, 'Entrée pour envoyer · Maj + Entrée : saut de ligne'), h('span', { class: 'ip-spacer' }), h('button', { class: 'btn primary small', onclick: send }, 'Commenter')));
+        ta, h('div', { class: 'cm-actions' }, h('span', { class: 'muted small' }, 'Entrée pour envoyer'), h('span', { class: 'ip-spacer' }), h('button', { class: 'btn primary small', onclick: send }, 'Commenter')));
     })() : h('div', { class: 'muted small pad' }, 'Vous pouvez lire les commentaires. Pour en écrire, demandez le droit « Commentaire » au propriétaire.');
     drawer.replaceChildren(...[
       h('div', { class: 'cm-head' }, h('b', {}, 'Commentaires'), h('span', { class: 'muted small' }, `${open.length} ouvert${open.length > 1 ? 's' : ''}`), h('span', { class: 'ip-spacer' }), h('button', { class: 'icon-btn', 'aria-label': 'Fermer', onclick: close }, vi('x', 16))),

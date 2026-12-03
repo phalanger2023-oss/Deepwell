@@ -17,6 +17,7 @@ export const RELEASES = [
       'Titres de page : les mentions @ (Maintenant, Aujourd’hui, dates…) fonctionnent aussi dans les titres, y compris dans les modèles ; un clic sur une date du titre permet de la modifier et d’y ajouter une heure.',
     ],
     ameliorations: [
+      'Commentaires : aperçu au survol et panneau redessinés, plus sobres et plus proches de Notion (avatar, auteur, heure, citation du texte, actions discrètes). Le texte de l’aperçu n’était pas lisible en thème sombre : corrigé.',
       'Barre de sélection du texte : deux boutons dédiés, « surlignage noir » et « RED » (REDACTED avec étiquette), sans passer par le menu Couleur.',
       'Titres : taper # tout au début d’un Titre 3 ou d’un Titre 2 le fait monter d’un niveau.',
       'Les termes « expurgé » deviennent REDACTED dans toute l’interface.',

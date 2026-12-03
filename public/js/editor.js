@@ -221,7 +221,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       const loc = (pos, end) => { for (const [nd, st] of nodes) if (pos >= st && (pos < st + nd.data.length || (end && pos === st + nd.data.length))) return [nd, pos - st]; return null; };
       const a = loc(at, false), z = loc(at + m.quote.length, true); if (!a || !z) continue;
       const rg = document.createRange(); try { rg.setStart(...a); rg.setEnd(...z); } catch { continue; }
-      markRanges.push({ rg, block_id: m.block_id, body: m.body, author: m.author });
+      markRanges.push({ rg, id: m.id, block_id: m.block_id, body: m.body, author: m.author, replies: m.replies || 0, at: m.created_at });
     }
     if (markRanges.length) CSS.highlights.set('cm-hl', new Highlight(...markRanges.map((x) => x.rg))); else CSS.highlights.delete('cm-hl');
   }
@@ -238,7 +238,11 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(e.clientX, e.clientY); node = r?.startContainer; off = r?.startOffset || 0; }
     const hit = node && markRanges.find((x) => { try { return x.rg.isPointInRange(node, off) && x.rg.getClientRects && [...x.rg.getClientRects()].some((q) => e.clientX >= q.left - 1 && e.clientX <= q.right + 1 && e.clientY >= q.top - 1 && e.clientY <= q.bottom + 1); } catch { return false; } });
     if (!hit || !hit.body) { cmTip.hidden = true; return; }
-    cmTip.replaceChildren(h('b', {}, hit.author || 'Commentaire'), h('div', {}, String(hit.body).slice(0, 240) + (String(hit.body).length > 240 ? '…' : '')), h('small', {}, (hit.replies ? hit.replies + ' réponse' + (hit.replies > 1 ? 's' : '') + ' · ' : '') + 'Cliquer pour ouvrir la discussion'));
+    const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); if (m < 1) return 'à l’instant'; if (m < 60) return `il y a ${m} min`; const hh = Math.round(m / 60); if (hh < 24) return `il y a ${hh} h`; const d = Math.round(hh / 24); return d < 8 ? `il y a ${d} j` : new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); };
+    cmTip.replaceChildren(
+      h('div', { class: 'cmt-head' }, h('span', { class: 'cmt-av' }, (hit.author || '?')[0].toUpperCase()), h('b', {}, hit.author || 'Commentaire'), hit.at ? h('span', { class: 'cmt-time' }, ago(hit.at)) : null),
+      h('div', { class: 'cmt-body' }, String(hit.body).slice(0, 240) + (String(hit.body).length > 240 ? '…' : '')),
+      h('div', { class: 'cmt-foot' }, hit.replies ? h('span', {}, `${hit.replies} réponse${hit.replies > 1 ? 's' : ''}`) : null, h('span', {}, 'Cliquer pour ouvrir')));
     cmTip.hidden = false; cmTip.style.left = `${Math.min(e.clientX + 12, innerWidth - 300)}px`; cmTip.style.top = `${e.clientY + 18}px`;
   });
   host.addEventListener('mouseleave', () => { cmTip.hidden = true; });
