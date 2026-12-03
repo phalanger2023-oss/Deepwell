@@ -1229,6 +1229,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     e.preventDefault(); blockMenu(blk.querySelector('.handle') || pl, n);
   });
   // ----- zones REDACTED : double-clic pour voir ; clic droit pour verrouiller avec un code (texte chiffré, voir redact.js) -----
+  const isAdmin = () => window.dwIsAdmin?.() === true; // seul un administrateur peut voir ce qu'il y a derrière un REDACTED
   const zoneOf = (t) => t?.closest?.('[data-c="redacted"],[data-c="expunged"],.atom-dw_redacted');
   const hideRevealed = () => host.querySelectorAll('.rv').forEach((x) => { x.classList.remove('rv'); if (x.classList.contains('atom-dw_redacted')) x.textContent = '[REDACTED]'; });
   const zoneChanged = (z) => (z.closest?.('.txt') || z.parentElement)?.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1265,14 +1266,14 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     popMenu(x, y, items);
   }
   host.addEventListener('contextmenu', (e) => {
-    if (!editable || e.shiftKey) return;
+    if (!editable || e.shiftKey || !isAdmin()) return;
     const z = zoneOf(e.target); if (!z) return;
     e.preventDefault(); e.stopPropagation(); zoneMenu(z, e.clientX, e.clientY);
   }, true);
   host.addEventListener('dblclick', async (e) => {
     if (!editable) return;
     const z = zoneOf(e.target); if (!z) return;
-    e.preventDefault();
+    e.preventDefault(); if (!isAdmin()) return;
     if (z.classList.contains('atom-dw_redacted')) { const r = await revealLocked(z); if (r) { z.textContent = r.text; z.classList.add('rv'); } }
     else z.classList.toggle('rv');
   });

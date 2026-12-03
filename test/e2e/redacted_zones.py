@@ -8,6 +8,10 @@ with sync_playwright() as p:
     a = r.post(B + '/api/pages', headers=H, data=json.dumps({'title': 'Zones'})).json()
     r.put(B + f"/api/pages/{a['id']}/blocks", headers=H, data=json.dumps({'blocks': [{'id': 'a' + U, 'parent_id': None, 'type': 'paragraph', 'content': {'rich_text': [rt('Sujet '), rt('SCP-173', color='expunged'), rt(' et '), rt('Secret', color='redacted'), rt(' fin')]}}]}))
     pg.goto(B + '/#/page/' + a['id']); pg.wait_for_selector('.c-expunged'); pg.wait_for_timeout(500)
+    # 0) non-admin : double-clic sans effet, pas de menu
+    pg.evaluate("window.dwIsAdmin = () => false"); pg.dblclick('.c-expunged'); pg.wait_for_timeout(200)
+    assert not pg.evaluate("document.querySelector('.c-expunged').classList.contains('rv')"); pg.locator('.c-expunged').click(button='right'); pg.wait_for_timeout(200); assert pg.locator('.ctx-menu').count() == 0
+    pg.keyboard.press('Escape'); pg.evaluate("window.dwIsAdmin = () => true")
     # 1) pas de révélation au survol ; double-clic = voir
     pg.hover('.c-expunged'); pg.wait_for_timeout(200)
     assert pg.evaluate("getComputedStyle(document.querySelector('.c-expunged')).color") == 'rgba(0, 0, 0, 0)'

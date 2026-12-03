@@ -469,6 +469,7 @@ async function trashPage(p) {
 const pageLink = (p) => `${location.origin}/#/page/${p.id}`;
 /** Menu du clic droit sur une page ou un dossier (barre latérale, listes de sous-pages…). */
 /** Clic droit sur une page protégée par code : la reverrouiller ; avec la commande cachée de la console (administrateur) : afficher son code. */
+window.dwIsAdmin = () => S.me?.role === 'admin' && !S.token;
 function lockMenuItems(p, li) {
   const items = [];
   if (!S.token && li && li.open && (li.own || li.inherited))
