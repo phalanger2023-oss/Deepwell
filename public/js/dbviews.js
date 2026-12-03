@@ -128,6 +128,15 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
   if (!views.some((v) => v.id === activeId)) activeId = views[0].id;
   let filter = '', calMonth = null;
   const view = () => views.find((v) => v.id === activeId);
+  if (editable && !host._dwDrop) { // glisser une page depuis la barre latérale sur la base : elle devient une ligne
+    host._dwDrop = true;
+    host.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('text/dw-page')) { e.preventDefault(); host.classList.add('db-drop'); } });
+    host.addEventListener('dragleave', (e) => { if (!host.contains(e.relatedTarget)) host.classList.remove('db-drop'); });
+    host.addEventListener('drop', async (e) => {
+      host.classList.remove('db-drop'); const id = e.dataTransfer.getData('text/dw-page'); if (!id || id === page.id) return; e.preventDefault();
+      try { await api.patch(`/api/pages/${id}`, { parent_id: page.id }); toast('Ajouté à la base'); window.dispatchEvent(new Event('dw-refresh-tree')); window.dispatchEvent(new Event('dw-refresh-page')); } catch (x) { toast(x.message, 'error'); }
+    });
+  }
 
   const saveSchema = () => api.patch(`/api/pages/${page.id}`, { schema }).catch((e) => toast(e.message, 'error'));
   const saveViews = () => api.patch(`/api/pages/${page.id}`, { views }).catch((e) => toast(e.message, 'error'));
@@ -262,6 +271,7 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
       { label: 'Copier le lien', icon: 'link-2', fn: async () => { try { await navigator.clipboard.writeText(`${location.origin}/#/page/${r.id}`); toast('Lien copié'); } catch { toast('Copie impossible', 'error'); } } },
       editable ? { label: 'Dupliquer la ligne', icon: 'copy', fn: async () => { try { await api.post(`/api/pages/${r.id}/duplicate`); toast('Ligne dupliquée'); window.dispatchEvent(new Event('dw-refresh-page')); } catch (err) { toast(err.message, 'error'); } } } : null,
       editable ? { label: 'Enregistrer comme modèle', icon: 'copy', fn: async () => { try { await (await import('./templates.js')).templateFromRow(page, r); } catch (err) { toast(err.message, 'error'); } } } : null,
+      editable && !r.locked ? { label: 'Déplacer vers…', icon: 'arrow-right', fn: () => window.dispatchEvent(new CustomEvent('dw-row-move', { detail: { id: r.id } })) } : null,
       editable ? 'sep' : null,
       editable && !r.locked ? (own ? { label: 'Modifier le code, la durée ou la note…', icon: 'lock', fn: () => lock('edit') } : { label: 'Rendre privée (verrouiller avec un code)…', icon: 'lock', fn: () => lock('set') }) : null,
       editable && !r.locked && own ? { label: 'Reverrouiller maintenant', icon: 'lock', fn: () => lock('now') } : null,

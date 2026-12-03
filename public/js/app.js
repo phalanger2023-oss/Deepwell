@@ -327,7 +327,7 @@ function drawSidebar() {
       oncontextmenu: (e) => { e.preventDefault(); if (S.sel.size > 1 && S.sel.has(p.id)) bulkMenu(e.clientX, e.clientY); else pageContextMenu(e.clientX, e.clientY, p); },
       ondragstart: (e) => { e.dataTransfer.setData('text/dw-page', p.id); }, ondragover: (e) => { if ([...e.dataTransfer.types].includes('text/dw-page')) { e.preventDefault(); row.classList.add('drop'); } },
       ondragleave: () => row.classList.remove('drop'),
-      ondrop: async (e) => { row.classList.remove('drop'); const id = e.dataTransfer.getData('text/dw-page'); if (!id || id === p.id) return; e.preventDefault(); e.stopPropagation(); try { await api.patch(`/api/pages/${id}`, { parent_id: p.id }); open.add(p.id); store.set('dw_open', [...open]); await refreshTree(); } catch (x) { toast(x.message, 'error'); } } },
+      ondrop: async (e) => { row.classList.remove('drop'); const id = e.dataTransfer.getData('text/dw-page'); if (!id || id === p.id) return; e.preventDefault(); e.stopPropagation(); try { await api.patch(`/api/pages/${id}`, { parent_id: p.id }); if (p.kind === 'database') toast(`Ajouté à la base « ${prettify(p.title) || 'Sans titre'} »`); open.add(p.id); store.set('dw_open', [...open]); await refreshTree(); } catch (x) { toast(x.message, 'error'); } } },
       h('button', { class: `caret ${isOpen ? 'open' : ''} ${sub.length ? '' : 'inv'}`, 'aria-label': 'Déplier', onclick: (e) => { e.preventDefault(); toggle(p.id); } }, vi('chevron-right', 14)),
       h('a', { href: `#/page/${p.id}`, class: 'si-title' }, h('span', { class: 'si-icon' }, iconNode(p.icon, 18, kindIcon(p.kind))), h('span', { class: 'si-name' }, prettify(p.title) || 'Sans titre'), p.locked ? h('span', { class: 'si-lock', title: 'Page verrouillée par un code' }, vi('lock', 13)) : null),
       p.kind === 'database' ? null : h('button', { class: 'si-add', title: 'Ajouter dedans…', 'aria-label': 'Ajouter dedans', onclick: (e) => {
@@ -443,11 +443,11 @@ const afterTreeChange = async () => { await refreshTree(); if (S.current) showPa
 /** « Déplacer vers… » : ouvre le sélecteur de destination et change le parent de la page ou du dossier. */
 async function movePageDialog(p) {
   const exclude = descendantsOf(p.id, S.tree.pages); exclude.add(p.id);
-  const dest = await movePicker({ title: 'Déplacer vers…', subject: prettify(p.title) || 'Sans titre', pages: S.tree.pages, exclude, allow: (x) => x.kind !== 'database', currentParent: p.parent_id || null });
+  const dest = await movePicker({ title: 'Déplacer vers…', subject: prettify(p.title) || 'Sans titre', pages: S.tree.pages, exclude, allow: (x) => x.kind !== 'database', currentParent: p.parent_id || null, databases: p.kind !== 'database', dbAllow: (x) => !S.pageMap?.get(x.parent_id) || S.pageMap.get(x.parent_id).kind !== 'database' });
   if (dest === null) return;
   await api.patch(`/api/pages/${p.id}`, { parent_id: dest || null });
   if (dest) { const open = new Set(store.get('dw_open', [])); open.add(dest); store.set('dw_open', [...open]); }
-  toast(dest ? `Déplacé dans « ${prettify(S.pageMap?.get(dest)?.title) || 'Sans titre'} »` : 'Déplacé à la racine');
+  toast(dest ? (S.pageMap?.get(dest)?.kind === 'database' ? `Ajouté à la base « ${prettify(S.pageMap.get(dest).title) || 'Sans titre'} »` : `Déplacé dans « ${prettify(S.pageMap?.get(dest)?.title) || 'Sans titre'} »`) : 'Déplacé à la racine');
   await afterTreeChange(p.id);
 }
 async function renamePage(p) {
@@ -983,6 +983,8 @@ async function armIdleLock(pageId) {
 for (const ev of ['keydown', 'pointerdown', 'wheel', 'touchstart']) document.addEventListener(ev, () => { S.lastAct = Date.now(); }, { passive: true, capture: true });
 
 // Clic droit sur une ligne de base de données : verrouiller / modifier / retirer le code sans quitter la base
+window.addEventListener('dw-refresh-tree', () => refreshTree().catch(() => {}));
+window.addEventListener('dw-row-move', (e) => { const p = S.pageMap?.get(e.detail.id); if (!p) { toast('Ligne introuvable dans l’arborescence', 'error'); return; } movePageDialog(p).catch((x) => toast(x.message, 'error')); });
 window.addEventListener('dw-row-lock', async (e) => {
   const { id, mode, done } = e.detail || {};
   try {

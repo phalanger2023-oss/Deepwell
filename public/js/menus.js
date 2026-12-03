@@ -51,7 +51,7 @@ window.addEventListener('hashchange', () => document.querySelectorAll('.ctx-menu
  *  pages : [{id,parent_id,title,icon,kind,archived}] ; exclude : ids interdits (l'élément et ses descendants) ;
  *  allow(p) : la page peut-elle être une destination ? ; rootLabel : texte de l'entrée « racine » (null = pas de racine possible).
  */
-export function movePicker({ title = 'Déplacer vers…', pages, exclude = new Set(), allow = () => true, rootLabel = 'Racine (en haut de la barre latérale)', currentParent = null, subject = '' }) {
+export function movePicker({ title = 'Déplacer vers…', pages, exclude = new Set(), allow = () => true, rootLabel = 'Racine (en haut de la barre latérale)', currentParent = null, subject = '', databases = false, dbAllow = () => true }) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
@@ -59,6 +59,8 @@ export function movePicker({ title = 'Déplacer vers…', pages, exclude = new S
     const usable = pages.filter((p) => !p.archived && !exclude.has(p.id) && byId.get(p.parent_id)?.kind !== 'database');
     const kids = new Map();
     for (const p of usable) { const key = byId.has(p.parent_id) && !exclude.has(p.parent_id) ? p.parent_id : null; if (!kids.has(key)) kids.set(key, []); kids.get(key).push(p); }
+    let tab = 'pages'; // « databases » : deux menus, Pages / Bases de données
+    const dbs = databases ? pages.filter((p) => p.kind === 'database' && !p.archived && !exclude.has(p.id) && dbAllow(p)) : [];
     const open = new Set(), search = h('input', { class: 'input', placeholder: 'Rechercher une page ou un dossier…', autofocus: true }), list = h('div', { class: 'mv-list' });
     const pathOf = (p) => { const parts = []; let c = byId.get(p.parent_id), g = 0; while (c && g++ < 20) { parts.unshift(c.title || 'Sans titre'); c = byId.get(c.parent_id); } return parts.join(' / '); };
     const row = (p, depth, withPath) => {
@@ -71,7 +73,11 @@ export function movePicker({ title = 'Déplacer vers…', pages, exclude = new S
     function draw() {
       const q = fold(search.value.trim());
       const nodes = [];
-      if (q) { const found = usable.filter((p) => fold(p.title).includes(q) && allow(p)).slice(0, 80); nodes.push(...(found.length ? found.map((p) => row(p, 0, true)) : [h('div', { class: 'muted pad' }, 'Aucun résultat')])); }
+      if (tab === 'dbs') {
+        const found = dbs.filter((p) => !q || fold(p.title).includes(q)).slice(0, 200);
+        nodes.push(...(found.length ? found.map((p) => { const here = p.id === currentParent; return h('div', { class: 'mv-item' }, h('span', { class: 'mv-caret' }), h('button', { class: 'mv-row', disabled: here, onclick: () => finish(p.id) }, iconNode(p.icon, 18, kindIcon(p.kind)), h('span', { class: 'mv-name' }, p.title || 'Sans titre'), here ? h('span', { class: 'mv-path' }, 'emplacement actuel') : (pathOf(p) ? h('span', { class: 'mv-path' }, pathOf(p)) : null))); }) : [h('div', { class: 'muted pad' }, 'Aucune base de données')]));
+        if (found.length) nodes.unshift(h('div', { class: 'muted small pad' }, 'La page devient une ligne de la base (ses sous-pages la suivent).'));
+      } else if (q) { const found = usable.filter((p) => fold(p.title).includes(q) && allow(p)).slice(0, 80); nodes.push(...(found.length ? found.map((p) => row(p, 0, true)) : [h('div', { class: 'muted pad' }, 'Aucun résultat')])); }
       else {
         if (rootLabel) nodes.push(h('div', { class: 'mv-item' }, h('span', { class: 'mv-caret' }), h('button', { class: 'mv-row', disabled: currentParent === null, onclick: () => finish('') }, vi('layout-grid', 18), h('span', { class: 'mv-name' }, rootLabel), currentParent === null ? h('span', { class: 'mv-path' }, 'emplacement actuel') : null)));
         const walk = (list, depth) => { for (const p of list) { nodes.push(row(p, depth, false)); if (open.has(p.id)) walk(kids.get(p.id) || [], depth + 1); } };
@@ -80,7 +86,8 @@ export function movePicker({ title = 'Déplacer vers…', pages, exclude = new S
       list.replaceChildren(...nodes);
     }
     search.addEventListener('input', draw);
-    const m = modal(title, h('div', { class: 'mv' }, subject ? h('div', { class: 'muted small mv-subject' }, `« ${subject} »`) : null, search, list), { onClose: () => finish(null) });
+    const tabs = databases && dbs.length ? h('div', { class: 'mv-tabs' }, [['pages', 'Pages'], ['dbs', 'Bases de données']].map(([k, l]) => h('button', { class: `mv-tab ${k === tab ? 'on' : ''}`, onclick: (e) => { tab = k; tabs.querySelectorAll('.mv-tab').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); search.placeholder = k === 'dbs' ? 'Rechercher une base de données…' : 'Rechercher une page ou un dossier…'; draw(); } }, l))) : null;
+    const m = modal(title, h('div', { class: 'mv' }, subject ? h('div', { class: 'muted small mv-subject' }, `« ${subject} »`) : null, tabs, search, list), { onClose: () => finish(null) });
     draw(); search.focus();
   });
 }
