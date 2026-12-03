@@ -743,6 +743,7 @@ async function showPage(id) {
     const host = h('div', {});
     body.append(host);
     S.editor = createEditor(host, { blocks, editable, hooks: {
+      duplicatePage: (id) => duplicatePage({ id }).catch((e) => toast(e.message, 'error')),
       mountSchoolFiles: schoolPanel ? (box) => { box.append(schoolPanel); } : null,
       onChange: () => { S.dirty = true; setStatus('Modifié…'); scheduleSave(); },
       upload: (f) => api.upload(f),

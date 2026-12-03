@@ -13,10 +13,12 @@ export const RELEASES = [
       'Dans un modèle de page, les mentions @Aujourd’hui et @Maintenant ne sont plus figées : elles sont remplacées par la date (et l’heure) de CRÉATION de la page, comme dans Notion.',
       'Flèches : taper -> donne →, <- donne ←, <-> donne ↔.',
       'Texte caviardé : Couleur et surlignage → « Caviarder le texte » masque la sélection sous une barre noire (au survol, un aperçu pendant l’édition).',
+      'Texte expurgé : Couleur et surlignage → « Expurger » remplace la sélection par une barre noire marquée [DONNÉES EXPURGÉES], façon dossier confidentiel.',
       'Mode hors ligne : l’application et les dernières pages lues restent disponibles sans connexion ; les modifications faites hors ligne sont gardées sur l’appareil puis envoyées automatiquement au retour de la connexion.',
       'Signalement de bugs : Réglages → Mon espace → « Signaler un bug » (titre, description, page concernée, navigateur et dernières erreurs techniques jointes). L’administrateur les lit dans Administration → Signalements et peut les copier tels quels (format texte structuré) ou les télécharger en .md.',
     ],
     ameliorations: [
+      'Sous-page : clic droit sur son lien principal (ou menu du bloc) → « Dupliquer la page » crée une vraie copie de la page. Dupliquer une mention, elle, ne copie que la mention.',
       'Un seul lien par page : si un bloc contenant le lien direct vers une sous-page est copié, dupliqué ou republié, les exemplaires en trop deviennent automatiquement de simples mentions (plus de doublon fantôme).',
       'Duplication de pages : déjà disponible (clic droit dans le panneau latéral ou menu de la page → Dupliquer).',
     ],

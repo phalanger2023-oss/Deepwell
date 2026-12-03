@@ -454,7 +454,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     if (node.type === 'child_database') m.append(item(node.content.no_preview ? 'table' : 'eye-off', node.content.no_preview ? 'Afficher l’aperçu de la base' : 'Masquer l’aperçu (garder le lien)', () => { node.content.no_preview = node.content.no_preview ? undefined : true; if (!node.content.no_preview) delete node.content.no_preview; render({ id: node.id }); changed(); }));
     if (editable && node.type === 'callout' && node.children.length) m.append(item('box', 'Retirer le cadre (garder le contenu)', () => { const f = unwrapFrame(node); render(f ? { id: f.id } : undefined); changed(); }));
     else if (editable && node.type !== 'column_list') m.append(item('box', 'Mettre dans un cadre', () => { const f = wrapInFrame([node]); if (f) { render({ id: f.id }); changed(); } }));
-    m.append(item('copy', 'Dupliquer', () => { const i = info(node.id); i.arr.splice(i.i + 1, 0, cloneNode(node)); render({ id: node.id }); changed(); }));
+    if (editable && node.type === 'child_page' && hooks.duplicatePage && node.content.page_id) m.append(item('copy', 'Dupliquer la page', () => hooks.duplicatePage(node.content.page_id)));
+    m.append(item('copy', node.type === 'child_page' ? 'Dupliquer le lien (en mention)' : 'Dupliquer', () => { const i = info(node.id); i.arr.splice(i.i + 1, 0, cloneNode(node)); render({ id: node.id }); changed(); }));
     if (hooks.commentBlock) m.append(item('message-square-plus', 'Commenter', () => hooks.commentBlock(node.id, label, nodePlain(node))));
     if (nodePlain(node)) m.append(item('text', 'Copier le texte', () => navigator.clipboard?.writeText(nodePlain(node)).then(() => toast('Texte copié'))));
     m.append(item('trash-2', 'Supprimer', () => { removeNode(node.id); if (!tree.length) tree.push(newBlock('paragraph')); render(); changed(); }, 'danger'));
@@ -1081,7 +1082,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   // (copier/coller, suggestions d'orthographe) ; un réglage personnel permet aussi de le conserver partout.
   host.addEventListener('contextmenu', (e) => { // clic droit sur un lien : suivi des clics (administrateur)
     const a = e.target.closest?.('a[href]');
-    if (a && !e.shiftKey && hooks.linkMenu?.(a, e)) { e.preventDefault(); e.stopPropagation(); }
+    if (a && !e.shiftKey && !(editable && a.matches('.page-link[data-kind="child_page"]')) && hooks.linkMenu?.(a, e)) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   host.addEventListener('contextmenu', (e) => {
     if (!editable || e.shiftKey || e.ctrlKey || hooks.rightClickMode?.() === 'native' || isControl(e.target)) return;
@@ -1116,6 +1117,12 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       const href = a.getAttribute('href');
       if (href && href !== '#') { e.preventDefault(); if (href.startsWith('/#/')) location.hash = href.slice(1); else window.open(href, '_blank', 'noopener'); }
     }
+  });
+  // clic droit sur le lien principal d'une sous-page : menu du bloc (Dupliquer la page…) ; les mentions, elles, ne proposent rien de tel
+  host.addEventListener('contextmenu', (e) => {
+    const pl = e.target.closest?.('.page-link[data-kind="child_page"]'); if (!pl || !editable) return;
+    const blk = pl.closest('.block'), n = info(blk?.dataset.id)?.node; if (!n) return;
+    e.preventDefault(); blockMenu(blk.querySelector('.handle') || pl, n);
   });
   host.addEventListener('mousedown', () => closeSlash()); // un clic ailleurs ferme le menu « / » ou « @ »
 
@@ -1170,7 +1177,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     Object.keys(COLOR_NAMES).filter((n) => n !== 'default').map((n) => popItem([swatch(n, 'bg'), COLOR_NAMES[n]], () => applyInline('c', n + '_background'))),
     popItem([swatch('default', 'bg'), 'Retirer le surlignage'], () => applyInline('c', 'default')),
     h('div', { class: 'bm-title' }, 'Confidentialité'),
-    popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Caviarder le texte (masqué)'], () => applyInline('c', 'redacted')));
+    popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Caviarder le texte (barre noire)'], () => applyInline('c', 'redacted')),
+    popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'Expurger [DONNÉES EXPURGÉES]'], () => applyInline('c', 'expunged')));
   const fontPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Police du texte sélectionné'),
     [['default', 'Par défaut'], ['serif', 'Serif'], ['mono', 'Monospace']].map(([v, l]) => popItem([h('span', { class: `sw sw-font ff-${v}` }, 'Ag'), l], () => applyInline('f', v))));
   const fmtBtn = (label, title, fn) => h('button', { title, 'aria-label': title, onmousedown: (e) => { e.preventDefault(); fn(e.currentTarget); } }, label);

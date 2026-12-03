@@ -958,3 +958,9 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .c-redacted { background: #111 !important; color: transparent !important; border-radius: 2px; text-shadow: none; user-select: none; } .c-redacted * { color: transparent !important; }
 .editor:not(.readonly) .c-redacted:hover { color: #fff !important; background: #333 !important; } .editor:not(.readonly) .c-redacted:hover * { color: #fff !important; }
 .sw-redact { display: inline-block; width: 18px; height: 14px; background: #111; border-radius: 3px; vertical-align: -2px; }
+
+/* Expurgé (style dossier confidentiel) : barre noire avec la mention [DONNÉES EXPURGÉES] */
+.c-expunged { position: relative; display: inline-block; vertical-align: bottom; background: #111 !important; color: transparent !important; border-radius: 2px; min-width: 15ch; user-select: none; line-height: 1.3; }
+.c-expunged * { color: transparent !important; }
+.c-expunged::after { content: '[DONNÉES EXPURGÉES]'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #e6e6e6; font: 600 .62em ui-monospace, Menlo, monospace; letter-spacing: .06em; white-space: nowrap; }
+.editor:not(.readonly) .c-expunged:hover { color: #fff !important; } .editor:not(.readonly) .c-expunged:hover::after { content: none; } .editor:not(.readonly) .c-expunged:hover * { color: #fff !important; }
