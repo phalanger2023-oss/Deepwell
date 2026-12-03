@@ -17,11 +17,13 @@ export const RELEASES = [
       'Titres de page : les mentions @ (Maintenant, Aujourd’hui, dates…) fonctionnent aussi dans les titres, y compris dans les modèles ; un clic sur une date du titre permet de la modifier et d’y ajouter une heure.',
     ],
     ameliorations: [
+      'Barre de sélection du texte : deux boutons dédiés, « surlignage noir » et « RED » (REDACTED avec étiquette), sans passer par le menu Couleur.',
+      'Titres : taper # tout au début d’un Titre 3 ou d’un Titre 2 le fait monter d’un niveau.',
       'Les termes « expurgé » deviennent REDACTED dans toute l’interface.',
       'Les champs de codes et de clés ne déclenchent plus la proposition d’enregistrement de mot de passe du navigateur (hors connexion).',
       'Sommaire : le clic amène exactement au bon titre, même sur une très longue page (la position est recorrigée pendant le défilement).',
       'Ajouter une ligne en bas de page garde le curseur visible à l’écran.',
-      'Citation : même taille que le texte normal, avec une barre latérale façon Notion.',
+      'Citation : /citation transforme le bloc en gardant son texte ; même taille que le texte normal, avec une barre latérale façon Notion.',
       'Chargement : les données d’emoji sont mises en cache (1 jour).',
     ],
     corrections: [

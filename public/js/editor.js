@@ -751,7 +751,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       render({ id: nb.id, sel: focusSel }); changed();
     };
     if (TEXT_TYPES.has(type) || type === 'code') {
-      if (empty) { convert(node, type); render({ id: node.id }); changed(); } else place(newBlock(type));
+      if (TEXT_TYPES.has(node.type) && TEXT_TYPES.has(type)) { convert(node, type); render({ id: node.id }); changed(); } // le bloc garde son texte
+      else if (empty) { convert(node, type); render({ id: node.id }); changed(); } else place(newBlock(type));
     } else if (type === 'table') {
       const t = newBlock('table', { table_width: 3, has_column_header: true, has_row_header: false });
       t.children = Array.from({ length: 3 }, () => newBlock('table_row', { cells: [[], [], []] })); place(t, '.cell');
@@ -957,6 +958,13 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   host.addEventListener('keydown', async (e) => {
     if (!editable || isControl(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
+    // « # » au tout début d'un titre : monte d'un niveau (Titre 3 → 2 → 1)
+    if (e.key === '#' && !mod && !e.altKey && !e.isComposing) {
+      const sl = getSelection(), rg = sl.rangeCount ? sl.getRangeAt(0) : null, an = rg && (rg.startContainer.nodeType === 1 ? rg.startContainer : rg.startContainer.parentElement);
+      const t = an?.closest?.('.txt'), nd = t && t.dataset.field === 'rich_text' ? nodeOf(t) : null, up = { heading_3: 'heading_2', heading_2: 'heading_1' }[nd?.type];
+      if (up && rg && rg.collapsed) { const pre = document.createRange(); pre.selectNodeContents(t); pre.setEnd(rg.startContainer, rg.startOffset);
+        if (!pre.toString()) { e.preventDefault(); nd.content.rich_text = htmlToRt(t); convert(nd, up); render({ id: nd.id }); changed(); return; } }
+    }
     // Ctrl+Z annuler · Ctrl+Y / Ctrl+Maj+Z rétablir (hors champs isolés : code, cellules… gardent l'annulation native)
     if (mod && !e.altKey && !e.isComposing && ['z', 'y'].includes(e.key.toLowerCase())) {
       const f = e.target.closest?.('.txt')?.dataset.field;
@@ -1326,6 +1334,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   bar.append(fmtBtn(h('b', {}, 'B'), 'Gras (Ctrl+B)', () => toggleFormat('bold')), fmtBtn(h('i', {}, 'I'), 'Italique (Ctrl+I)', () => toggleFormat('italic')),
     fmtBtn(h('u', {}, 'U'), 'Souligné (Ctrl+U)', () => toggleFormat('underline')), fmtBtn(h('s', {}, 'S'), 'Barré', () => toggleFormat('strikeThrough')),
     fmtBtn('</>', 'Code', toggleCode), fmtBtn(vi('link-2', 15), 'Lien (Ctrl+K)', linkSelection),
+    fmtBtn(h('span', { class: 'sw sw-redact', style: 'display:inline-block;width:16px;height:14px;vertical-align:middle' }, ' '), 'Surlignage noir (barre noire)', () => applyInline('c', 'redacted')),
+    fmtBtn(h('span', { class: 'fmt-redtag' }, 'RED'), 'REDACTED (barre noire avec étiquette)', () => applyInline('c', 'expunged')),
     fmtBtn(h('span', { class: 'fmt-A' }, 'A'), 'Couleur et surlignage', (btn) => showPop(btn, colorPop())),
     fmtBtn(h('span', { class: 'fmt-Aa' }, 'Aa'), 'Police', (btn) => showPop(btn, fontPop())),
     hooks.commentBlock ? fmtBtn(h('span', { class: 'fmt-cm' }, vi('message-square-plus', 15), ' Commenter'), 'Commenter le texte sélectionné (Ctrl+Maj+M)', () => commentSelection()) : null);
