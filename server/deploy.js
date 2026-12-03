@@ -1,0 +1,157 @@
+/**
+ * Mises à jour à distance (DeepWell + PDM) depuis l'application, sans console serveur.
+ *
+ * Principe : l'application ne lance JAMAIS de commande. Elle enregistre une « demande » ; un petit script sur le VPS (dw-deploy-agent, compte `julien`)
+ * l'interroge en sortie (HTTPS, aucun port ouvert) et exécute l'unique commande déjà autorisée : `sudo deploy-julien <appli> <deploy|rebuild|rollback>`.
+ *
+ * Garanties :
+ *  - seul le PROPRIÉTAIRE (premier administrateur créé) peut demander un déploiement ; un clic manuel à chaque fois ;
+ *  - avant un déploiement : sauvegarde complète de la base, VÉRIFIÉE (intégrité SQLite + nombre de pages) ; si elle échoue, rien n'est lancé ;
+ *  - le script du serveur s'authentifie par un jeton (seule son empreinte est stockée) ; il ne peut ni lire ni écrire autre chose que cette file.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import { db, getSetting, setSetting, DATA_DIR, UPLOAD_DIR, BACKUP_DIR } from './db.js';
+import { requireAuth } from './auth.js';
+import { createBackup, verifyBackup, listBackups, pruneBackups } from './backup.js';
+import { uploadBackupToDrive, hasDrive } from './drive.js';
+
+db.exec(`CREATE TABLE IF NOT EXISTS deploy_jobs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  requested_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER, log TEXT NOT NULL DEFAULT '',
+  backup_name TEXT, backup_note TEXT, from_sha TEXT, to_sha TEXT, exit_code INTEGER)`);
+
+const APPS = { deepwell: { label: 'DeepWell', repo: 'phalanger2023-oss/Deepwell' }, pdm: { label: 'PDM', repo: 'phalanger2023-oss/PDM' } };
+const ACTIONS = ['deploy', 'rebuild', 'rollback'];
+const MAX_LOG = 200_000, STALE_MS = 45 * 60_000;
+const sha256 = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+/** Le propriétaire : le premier administrateur créé. Lui seul déclenche les déploiements. */
+export const ownerId = () => db.prepare("SELECT id FROM users WHERE role='admin' ORDER BY created_at, id LIMIT 1").get()?.id || null;
+const requireOwner = (req, res, next) => (req.user && req.user.id === ownerId() ? next() : res.status(403).json({ error: 'Réservé au propriétaire de l’instance' }));
+
+const heads = {}; let agentSeen = 0; // dernier état connu transmis par le script du serveur (en mémoire : se remet à jour en quelques secondes)
+const row = (j) => j && { ...j, log: undefined, has_log: !!j.log };
+const cleanStale = () => db.prepare("UPDATE deploy_jobs SET status='failed', finished_at=?, log=log||? WHERE status IN ('running','pending') AND requested_at<?")
+  .run(Date.now(), '\n[abandonné : aucune réponse du serveur depuis plus de 45 min]\n', Date.now() - STALE_MS);
+
+// --- état distant (GitHub, dépôts publics) : dernier commit de main, mis en cache 60 s ---
+const ghCache = new Map();
+async function remoteHead(app) {
+  const c = ghCache.get(app); if (c && Date.now() - c.at < 60_000) return c.v;
+  let v = null;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${APPS[app].repo}/commits/main`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(6000) });
+    if (r.ok) { const j = await r.json(); v = { sha: j.sha, message: String(j.commit?.message || '').split('\n')[0].slice(0, 160), date: j.commit?.committer?.date || null }; }
+  } catch { /* GitHub injoignable : on affiche simplement « inconnu » */ }
+  ghCache.set(app, { at: Date.now(), v }); return v;
+}
+
+/** Espace : tailles utiles pour décider quoi alléger (aucune suppression ici). */
+function dirSize(p) { let n = 0; try { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); n += e.isDirectory() ? dirSize(f) : fs.statSync(f).size; } } catch { /* absent */ } return n; }
+export function spaceInfo() {
+  const dbFile = process.env.DB_PATH || path.join(DATA_DIR, 'deepwell.db');
+  const size = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
+  const mirror = dirSize(path.join(BACKUP_DIR, 'uploads')), backups = listBackups();
+  let disk = null; try { const s = fs.statfsSync(DATA_DIR); disk = { total: s.blocks * s.bsize, free: s.bavail * s.bsize }; } catch { /* statfs indisponible */ }
+  return {
+    disk, db: size(dbFile) + size(dbFile + '-wal'), uploads: dirSize(UPLOAD_DIR), mirror,
+    backups: { count: backups.length, size: backups.reduce((a, b) => a + b.size, 0), not_on_drive: backups.filter((b) => !b.on_drive).length, predeploy: backups.filter((b) => b.predeploy).length },
+    settings: { keep_local: Number(getSetting('backup_keep_local', '14')), mirror_uploads: getSetting('backup_mirror_uploads', '1'), to_drive: getSetting('backup_to_drive', '0') },
+  };
+}
+
+export const deployRouter = express.Router();
+
+// ---------- côté application (propriétaire) ----------
+deployRouter.get('/status', requireAuth, requireOwner, async (_req, res) => {
+  cleanStale();
+  const remote = Object.fromEntries(await Promise.all(Object.keys(APPS).map(async (a) => [a, await remoteHead(a)])));
+  res.json({
+    apps: Object.fromEntries(Object.entries(APPS).map(([k, a]) => [k, { label: a.label, deployed: heads[k] || null, remote: remote[k], up_to_date: !!(heads[k] && remote[k] && heads[k] === remote[k].sha) }])),
+    agent: { seen_at: agentSeen || null, online: Date.now() - agentSeen < 60_000, configured: !!getSetting('deploy_agent_hash', '') },
+    jobs: db.prepare('SELECT * FROM deploy_jobs ORDER BY id DESC LIMIT 12').all().map(row),
+    busy: !!db.prepare("SELECT 1 FROM deploy_jobs WHERE status IN ('pending','running')").get(),
+  });
+});
+deployRouter.get('/jobs/:id', requireAuth, requireOwner, (req, res) => {
+  const j = db.prepare('SELECT * FROM deploy_jobs WHERE id=?').get(Number(req.params.id));
+  j ? res.json(j) : res.status(404).json({ error: 'Introuvable' });
+});
+deployRouter.get('/space', requireAuth, requireOwner, (_req, res) => res.json(spaceInfo()));
+deployRouter.put('/space', requireAuth, requireOwner, (req, res) => {
+  const { keep_local, mirror_uploads } = req.body || {};
+  if (keep_local !== undefined) { const n = Math.round(Number(keep_local)); if (!(n >= 2 && n <= 60)) return res.status(400).json({ error: 'Entre 2 et 60 sauvegardes' }); setSetting('backup_keep_local', n); }
+  if (mirror_uploads !== undefined) setSetting('backup_mirror_uploads', mirror_uploads === '1' || mirror_uploads === true ? '1' : '0');
+  pruneBackups(); res.json(spaceInfo());
+});
+
+/** Jeton du script serveur : affiché UNE fois ; seule son empreinte est conservée. Régénérer invalide l'ancien. */
+deployRouter.post('/token', requireAuth, requireOwner, (_req, res) => {
+  const token = crypto.randomBytes(32).toString('base64url'); setSetting('deploy_agent_hash', sha256(token)); res.json({ token });
+});
+
+deployRouter.post('/request', requireAuth, requireOwner, async (req, res) => {
+  const app = String(req.body?.app || ''), action = String(req.body?.action || 'deploy');
+  if (!APPS[app] || !ACTIONS.includes(action)) return res.status(400).json({ error: 'Demande invalide' });
+  cleanStale();
+  if (db.prepare("SELECT 1 FROM deploy_jobs WHERE status IN ('pending','running')").get()) return res.status(409).json({ error: 'Un déploiement est déjà en cours' });
+  if (Date.now() - agentSeen > 60_000) return res.status(503).json({ error: 'Le script du serveur ne répond pas (voir la procédure d’installation) : rien n’a été lancé' });
+  if (action === 'rollback' && !db.prepare("SELECT 1 FROM deploy_jobs WHERE app=? AND status='done' AND from_sha IS NOT NULL AND from_sha<>to_sha LIMIT 1").get(app))
+    return res.status(409).json({ error: 'Aucune version précédente connue pour cette appli' });
+
+  // 1) sauvegarde de la base, vérifiée : sans elle, pas de déploiement
+  let backup, note = '';
+  try {
+    backup = await createBackup({ tag: 'predeploy' });
+    const v = await verifyBackup(backup.name);
+    note = `Sauvegarde vérifiée : intégrité OK, ${v.pages} pages, ${v.tables} tables.`;
+  } catch (e) {
+    console.error('[deploy] sauvegarde refusée :', e.message);
+    return res.status(500).json({ error: `Déploiement annulé : la sauvegarde de sécurité a échoué (${e.message}). Rien n’a été modifié.` });
+  }
+  // 2) copie sur Drive si possible (n'empêche pas le déploiement : la copie locale vérifiée existe déjà, mais on le dit clairement)
+  try {
+    if (hasDrive(req.user.id)) { await uploadBackupToDrive(req.user.id, backup.name); note += ' Copie envoyée sur Drive.'; pruneBackups(); }
+    else note += ' Drive non connecté : copie locale seulement.';
+  } catch (e) { note += ` Envoi Drive impossible (${e.message}) : copie locale seulement.`; }
+  if (app === 'pdm') note += ' Les documents de PDM ne sont pas inclus dans cette sauvegarde (volume séparé).';
+
+  const info = db.prepare('INSERT INTO deploy_jobs(app,action,requested_at,backup_name,backup_note) VALUES(?,?,?,?,?)').run(app, action, Date.now(), backup.name, note);
+  res.json({ id: Number(info.lastInsertRowid), backup: backup.name, note });
+});
+deployRouter.post('/jobs/:id/cancel', requireAuth, requireOwner, (req, res) => {
+  const r = db.prepare("UPDATE deploy_jobs SET status='cancelled', finished_at=? WHERE id=? AND status='pending'").run(Date.now(), Number(req.params.id));
+  r.changes ? res.json({ ok: true }) : res.status(409).json({ error: 'Déjà démarré ou terminé' });
+});
+
+// ---------- côté serveur (script dw-deploy-agent) : authentifié par jeton ----------
+const agentAuth = (req, res, next) => {
+  const want = getSetting('deploy_agent_hash', ''), got = sha256((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!want || want.length !== got.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got))) return res.status(401).json({ error: 'Jeton invalide' });
+  next();
+};
+const shaOk = (s) => typeof s === 'string' && /^[0-9a-f]{7,40}$/.test(s) ? s : null;
+
+deployRouter.post('/agent/poll', agentAuth, (req, res) => {
+  agentSeen = Date.now();
+  for (const k of Object.keys(APPS)) if (shaOk(req.body?.heads?.[k])) heads[k] = req.body.heads[k];
+  const j = db.prepare("SELECT id,app,action FROM deploy_jobs WHERE status='pending' ORDER BY id LIMIT 1").get();
+  if (!j) return res.json({ job: null });
+  db.prepare("UPDATE deploy_jobs SET status='running', started_at=?, from_sha=? WHERE id=?").run(Date.now(), shaOk(heads[j.app]), j.id);
+  res.json({ job: j });
+});
+deployRouter.post('/agent/report', agentAuth, (req, res) => {
+  agentSeen = Date.now();
+  const { id, chunk, done, exit_code, sha } = req.body || {}, j = db.prepare('SELECT * FROM deploy_jobs WHERE id=?').get(Number(id));
+  if (!j || !['running', 'pending'].includes(j.status)) return res.json({ ok: true, ignored: true });
+  let log = j.log + (typeof chunk === 'string' ? chunk.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '') : '');
+  if (log.length > MAX_LOG) log = '[…début tronqué]\n' + log.slice(-MAX_LOG);
+  if (done) {
+    const ok = Number(exit_code) === 0; if (shaOk(sha)) heads[j.app] = sha;
+    db.prepare('UPDATE deploy_jobs SET log=?, status=?, finished_at=?, exit_code=?, to_sha=? WHERE id=?').run(log, ok ? 'done' : 'failed', Date.now(), Number(exit_code) || 0, shaOk(sha) || j.to_sha, j.id);
+  } else db.prepare('UPDATE deploy_jobs SET log=? WHERE id=?').run(log, j.id);
+  res.json({ ok: true });
+});

@@ -1,0 +1,15 @@
+[Unit]
+Description=DeepWell : mises à jour à distance (script du serveur)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=julien
+ExecStart=/usr/bin/python3 /usr/local/bin/dw-deploy-agent
+Restart=always
+RestartSec=10
+PrivateTmp=true
+# (pas de NoNewPrivileges : le script doit pouvoir appeler « sudo deploy-julien »)
+
+[Install]
+WantedBy=multi-user.target

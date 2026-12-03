@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 import express from 'express';
 import { db, secretKey } from './db.js';
 import { requireAuth } from './auth.js';
-import { backupPath } from './backup.js';
+import { backupPath, markOnDrive } from './backup.js';
 
 export const CAL_SCOPES = ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.events']; // agenda dédié « DeepWell » + événements de l'agenda principal
 const SCOPES = ['https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/drive.file', ...CAL_SCOPES, 'openid', 'email'];
@@ -102,6 +102,7 @@ export async function uploadBackupToDrive(userId, name) {
   });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error?.message || 'Échec de l’envoi vers Drive');
+  markOnDrive(name, j.id);
   return j;
 }
 export const hasDrive = (userId) => !!db.prepare('SELECT 1 FROM drive_tokens WHERE user_id=?').get(userId);

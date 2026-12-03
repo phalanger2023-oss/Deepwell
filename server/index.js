@@ -7,7 +7,8 @@ import { db, getSetting, setSetting, parse } from './db.js';
 import { sessionMiddleware, authRouter, adminUsersRouter, requireAuth, requireAdmin } from './auth.js';
 import { pagesRouter } from './pages.js';
 import { filesRouter, serveFile } from './files.js';
-import { createBackup, listBackups, backupPath, startScheduler } from './backup.js';
+import { createBackup, listBackups, backupPath, startScheduler, pruneBackups } from './backup.js';
+import { deployRouter } from './deploy.js';
 import { driveRouter, driveCallback, uploadBackupToDrive, hasDrive } from './drive.js';
 import { startNotionImport, startNotionComments, jobs } from './import-notion.js';
 import { startZipImport } from './import-zip.js';
@@ -75,6 +76,7 @@ app.use('/api/gcal', gcalRouter);
 app.use('/api/activity', pingRouter);
 app.use('/api/admin/activity', activityRouter);
 app.use('/api/admin/status', statusRouter);
+app.use('/api/deploy', deployRouter);
 app.use('/api/pi', piRouter);
 
 // --- Réglages (personnalisation) ---
@@ -159,7 +161,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // envoi automatique vers Drive si un admin l'a connecté et activé
     if (getSetting('backup_to_drive', '0') !== '1') return;
     const admin = db.prepare("SELECT id FROM users WHERE role='admin'").all().find((u) => hasDrive(u.id));
-    if (admin) await uploadBackupToDrive(admin.id, b.name);
+    if (admin) { await uploadBackupToDrive(admin.id, b.name); pruneBackups(); } // une fois sur Drive, les plus anciennes copies locales peuvent partir
   });
   startJobWorker();
   startGcalSweep();

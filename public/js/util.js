@@ -72,7 +72,7 @@ export function ask(title, label, initial = '') {
 export const confirmBox = (msg) => new Promise((resolve) => {
   let done = false;
   const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
-  const m = modal('Confirmation', h('div', {}, h('p', {}, msg),
+  const m = modal('Confirmation', h('div', {}, h('p', { style: 'white-space: pre-line' }, msg),
     h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: () => finish(false) }, 'Annuler'), h('button', { class: 'btn danger', onclick: () => finish(true) }, 'Confirmer'))),
   { onClose: () => finish(false) });
 });

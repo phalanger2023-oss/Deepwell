@@ -1025,3 +1025,15 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .cm-thread .cm-reply + .cm-actions { justify-content: flex-end; }
 .cm-compose .muted.small { font-size: 11px; }
 .cm-thread button.cm-quote { display: block; text-align: left; } .cm-thread button.cm-quote > :first-child:not(:last-child) { display: none; } .cm-thread button.cm-quote > :last-child { text-align: left; display: -webkit-box; }
+
+/* Réglages → Mises à jour */
+.dp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 10px 0; }
+.dp-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; background: var(--card, var(--bg)); }
+.dp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dp-badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
+.dp-badge.ok { color: #2f9e5b; box-shadow: inset 0 0 0 1px #2f9e5b66; } .dp-badge.warn { color: #d98a00; box-shadow: inset 0 0 0 1px #d98a0066; }
+.dp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; } .dp-msg { color: var(--muted); }
+.dp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #999; } .dp-dot.on { background: #2f9e5b; } .dp-dot.off { background: #d9534f; }
+.dp-log { margin: 10px 0; display: grid; gap: 6px; } .dp-log pre.log { max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.dp-row { cursor: pointer; } .dp-row:hover { background: var(--hover); }
+.dp-st.done { color: #2f9e5b; } .dp-st.failed { color: #d9534f; } .dp-st.running, .dp-st.pending { color: #d98a00; }

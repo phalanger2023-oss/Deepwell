@@ -11,9 +11,10 @@ BASE=/home/julien/apps
 case "$APP" in
   pdm)      DIR="$BASE/pdm";      SVC=pdf;      HOST_OK="pdm.louisharicuisine.com";      VOL_OK="annotateur_pdf_documents" ;;
   deepwell) DIR="$BASE/deepwell"; SVC=deepwell; HOST_OK="deepwell.louisharicuisine.com"; VOL_OK="deepwell_data" ;;
-  *) echo "Usage : sudo deploy-julien <pdm|deepwell> <deploy|rebuild|status|logs|restart>"; exit 1 ;;
+  *) echo "Usage : sudo deploy-julien <pdm|deepwell> <deploy|rebuild|rollback|status|logs|restart>"; exit 1 ;;
 esac
-case "$ACTION" in deploy|rebuild|status|logs|restart) ;; *) echo "Action inconnue : $ACTION (deploy, rebuild, status, logs, restart)"; exit 1 ;; esac
+case "$ACTION" in deploy|rebuild|rollback|status|logs|restart) ;; *) echo "Action inconnue : $ACTION (deploy, rebuild, rollback, status, logs, restart)"; exit 1 ;; esac
+STATE=/var/lib/deploy-julien; mkdir -p "$STATE"; chmod 755 "$STATE"   # version précédente de chaque appli (lisible par le script de mise à jour à distance)
 [ -d "$DIR" ] || { echo "Dossier introuvable : $DIR"; exit 1; }
 cd "$DIR"
 
@@ -28,10 +29,31 @@ case "$ACTION" in
   status)  docker compose -p "$APP" ps ;;
   logs)    docker compose -p "$APP" logs --tail 100 "$SVC" ;;
   restart) docker compose -p "$APP" restart "$SVC" ;;
-  deploy|rebuild)
-    echo "== Récupération du code (git pull)"; runuser -u "$USER_APP" -- git -C "$DIR" pull --ff-only
+  deploy|rebuild|rollback)
+    G() { runuser -u "$USER_APP" -- git -C "$DIR" "$@"; }
+    if [ "$ACTION" = rollback ]; then
+      PREV=$(cat "$STATE/$APP.prev" 2>/dev/null || true)
+      [[ "$PREV" =~ ^[0-9a-f]{40}$ ]] || { echo "Aucune version précédente enregistrée pour $APP : retour arrière impossible."; exit 1; }
+      echo "== Retour à la version précédente ($PREV)"; G checkout -q --detach "$PREV"
+    else
+      BEFORE=$(G rev-parse HEAD)
+      echo "== Récupération du code (git pull)"; G checkout -q main; G pull --ff-only
+      AFTER=$(G rev-parse HEAD)
+      if [ "$BEFORE" != "$AFTER" ]; then echo "$BEFORE" > "$STATE/$APP.prev"; chmod 644 "$STATE/$APP.prev"; fi   # mémorise la version à restaurer en cas de problème
+    fi
     preparer
     if [ "$ACTION" = rebuild ]; then echo "== Construction sans cache"; docker compose -p "$APP" -f "$TMP" build --no-cache; docker compose -p "$APP" -f "$TMP" up -d
     else echo "== Construction et démarrage"; docker compose -p "$APP" -f "$TMP" up -d --build; fi
-    docker compose -p "$APP" -f "$TMP" ps ;;
+    docker compose -p "$APP" -f "$TMP" ps
+    # vérification : le conteneur doit rester démarré (pas de boucle de redémarrage) ; sinon le déploiement est déclaré en échec
+    echo "== Vérification du démarrage"; sleep 8
+    CID=$(docker compose -p "$APP" -f "$TMP" ps -q "$SVC")
+    R1=$(docker inspect -f '{{.RestartCount}}' "$CID" 2>/dev/null || echo x); sleep 8
+    ST=$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$CID" 2>/dev/null || echo "false x")
+    if [ "$ST" != "true $R1" ]; then echo "ÉCHEC : le service ne démarre pas correctement ($ST). Utilisez « Revenir en arrière »."; docker compose -p "$APP" -f "$TMP" logs --tail 30 "$SVC" || true; exit 1; fi
+    echo "Service démarré : OK"
+    # ménage sans risque pour les données : images orphelines et cache de construction de plus de 7 jours. Jamais de volume (pas de « prune --volumes »).
+    docker image prune -f >/dev/null 2>&1 || true
+    docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
+    echo "HEAD=$(G rev-parse HEAD)" ;;
 esac
