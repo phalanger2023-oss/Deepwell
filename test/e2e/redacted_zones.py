@@ -31,5 +31,5 @@ with sync_playwright() as p:
     assert pg.inner_text('.atom-dw_redacted') == 'Secret', pg.inner_text('.atom-dw_redacted')
     # 5) /redacted : zone vide
     pg.click('.editor .txt', position={'x': 400, 'y': 8}); pg.keyboard.press('End'); pg.keyboard.type(' /redacted'); pg.wait_for_timeout(500); pg.keyboard.press('Enter'); pg.wait_for_timeout(800)
-    assert pg.locator('.atom-dw_redacted.empty').count() == 1
+    assert pg.locator('.atom-dw_redacted.rz-empty').count() == 1
     print('erreurs', errs); assert not errs; print('OK'); b.close()

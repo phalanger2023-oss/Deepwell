@@ -22,4 +22,11 @@ with sync_playwright() as p:
     pg.locator('text=Ligne secrete').first.click(button='right'); pg.wait_for_timeout(500); pg.click('text=Reverrouiller maintenant'); pg.wait_for_timeout(1000)
     x = call('get', f"/api/pages/{row['id']}"); assert x.status == 423 and x.json()['note'] == 'Journal intime v2', x.status
     pg.goto(B + '/#/page/' + row['id']); pg.wait_for_selector('.lock-screen'); assert 'Journal intime v2' in pg.inner_text('.lock-note')
+    # puces sur la page ouverte : durée actuelle visible, modification, reverrouillage
+    call('post', f"/api/pages/{row['id']}/lock/unlock", {'pin': 'abcd1'}); call('put', f"/api/pages/{row['id']}/lock", {'pin': '', 'current_pin': 'abcd1', 'idle_min': 45})
+    pg.goto(B + '/#/page/' + db['id']); pg.wait_for_timeout(500); pg.goto(B + '/#/page/' + row['id']); pg.wait_for_timeout(1500); pg.screenshot(path='/tmp/lc.png'); pg.wait_for_selector('.lock-chips')
+    assert 'Auto : 45 min' in pg.inner_text('.lock-chips'), pg.inner_text('.lock-chips')
+    pg.click('.lock-chips >> text=modifier'); pg.wait_for_selector('.modal select'); assert pg.eval_on_selector('.modal select', 'e=>e.value') == '45'; assert pg.input_value('.modal textarea') == 'Journal intime v2'
+    pg.keyboard.press('Escape'); pg.evaluate("document.querySelector('.modal-back, .modal')?.remove()")
+    pg.click('.lock-chips >> text=reverrouiller'); pg.wait_for_selector('.lock-screen')
     print('erreurs', errs); assert not errs; print('OK'); b.close()

@@ -18,7 +18,7 @@ with sync_playwright() as p:
     cs = pg.evaluate("(()=>{const e=document.querySelector('.c-redacted');const c=getComputedStyle(e);return [c.backgroundColor,c.color]})()"); print(cs); assert cs[0] in ('rgb(17, 17, 17)', 'rgb(0, 0, 0)')
     # applique le caviardage via la barre
     pg.locator('.editor .txt').first.click(); pg.evaluate("(()=>{const t=document.querySelector('.editor .txt');const n=t.firstChild;const r=document.createRange();r.setStart(n,0);r.setEnd(n,6);const s=getSelection();s.removeAllRanges();s.addRange(r);})()"); pg.wait_for_timeout(400)
-    pg.click('.fmt-bar .fmt-A'); pg.click('.fp-item:has-text("Caviarder")'); pg.wait_for_timeout(2500)
+    pg.click('.fmt-bar .fmt-A'); pg.click('.fp-item:has-text("REDACTED — barre noire")'); pg.wait_for_timeout(2500)
     got = r.get(B + f"/api/pages/{ar['id']}").json(); gb = got.get('blocks') or got['page']['blocks']; print(json.dumps(gb[0]['content']['rich_text'])[:300])
     assert any(x.get('annotations', {}).get('color') == 'redacted' and 'secret' in x['plain_text'] for x in gb[0]['content']['rich_text'])
     print('erreurs', errs); assert not errs; print('OK'); b.close()

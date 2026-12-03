@@ -779,6 +779,7 @@ a.atom-page .vicon, .atom-page .vicon { margin-left: 1px; }
 .title-mention { position: fixed; z-index: 400; min-width: 240px; max-width: 360px; max-height: 300px; overflow: auto; }
 .title-mention button.sel { background: var(--hover); }
 h1.title .atom { font-size: inherit; display: inline; white-space: normal; }
+.lock-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .lock-chip { display: inline-flex; align-items: center; gap: 5px; margin: 4px 0 0; padding: 2px 9px; font-size: .78rem; color: var(--muted); background: var(--hover); border: 0; border-radius: 999px; cursor: pointer; }
 .lock-chip:hover { color: var(--fg); }
 
@@ -959,12 +960,12 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
   box-shadow: 0 0 0 1px rgba(150,150,150,.55); text-shadow: none; user-select: none; }
 .c-redacted *, .c-expunged * { color: transparent !important; }
 .c-expunged, .atom-dw_redacted { position: relative; display: inline-block; vertical-align: bottom; min-width: 15ch; line-height: 1.3; }
-.c-expunged::after, .atom-dw_redacted::after { content: '[REDACTED]'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #e6e6e6; font: 600 .62em ui-monospace, Menlo, monospace; letter-spacing: .06em; white-space: nowrap; }
+.c-expunged::after, .atom-dw_redacted::after { content: '[REDACTED]'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #e6e6e6; font: 700 .8em ui-monospace, Menlo, monospace; letter-spacing: .06em; white-space: nowrap; }
 .atom-dw_redacted { cursor: default; min-width: 9ch; }
 .atom-dw_redacted.lk::after { content: '🔒 [REDACTED]'; }
 .atom-dw_redacted.st-bar:not(.rv)::after { content: none; } .atom-dw_redacted.st-bar.lk:not(.rv)::after { content: '🔒'; }
-.atom-dw_redacted.empty::after { content: '[REDACTED]'; }
-.atom-dw_redacted.empty { min-width: 12ch; color: transparent !important; }
+.atom-dw_redacted.rz-empty::after { content: '[REDACTED]'; }
+.atom-dw_redacted.rz-empty { min-width: 12ch; color: transparent !important; }
 /* révélé (double-clic) : le texte réapparaît, sur fond sombre lisible quel que soit le thème */
 .editor:not(.readonly) .c-redacted.rv, .editor:not(.readonly) .c-expunged.rv, .editor:not(.readonly) .atom-dw_redacted.rv { background: #2b2b2b !important; background-image: none; color: #fff !important; }
 .editor:not(.readonly) .c-redacted.rv *, .editor:not(.readonly) .c-expunged.rv * { color: #fff !important; }

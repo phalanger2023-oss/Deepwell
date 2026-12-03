@@ -948,13 +948,20 @@ function lockScreen(id, info) {
 /** Verrouillage automatique après inactivité : le minuteur est réarmé à chaque page, remis à zéro à chaque action de l'utilisateur. */
 /** Pastille « Déverrouillée » à côté du titre d'une page protégée par code qui est actuellement ouverte (clic : la reverrouiller). */
 function markLockOpen(pageId, tries = 0) {
-  document.querySelectorAll('.lock-chip').forEach((x) => x.remove());
+  document.querySelectorAll('.lock-chips').forEach((x) => x.remove());
   const li = S.lockInfo; if (!li || li.pageId !== pageId || !li.open || !(li.own || li.inherited) || S.token) return;
   const t = document.querySelector('.page h1.title');
   if (!t) { if (tries < 8) setTimeout(() => markLockOpen(pageId, tries + 1), 150); return; }
-  t.after(h('button', { class: 'lock-chip', title: 'Cette page est protégée par un code et actuellement ouverte. Cliquer pour la reverrouiller.', onclick: async () => {
-    try { await flushSave(); await api.post(`/api/pages/${pageId}/lock/now`); showPage(pageId); } catch (e) { toast(e.message, 'error'); }
-  } }, vi('lock-open', 14), 'Déverrouillée · verrouiller'));
+  const li2 = S.lockInfo, d = li2.idle ? (li2.idle >= 60 ? (li2.idle / 60) + ' h' : li2.idle + ' min') : 'jamais';
+  const bar = h('span', { class: 'lock-chips' },
+    h('button', { class: 'lock-chip', title: 'Reverrouiller maintenant : le code sera redemandé', onclick: async () => {
+      try { await flushSave(); await api.post(`/api/pages/${pageId}/lock/now`); showPage(pageId); } catch (e) { toast(e.message, 'error'); }
+    } }, vi('lock-open', 14), 'Déverrouillée · reverrouiller'),
+    li2.own ? h('button', { class: 'lock-chip', title: 'Modifier le code, la durée avant reverrouillage automatique (actuellement : ' + d + ') ou la note affichée sur l’écran du code', onclick: async () => {
+      let info; try { info = await api.get(`/api/pages/${pageId}/lock`); } catch (e) { toast(e.message, 'error'); return; }
+      lockDialog({ id: pageId }, true, () => showPage(pageId), info);
+    } }, vi('settings', 14), 'Auto : ' + d + ' · modifier') : null);
+  t.after(bar);
 }
 async function armIdleLock(pageId) {
   clearInterval(S.idleTimer); S.lockInfo = null;
@@ -986,7 +993,7 @@ window.addEventListener('dw-row-lock', async (e) => {
 function pinField(label) { return codeField(label); }
 function lockDialog(page, editing, after, info) {
   const cur = pinField('Code actuel'), p1 = pinField(editing ? 'Nouveau code (vide = inchangé)' : 'Code (4 caractères minimum)'), p2 = pinField('Confirmer le code');
-  const idle = h('select', { class: 'input' }, [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 heure'], [1440, '24 heures (par défaut)'], [0, 'Jamais (jusqu’à la déconnexion)']].map(([v, l]) => h('option', { value: v, selected: v === (info?.idle_min ?? S.lockInfo?.idle ?? 1440) }, l)));
+  const idle = h('select', { class: 'input' }, [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 heure'], [1440, '24 heures (par défaut)'], [0, 'Jamais (jusqu’à la déconnexion)']].concat(((v) => [5, 15, 30, 60, 1440, 0].includes(v) ? [] : [[v, v + ' minutes']])(info?.idle_min ?? S.lockInfo?.idle ?? 1440)).map(([v, l]) => h('option', { value: v, selected: v === (info?.idle_min ?? S.lockInfo?.idle ?? 1440) }, l + (v === (editing ? (info?.idle_min ?? S.lockInfo?.idle ?? 1440) : -1) ? ' — actuel' : ''))));
   const note = h('textarea', { class: 'input', rows: 2, maxlength: 500, placeholder: 'Raison du verrou / note (affichée sur l’écran du code, sans le déverrouiller)' }); note.value = info ? (info.own ? info.note || '' : '') : S.lockInfo?.note || '';
   const err = h('div', { class: 'lock-err' });
   const m = modal(editing ? 'Modifier le verrou' : 'Verrouiller la page', h('div', { class: 'btn-dlg' },

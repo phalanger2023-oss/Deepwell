@@ -22,6 +22,8 @@ export const RELEASES = [
       'Commentaires : aperçu au survol et panneau redessinés, plus sobres et plus proches de Notion (avatar, auteur, heure, citation du texte, actions discrètes). Le texte de l’aperçu n’était pas lisible en thème sombre : corrigé.',
       'Barre de sélection du texte : deux boutons dédiés, « surlignage noir » et « RED » (REDACTED avec étiquette), sans passer par le menu Couleur.',
       'Titres : taper # tout au début d’un Titre 3 ou d’un Titre 2 le fait monter d’un niveau.',
+      'Zone REDACTED vide (/REDACTED) : elle s’intègre de nouveau dans la ligne de texte (elle déformait la mise en page, surtout dans l’aperçu latéral) ; le mot REDACTED est plus grand dans les cases.',
+      'Pages verrouillées ouvertes : deux puces sous le titre — « reverrouiller » et « Auto : durée · modifier » (code, durée actuelle et note) ; la durée actuelle est préremplie.',
       'Verrous : « Reverrouiller maintenant » est aussi dans le clic droit des lignes de bases de données et des pages du panneau latéral (et plus seulement sur la page ouverte) ; « Modifier le code, la durée ou la note » préremplit la note du verrou de la bonne page.',
       'Les termes « expurgé » deviennent REDACTED dans toute l’interface.',
       'Les champs de codes et de clés ne déclenchent plus la proposition d’enregistrement de mot de passe du navigateur (hors connexion).',

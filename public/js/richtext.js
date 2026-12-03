@@ -38,7 +38,7 @@ export function rtToHtml(rt) {
       const href = pageId ? `/#/page/${pageId}` : safeUrl(r.href);
       const kind = r.type === 'mention' ? r.mention?.type : r.type;
       const dwc = kind === 'dw_class' ? r.mention.dw_class : null, red = kind === 'dw_redacted' ? r.mention.dw_redacted : null;
-      const cls = `atom atom-${esc(kind || 'x')}${r.type === 'equation' ? ' eq' : ''}${red?.c ? ' lk' : ''}${red && !red.c ? ' empty' : ''}${red?.style === 'bar' ? ' st-bar' : ''}`;
+      const cls = `atom atom-${esc(kind || 'x')}${r.type === 'equation' ? ' eq' : ''}${red?.c ? ' lk' : ''}${red && !red.c ? ' rz-empty' : ''}${red?.style === 'bar' ? ' st-bar' : ''}`;
       if (dwc) { out += `<span class="${cls}" contenteditable="false" data-rt="${data}" data-cat="${esc(classOf(dwc.key)?.cat || '')}" data-def="${esc(classDef(dwc))}">${esc(classLabel(dwc))}</span>`; continue; }
       out += href
         ? `<a class="${cls}" href="${esc(href)}" contenteditable="false" data-rt="${data}"${pageId ? ` data-page="${esc(pageId)}"` : ''}>${pageId ? `<span class="vicon" aria-hidden="true" style="--m:url(/icons/file-text.svg);--s:16px"></span> ${esc(prettify(atomLabel(r)))}` : esc(atomLabel(r))}</a>`
