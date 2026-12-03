@@ -263,7 +263,8 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
       editable ? { label: 'Dupliquer la ligne', icon: 'copy', fn: async () => { try { await api.post(`/api/pages/${r.id}/duplicate`); toast('Ligne dupliquée'); window.dispatchEvent(new Event('dw-refresh-page')); } catch (err) { toast(err.message, 'error'); } } } : null,
       editable ? { label: 'Enregistrer comme modèle', icon: 'copy', fn: async () => { try { await (await import('./templates.js')).templateFromRow(page, r); } catch (err) { toast(err.message, 'error'); } } } : null,
       editable ? 'sep' : null,
-      editable && !r.locked ? (own ? { label: 'Modifier le code ou la durée…', icon: 'lock', fn: () => lock('edit') } : { label: 'Rendre privée (verrouiller avec un code)…', icon: 'lock', fn: () => lock('set') }) : null,
+      editable && !r.locked ? (own ? { label: 'Modifier le code, la durée ou la note…', icon: 'lock', fn: () => lock('edit') } : { label: 'Rendre privée (verrouiller avec un code)…', icon: 'lock', fn: () => lock('set') }) : null,
+      editable && !r.locked && own ? { label: 'Reverrouiller maintenant', icon: 'lock', fn: () => lock('now') } : null,
       editable && !r.locked && own ? { label: 'Retirer le verrou…', icon: 'lock-open', fn: () => lock('remove') } : null,
       editable ? 'sep' : null,
       editable ? { label: 'Supprimer', icon: 'trash-2', danger: true, fn: async () => {

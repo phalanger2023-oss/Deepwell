@@ -469,11 +469,11 @@ async function trashPage(p) {
 const pageLink = (p) => `${location.origin}/#/page/${p.id}`;
 /** Menu du clic droit sur une page ou un dossier (barre latérale, listes de sous-pages…). */
 /** Clic droit sur une page protégée par code : la reverrouiller ; avec la commande cachée de la console (administrateur) : afficher son code. */
-function lockMenuItems(p) {
-  const li = S.lockInfo, items = [];
-  if (!S.token && li && li.pageId === p.id && li.open && (li.own || li.inherited))
-    items.push({ label: 'Reverrouiller maintenant', icon: 'lock', fn: async () => { try { await flushSave(); await api.post(`/api/pages/${p.id}/lock/now`); toast('Page reverrouillée'); showPage(p.id); } catch (e) { toast(e.message, 'error'); } } });
-  if (S.me?.role === 'admin' && sessionStorage.getItem('dw_show_codes') === '1' && li && li.pageId === p.id && li.own && li.open)
+function lockMenuItems(p, li) {
+  const items = [];
+  if (!S.token && li && li.open && (li.own || li.inherited))
+    items.push({ label: 'Reverrouiller maintenant', icon: 'lock', fn: async () => { try { await flushSave(); await api.post(`/api/pages/${p.id}/lock/now`); toast('Page reverrouillée'); await refreshTree(); if (S.current?.id === p.id || S.current?.id) showPage(S.current.id); } catch (e) { toast(e.message, 'error'); } } });
+  if (S.me?.role === 'admin' && sessionStorage.getItem('dw_show_codes') === '1' && li && li.own && li.open)
     items.push({ label: 'Afficher le code', icon: 'eye', fn: async () => { try { const r = await api.get(`/api/pages/${p.id}/lock/code`); modal('Code de la page', h('div', { class: 'btn-dlg' }, h('div', { class: 'lock-code' }, r.code), h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: async () => { await navigator.clipboard?.writeText(r.code).catch(() => {}); toast('Code copié'); } }, 'Copier')))); } catch (e) { toast(e.message, 'error'); } } });
   return items;
 }
@@ -484,8 +484,9 @@ window.consoleExt = (cmd, arg, say) => {
   const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
   say(on ? 'codes : « Afficher le code » ajouté au clic droit des pages verrouillées (cette session)' : 'codes : option retirée'); return true;
 };
-function pageContextMenu(x, y, p) {
+async function pageContextMenu(x, y, p) {
   const container = p.kind !== 'database';
+  let li = null; if (!S.token) { try { li = await api.get(`/api/pages/${p.id}/lock`); } catch { /* pas de verrou connu : pas d'entrée */ } }
   popMenu(x, y, [
     { header: prettify(p.title) || 'Sans titre' },
     { label: 'Ouvrir dans un nouvel onglet', icon: 'external-link', fn: () => window.open(pageLink(p), '_blank', 'noopener') },
@@ -498,7 +499,7 @@ function pageContextMenu(x, y, p) {
     container ? { label: 'Ajouter un sous-dossier', icon: 'folder-plus', fn: () => newPage(p.id, 'folder') } : null,
     'sep',
     { label: 'Dupliquer', icon: 'copy', fn: () => duplicatePage(p) },
-    ...lockMenuItems(p),
+    ...lockMenuItems(p, li),
     { label: 'Déplacer vers…', icon: 'arrow-right', fn: () => movePageDialog(p) },
     'sep',
     { label: 'Mettre à la corbeille', icon: 'trash-2', danger: true, fn: () => trashPage(p) },
@@ -977,15 +978,16 @@ for (const ev of ['keydown', 'pointerdown', 'wheel', 'touchstart']) document.add
 window.addEventListener('dw-row-lock', async (e) => {
   const { id, mode, done } = e.detail || {};
   try {
-    const own = (await api.get(`/api/pages/${id}/lock`)).own, page = { id };
-    if (mode === 'remove') unlockRemove(page, done); else lockDialog(page, mode === 'edit' || (mode === 'auto' && own), done);
+    const info = await api.get(`/api/pages/${id}/lock`), own = info.own, page = { id };
+    if (mode === 'now') { await api.post(`/api/pages/${id}/lock/now`); toast('Page reverrouillée'); await refreshTree(); done ? done() : null; }
+    else if (mode === 'remove') unlockRemove(page, done); else lockDialog(page, mode === 'edit' || (mode === 'auto' && own), done, info);
   } catch (x) { toast(x.message, 'error'); }
 });
 function pinField(label) { return codeField(label); }
-function lockDialog(page, editing, after) {
+function lockDialog(page, editing, after, info) {
   const cur = pinField('Code actuel'), p1 = pinField(editing ? 'Nouveau code (vide = inchangé)' : 'Code (4 caractères minimum)'), p2 = pinField('Confirmer le code');
-  const idle = h('select', { class: 'input' }, [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 heure'], [1440, '24 heures (par défaut)'], [0, 'Jamais (jusqu’à la déconnexion)']].map(([v, l]) => h('option', { value: v, selected: v === (S.lockInfo?.idle ?? 1440) }, l)));
-  const note = h('textarea', { class: 'input', rows: 2, maxlength: 500, placeholder: 'Raison du verrou / note (affichée sur l’écran du code, sans le déverrouiller)' }); note.value = S.lockInfo?.note || '';
+  const idle = h('select', { class: 'input' }, [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 heure'], [1440, '24 heures (par défaut)'], [0, 'Jamais (jusqu’à la déconnexion)']].map(([v, l]) => h('option', { value: v, selected: v === (info?.idle_min ?? S.lockInfo?.idle ?? 1440) }, l)));
+  const note = h('textarea', { class: 'input', rows: 2, maxlength: 500, placeholder: 'Raison du verrou / note (affichée sur l’écran du code, sans le déverrouiller)' }); note.value = info ? (info.own ? info.note || '' : '') : S.lockInfo?.note || '';
   const err = h('div', { class: 'lock-err' });
   const m = modal(editing ? 'Modifier le verrou' : 'Verrouiller la page', h('div', { class: 'btn-dlg' },
     h('p', { class: 'muted small' }, 'Un code (PIN ou mot de passe) sera demandé pour ouvrir cette page et ses sous-pages, y compris à vous. Il n’est pas récupérable : conservez-le.'),
@@ -1104,7 +1106,7 @@ function pageMenu(anchor, page, role, editable) {
   if (role === 'owner' && !S.token) {
     const own = S.pageMap?.get(page.id)?.locked;
     if (!own) items.push({ label: 'Verrouiller avec un code…', icon: 'lock', fn: () => lockDialog(page, false) });
-    else items.push({ label: 'Modifier le code ou la durée…', icon: 'lock', fn: () => lockDialog(page, true) }, { label: 'Retirer le verrou…', icon: 'lock-open', fn: () => unlockRemove(page) });
+    else items.push({ label: 'Modifier le code, la durée ou la note…', icon: 'lock', fn: () => lockDialog(page, true) }, { label: 'Retirer le verrou…', icon: 'lock-open', fn: () => unlockRemove(page) });
   }
   if (!S.token && S.lockInfo?.pageId === page.id && (S.lockInfo.own || S.lockInfo.inherited)) items.push({ label: 'Verrouiller maintenant', icon: 'lock', fn: async () => { await api.post(`/api/pages/${page.id}/lock/now`); showPage(page.id); } });
   if (editable && page.kind === 'page' && S.settings.dev_mode === '1') items.push({ label: 'Remplacer des liens par les sous-pages…', icon: 'link-2', fn: () => inlineDialog(page) });
