@@ -16,12 +16,15 @@ const MAX_ITEMS = 100, MAX_TEXT = 20000;
 export function cleanCopions(items) {
   const out = [], seen = new Set();
   for (const x of Array.isArray(items) ? items : []) {
-    const text = typeof x?.text === 'string' ? x.text.slice(0, MAX_TEXT) : ''; if (!text.trim()) continue;
+    const text = typeof x?.text === 'string' ? x.text.slice(0, MAX_TEXT) : '';
     let id = typeof x?.id === 'string' && /^[\w-]{1,40}$/.test(x.id) ? x.id : crypto.randomUUID().slice(0, 8);
     if (seen.has(id)) id = crypto.randomUUID().slice(0, 8); seen.add(id);
-    out.push({ id, name: (typeof x?.name === 'string' ? x.name : '').trim().slice(0, 60) || `copion ${out.length + 1}`, text });
+    // emplacement libre (numéros choisis sans restriction) : on garde la place pour que les numéros ne bougent pas
+    if (!text.trim()) out.push({ id, name: '', text: '', empty: true });
+    else out.push({ id, name: (typeof x?.name === 'string' ? x.name : '').trim().slice(0, 60) || `copion ${out.length + 1}`, text });
     if (out.length >= MAX_ITEMS) break;
   }
+  while (out.length && out[out.length - 1].empty) out.pop();
   return out;
 }
 export const readCopions = (uid) => { const r = db.prepare('SELECT data FROM copions WHERE user_id=?').get(uid); try { return cleanCopions(JSON.parse(r?.data || '[]')); } catch { return []; } };

@@ -417,7 +417,8 @@ test('remplacer les liens par les documents : page courante, choix un par un, do
   const cps = rb.filter((b) => b.type === 'child_page').map((b) => b.content.page_id);
   assert.ok(cps.includes(docA.id) && cps.includes(docB.id), 'les liens sont devenus des sous-pages');
   assert.ok(!rb.some((b) => b.content.rich_text?.[0]?.plain_text === 'contenu A'), 'le contenu n’est PAS recopié dans la page');
-  assert.equal(['l2', 'l2b'].filter((id) => rb.some((b) => b.id === id && b.type === 'link_to_page')).length, 1, 'un seul des doublons devient la sous-page, l’autre reste un lien');
+  assert.equal(['l2', 'l2b'].filter((id) => rb.some((b) => b.id === id && b.type === 'child_page')).length, 1, 'un seul des doublons devient la sous-page');
+  assert.ok(rb.some((b) => b.id === 'l2b' && b.type === 'paragraph' && b.content.rich_text[0].mention?.page?.id === docB.id), 'l’autre doublon est une simple mention (un seul lien par page)');
   assert.ok(rb.some((b) => b.id === 'l4' && b.type === 'link_to_page'), 'lien non choisi intact');
   const a = (await api('a', 'GET', `/api/pages/${docA.id}`)).body;
   assert.equal(a.page.parent_id, root.id, 'la page a été déplacée sous la page courante');

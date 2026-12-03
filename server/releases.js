@@ -6,6 +6,25 @@
  */
 export const RELEASES = [
   {
+    version: '3.1.0', date: '2026-12-03',
+    nouveautes: [
+      'Bases de données : « Nouvelle ligne » crée la page directement à partir du modèle par défaut (l’étoile) et l’ouvre aussitôt, sans fenêtre intermédiaire. Clic droit sur le bouton : la liste des modèles disponibles, pour en choisir un autre.',
+      'Nouvelle mention « Maintenant » (date et heure), à côté d’« Aujourd’hui » (date seule) dans le menu @.',
+      'Dans un modèle de page, les mentions @Aujourd’hui et @Maintenant ne sont plus figées : elles sont remplacées par la date (et l’heure) de CRÉATION de la page, comme dans Notion.',
+      'Flèches : taper -> donne →, <- donne ←, <-> donne ↔.',
+      'Texte caviardé : Couleur et surlignage → « Caviarder le texte » masque la sélection sous une barre noire (au survol, un aperçu pendant l’édition).',
+      'Mode hors ligne : l’application et les dernières pages lues restent disponibles sans connexion ; les modifications faites hors ligne sont gardées sur l’appareil puis envoyées automatiquement au retour de la connexion.',
+      'Signalement de bugs : Réglages → Mon espace → « Signaler un bug » (titre, description, page concernée, navigateur et dernières erreurs techniques jointes). L’administrateur les lit dans Administration → Signalements et peut les copier tels quels (format texte structuré) ou les télécharger en .md.',
+    ],
+    ameliorations: [
+      'Un seul lien par page : si un bloc contenant le lien direct vers une sous-page est copié, dupliqué ou republié, les exemplaires en trop deviennent automatiquement de simples mentions (plus de doublon fantôme).',
+      'Duplication de pages : déjà disponible (clic droit dans le panneau latéral ou menu de la page → Dupliquer).',
+    ],
+    corrections: [
+      'Dates (mentions) à côté d’une case cochée, de texte en gras, italique ou barré : elles gardent leur propre style (plus de barré qui déborde sur la date, plus de gras/italique hérité).',
+    ],
+  },
+  {
     version: '3.0.5', date: '2026-12-01',
     nouveautes: [
       "Vérification des sources (Ctrl+Alt+S) : compare chaque référence de la sélection (ou de la page) aux 4 modèles du cours — livre, article imprimé, article d'internet, vidéo — et indique ✔ conforme ou ✖ avec ce qui ne va pas. Sans IA, tout se passe dans le navigateur. Pour une source fausse, une proposition corrigée est affichée (choix : livre, article imprimé, article d'internet, vidéo), à copier ou à mettre à la place du texte.",

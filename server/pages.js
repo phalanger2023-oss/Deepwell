@@ -404,7 +404,20 @@ pagesRouter.put('/:id/blocks', requireAuth, (req, res) => {
 });
 
 /** Remplace tous les blocs d'une page (identifiants conservés si possible). */
+/** Un seul lien (bloc « sous-page » ou « lien vers une page ») par page cible : les doublons (copie, duplication d'un bloc…) deviennent de simples mentions. */
+function dedupePageLinks(list) {
+  const seen = new Set();
+  return list.map((b) => {
+    if (!b || (b.type !== 'child_page' && b.type !== 'link_to_page')) return b;
+    const c = b.content && typeof b.content === 'object' ? b.content : {}, target = c.page_id || c.id;
+    if (!target) return b;
+    if (!seen.has(target)) { seen.add(target); return b; }
+    const title = typeof c.title === 'string' && c.title ? c.title : 'Sans titre';
+    return { ...b, type: 'paragraph', content: { color: 'default', rich_text: [{ type: 'mention', mention: { type: 'page', page: { id: target } }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' }, plain_text: title, href: null }] } };
+  });
+}
 function writeBlocks(pageId, list) {
+  list = dedupePageLinks(list);
   const t = now();
   {
     const existing = new Set(db.prepare('SELECT id FROM blocks WHERE page_id=?').all(pageId).map((r) => r.id));

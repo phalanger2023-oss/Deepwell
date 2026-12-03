@@ -145,13 +145,14 @@ function seedIfNeeded(d) {
 }
 
 /** Remplace les mentions « @Today / @Now » d'un modèle par la vraie date du jour. */
-function resolveMentions(content, today) {
+function resolveMentions(content, today, nowIso) {
   const walk = (v) => {
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === 'object') {
       if (v.type === 'mention' && v.mention?.type === 'template_mention') {
         const kind = v.mention.template_mention?.template_mention_date || v.mention.template_mention?.type;
-        if (String(kind).includes('today') || String(kind).includes('now')) return { ...v, mention: { type: 'date', date: { start: today, end: null, time_zone: null } }, plain_text: today };
+        if (String(kind).includes('now')) return { ...v, mention: { type: 'date', date: { start: nowIso, end: null, time_zone: null } }, plain_text: nowIso }; // date ET heure de création
+        if (String(kind).includes('today')) return { ...v, mention: { type: 'date', date: { start: today, end: null, time_zone: null } }, plain_text: today };
       }
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     }
@@ -336,7 +337,7 @@ export function templatesRoutes(router, { autoProps, defaultProps, schoolPageCha
     const tpl = db.prepare("SELECT * FROM pages WHERE id=? AND parent_id=? AND kind='template' AND archived=0").get(req.params.tid, d.id);
     if (!tpl) throw err('Modèle introuvable', 404);
     const today = /^\d{4}-\d{2}-\d{2}$/.test(req.body?.today || '') ? req.body.today : new Date().toISOString().slice(0, 10);
-    const id = uid(), t = now();
+    const id = uid(), t = now(), nowIso = new Date().toISOString();
     tx(() => {
       const max = db.prepare('SELECT COALESCE(MAX(position),0) m FROM pages WHERE parent_id=?').get(d.id).m;
       const tprops = parse(tpl.props, {}) || {}, props = { ...defaultProps(d.id) }; // valeurs par défaut de la base, que le modèle peut remplacer
@@ -351,7 +352,7 @@ export function templatesRoutes(router, { autoProps, defaultProps, schoolPageCha
         .run(id, d.id, d.owner_id, 'page', title, tpl.icon, tpl.cover, JSON.stringify(props), max + 1, t, t);
       const rows = db.prepare('SELECT * FROM blocks WHERE page_id=? ORDER BY position').all(tpl.id), map = new Map(rows.map((b) => [b.id, uid()]));
       insertBlocks(id, rows.map((b) => {
-        const content = resolveMentions(parse(b.content, {}), today);
+        const content = resolveMentions(parse(b.content, {}), today, nowIso);
         return { id: map.get(b.id), parent_id: b.parent_id ? map.get(b.parent_id) || null : null, type: b.type, content };
       }), t);
     });

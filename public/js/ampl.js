@@ -5,6 +5,7 @@
 (() => {
   if (window.__ampl) return; window.__ampl = true;
   const API = "/api/copion", CK = "ampl_cache_v1";
+  let sendHook = null;
   let tap = 0, lastDigit = 0, lastDigitT = 0, unlocked = false, items = null, term = null, target = null, ghost = null, lastIdx = 0, typing = 0;
 
   const editable = (e) => e && (e.isContentEditable || (e.tagName === "TEXTAREA") || (e.tagName === "INPUT" && /^(text|search|url|email|)$/.test(e.type || "")));
@@ -18,8 +19,10 @@
   });
 
   const cache = () => { try { return JSON.parse(localStorage.getItem(CK) || "[]"); } catch (e) { return []; } };
-  async function load() {
-    if (items) return items;
+  let loadedAt = 0;
+  async function load(force) {
+    if (items && !force && Date.now() - loadedAt < 20000) return items;
+    loadedAt = Date.now();
     items = cache();
     try { const r = await fetch(API, { credentials: "same-origin", signal: AbortSignal.timeout(3000) }); if (r.ok) { items = (await r.json()).items || []; localStorage.setItem(CK, JSON.stringify(items)); } } catch (e) { /* hors ligne : copie locale */ }
     return items;
@@ -56,20 +59,26 @@
     prompt();
     say("console v1.1", "#ffe2bd");
     say(unlocked ? "Mode mémo actif. Tapez « aide »." : "Tapez « aide ».", "#b8793a");
-    let multi = null, pend = null;
+    let multi = null, pend = null, sendBuf = null;
+    sendHook = (text, name) => { sendBuf = { text, name }; say(`Texte reçu (${text.length} car.). Numéro de la note (1-${maxNum()}, Entrée = premier libre) ?`, "#ffc27a"); prompt("n°>"); };
     const RED = "#e08f8f";
     // enregistre une note : k = index (0-based) choisi, ou -1 pour la mettre à la fin ; demande confirmation avant d'écraser
     const putNote = async (k, name, text) => {
-      const idx = k < 0 ? items.length : k;
+      const idx = k < 0 ? Math.max(0, firstFree()) : k;
       const doIt = async () => {
+        while (items.length < idx) items.push(EMPTY());
         if (idx < items.length) items[idx] = { name, text }; else items.push({ name, text });
         say((await save()) ? `enregistré : n° ${idx + 1} « ${name} » (${text.length} car.)` : `enregistré sur cet appareil : n° ${idx + 1} (synchro impossible pour l'instant).`);
       };
-      if (idx < items.length) { pend = doIt; prompt("o/n>"); return say(`Le n° ${idx + 1} existe déjà (« ${items[idx].name} »). L'écraser ? (o/n)`, "#ffc27a"); }
+      if (idx < items.length && items[idx].text) { pend = doIt; prompt("o/n>"); return say(`Le n° ${idx + 1} existe déjà (« ${items[idx].name} »). L'écraser ? (o/n)`, "#ffc27a"); }
       return doIt();
     };
-    const nom = (a) => { const k = Number(a); return Number.isInteger(k) && k >= 1 && k <= items.length ? k - 1 : -1; };
-    const list = () => { if (!items.length) return say("(aucune note — « ajouter » pour en créer une)", "#b8793a"); items.forEach((c, i) => say(`${i + 1}. ${c.name}  [${c.text.length} car.]`)); };
+    const EMPTY = () => ({ name: "", text: "" });
+    const firstFree = () => { const i = items.findIndex((c) => !c.text); return i < 0 ? items.length : i; };
+    const maxNum = () => Math.max(10, items.length + 1); // numéros libres de 1 à 10 (au-delà : à la suite)
+    const trim = () => { while (items.length && !items[items.length - 1].text) items.pop(); };
+    const nom = (a) => { const k = Number(a); return Number.isInteger(k) && k >= 1 && k <= items.length && items[k - 1].text ? k - 1 : -1; };
+    const list = () => { if (!items.some((c) => c.text)) return say("(aucune note — « ajouter » pour en créer une)", "#b8793a"); items.forEach((c, i) => { if (c.text) say(`${i + 1}. ${c.name}  [${c.text.length} car.]`); }); };
     const QUOTES = ["Un bon commentaire vaut mieux qu'un long débogage.", "Fais-le marcher, puis fais-le bien, puis fais-le vite.", "Il n'y a que deux difficultés en informatique : nommer les choses, invalider les caches et les erreurs d'un-en-trop.", "Sauvegarde. Puis sauvegarde la sauvegarde.", "Le meilleur code est celui qu'on n'a pas eu besoin d'écrire."];
     const JOKES = ["Pourquoi les développeurs confondent Halloween et Noël ? Parce que 31 oct = 25 déc.", "Il y a 10 types de personnes : celles qui comprennent le binaire et les autres.", "Mon code marche, je ne sais pas pourquoi. Mon code ne marche pas, je ne sais pas pourquoi non plus."];
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -96,6 +105,11 @@
     };
     async function run(line) {
       say("$ " + line, "#ffe2bd");
+      if (sendBuf) { // texte reçu d'une zone du document : on choisit le numéro (Entrée = premier libre)
+        const sb = sendBuf, v = line.trim(); sendBuf = null; prompt();
+        let k = -1; if (v) { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > maxNum()) return say(`Numéro impossible : choisis entre 1 et ${maxNum()}.`, RED); k = n - 1; }
+        return putNote(k, sb.name, sb.text);
+      }
       if (pend) { const f = pend; pend = null; prompt(); return /^(o|oui|y|yes)$/i.test(line.trim()) ? f() : say("annulé : rien n'a été modifié."); }
       if (multi) { // saisie multiligne
         if (line === "") { const txt = multi.lines.join("\n").trim(), mm = multi; multi = null; prompt(); if (!txt) return say("annulé : texte vide."); return putNote(mm.k, mm.name, txt); }
@@ -112,23 +126,25 @@
       if (cmd === "quitter" || cmd === "exit") return closeTerm();
       if (cmd === "ajouter" || cmd === "+") {
         let rest = arg, k = -1; const mn = rest.match(/^(\d+)(?:\s+(.*))?$/);
-        if (mn) { k = Number(mn[1]) - 1; rest = mn[2] || ""; if (k < 0 || k > items.length) return say(`Numéro impossible : choisis entre 1 et ${items.length + 1}.`, RED); }
-        const sep = rest.search(/[\/|]/), name = (sep < 0 ? rest : rest.slice(0, sep)).trim() || `note ${k < 0 ? items.length + 1 : k + 1}`, one = sep < 0 ? "" : rest.slice(sep + 1).trim();
+        if (mn) { k = Number(mn[1]) - 1; rest = mn[2] || ""; if (k < 0 || k >= maxNum()) return say(`Numéro impossible : choisis entre 1 et ${maxNum()}.`, RED); }
+        const sep = rest.search(/[\/|]/), name = (sep < 0 ? rest : rest.slice(0, sep)).trim() || `note ${k < 0 ? firstFree() + 1 : k + 1}`, one = sep < 0 ? "" : rest.slice(sep + 1).trim();
         if (one) return putNote(k, name, one.replace(/\\n/g, "\n"));
         multi = { name, k, lines: [] }; prompt("texte>"); return say("Tapez le texte (une ligne vide pour terminer).", "#b8793a");
       }
       if (cmd === "deplacer" || cmd === "déplacer" || cmd === "mv") {
         const [x, y] = arg.split(/\s+/).map(Number);
-        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 1 || y < 1 || x > items.length || y > items.length) return say(`Usage : deplacer ANCIEN NOUVEAU (numéros entre 1 et ${items.length}).`, RED);
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 1 || y < 1 || x > items.length || y > maxNum() || !items[x - 1].text) return say(`Usage : deplacer ANCIEN NOUVEAU (ANCIEN = une note existante, NOUVEAU entre 1 et ${maxNum()}).`, RED);
         if (x === y) return say("Même numéro : rien à faire.");
-        const [it] = items.splice(x - 1, 1); items.splice(y - 1, 0, it); await save(); say(`« ${it.name} » passe du n° ${x} au n° ${y}.`); return list();
+        while (items.length < y) items.push(EMPTY());
+        const it = items[x - 1], other = items[y - 1]; items[y - 1] = it; items[x - 1] = other; trim(); await save();
+        say(other.text ? `« ${it.name} » prend le n° ${y} ; « ${other.name} » passe au n° ${x}.` : `« ${it.name} » passe du n° ${x} au n° ${y}.`); return list();
       }
       const i = nom(arg.split(/\s+/)[0]);
       if (["voir", "coller", "frappe", "fantome", "fantôme", "suppr", "rm"].includes(cmd)) {
         if (i < 0) return say("Numéro inconnu (voir « liste »).", "#e08f8f");
         const c = items[i]; lastIdx = i;
         if (cmd === "voir") return say(c.text);
-        if (cmd === "suppr" || cmd === "rm") { items.splice(i, 1); await save(); return say(`supprimé : « ${c.name} »`); }
+        if (cmd === "suppr" || cmd === "rm") { items[i] = EMPTY(); trim(); await save(); return say(`supprimé : « ${c.name} »`); }
         const back = () => { closeTerm(); return refocus(); };
         if (cmd === "coller") { if (!(target && target.isConnected)) return say("Aucune zone de texte à remplir : cliquez d'abord dedans, puis rouvrez.", "#e08f8f"); back(); put(flat(c.text)); return; }
         if (cmd === "frappe") { if (!(target && target.isConnected)) return say("Aucune zone de texte à remplir.", "#e08f8f"); const ms = Math.max(5, Math.min(400, Number(arg.split(/\s+/)[1]) || 45)); back(); typeOut(flat(c.text), ms); return; }
@@ -147,9 +163,14 @@
     }, true);
     ["keyup", "keypress", "input"].forEach((t) => inp.addEventListener(t, (e) => e.stopPropagation()));
     term._keep = { t: keepT, r: keepR };
-    inp.focus(); load(); setTimeout(() => inp.focus(), 0);
+    inp.focus(); load(true); setTimeout(() => inp.focus(), 0);
   }
-  function closeTerm() { if (!term) return; term.remove(); term = null; }
+  function closeTerm() { if (!term) return; term.remove(); term = null; sendHook = null; }
+  // Proposé par l'application (menu clic droit d'une zone de texte) : seulement en mode mémo
+  window.AMPL = {
+    isOn: () => unlocked,
+    send: async (text, name) => { if (!unlocked || !String(text || "").trim()) return false; await load(true); openTerm(); if (sendHook) sendHook(String(text).trim(), String(name || String(text).trim().split(/\s+/).slice(0, 4).join(" ")).slice(0, 60)); return true; },
+  };
   const refocusSoon = () => setTimeout(refocus, 0);
 
   // ---- petit point discret (coin bas-droit) : la note est entièrement écrite
@@ -183,7 +204,7 @@
       if (!unlocked) return;
       e.preventDefault(); e.stopPropagation();
       const n = Number(dg[1]); if (n === 0) return stopGhost();
-      await load(); const c = items[n - 1]; if (!c) return;
+      await load(); const c = items[n - 1]; if (!c || !c.text) return;
       closeTerm(); if (!editable(document.activeElement)) { if (!(target && target.isConnected)) return; refocus(); }
       lastIdx = n - 1;
       // trois appuis rapprochés sur le même chiffre : la note est collée d'un coup
@@ -197,7 +218,8 @@
         if (ghost) return stopGhost();
         if (!unlocked) return;
         await load(); if (!items.length) return; if (!(target && target.isConnected)) return;
-        refocus(); startGhost(Math.min(lastIdx, items.length - 1)); return;
+        const gi = Math.min(lastIdx, items.length - 1); if (!items[gi].text) return;
+        refocus(); startGhost(gi); return;
       }
       return term ? closeTerm() : openTerm();
     }

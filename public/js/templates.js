@@ -44,7 +44,7 @@ async function manage(page) {
     body.replaceChildren(
       tpls.length ? h('div', { class: 'tpl-list' }, tpls.map((t) => h('div', { class: 'tpl-row' },
         h('span', { class: 'tpl-name' }, vi('file-text', 15), t.title || 'Sans titre', page.props?.dw_default_template === t.id ? h('span', { class: 'muted small' }, ' · par défaut') : null),
-        h('button', { class: 'btn small', title: 'Modèle présélectionné quand on crée une carte dans le Kanban', onclick: async () => {
+        h('button', { class: 'btn small', title: 'Modèle utilisé par « Nouvelle ligne » (la page est créée et ouverte directement) et présélectionné dans le Kanban', onclick: async () => {
           const on = page.props?.dw_default_template === t.id, props = { ...(page.props || {}) };
           if (on) delete props.dw_default_template; else props.dw_default_template = t.id;
           try { await api.patch(`/api/pages/${page.id}`, { props }); page.props = props; draw(); } catch (e) { toast(e.message, 'error'); }

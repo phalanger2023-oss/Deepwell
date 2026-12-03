@@ -1,5 +1,5 @@
 ﻿import { h, $, toast, modal, ask, confirmBox, debounce, esc, fmtDate, fmtSize, safeUrl, uuid } from './util.js';
-import { api } from './api.js';
+import { api, clearOffline } from './api.js';
 import { createEditor } from './editor.js';
 import { propEditor, titleKey, typeIcon } from './database.js';
 import { renderDatabase } from './dbviews.js';
@@ -14,6 +14,13 @@ import './sourcescheck.js';
 import { loadingText, o5Page, redactedLine, redBar } from './clins.js';
 import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
 
+/** Dernières erreurs JavaScript (jointes aux signalements de bugs). */
+const RECENT_ERRORS = [];
+const keepErr = (m) => { RECENT_ERRORS.push(`${new Date().toISOString().slice(11, 19)} ${String(m).slice(0, 400)}`); if (RECENT_ERRORS.length > 20) RECENT_ERRORS.shift(); };
+window.addEventListener('error', (e) => keepErr(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+window.addEventListener('unhandledrejection', (e) => keepErr(`Promesse rejetée : ${e.reason?.message || e.reason}`));
+const lastPage = { url: '' };
+addEventListener('hashchange', () => { if (!location.hash.startsWith('#/settings')) lastPage.url = location.href; });
 const S = { settings: {}, me: null, tree: { pages: [], shared: [], sharedRoots: [] }, current: null, editor: null, token: null, dirty: false, saving: null, sel: new Set(), anchor: null };
 const root = $('#app');
 const store = {
@@ -354,7 +361,7 @@ function drawSidebar() {
     h('div', { class: 'sb-foot' },
       h('a', { href: '#/trash', class: 'si-btn ico', title: 'Corbeille', 'aria-label': 'Corbeille' }, vi('trash-2', 15)),
       h('a', { href: '#/settings', class: 'si-btn ico', title: 'Réglages', 'aria-label': 'Réglages' }, vi('settings', 15)),
-      h('button', { class: 'si-btn ico', title: 'Se déconnecter', 'aria-label': 'Se déconnecter', onclick: async () => { await api.post('/api/auth/logout'); S.me = null; location.hash = ''; location.reload(); } }, vi('log-out', 15)),
+      h('button', { class: 'si-btn ico', title: 'Se déconnecter', 'aria-label': 'Se déconnecter', onclick: async () => { await clearOffline(); await api.post('/api/auth/logout'); S.me = null; location.hash = ''; location.reload(); } }, vi('log-out', 15)),
       S.settings.version ? h('a', { href: '#/releases', class: 'sb-version', title: releasesUnseen() ? 'Nouveautés : voir les notes de version' : 'Notes de version' }, (S.settings.alpha ? 'alpha ' : '') + S.settings.version, releasesUnseen() ? h('span', { class: 'sb-dot', 'aria-label': 'Nouvelle version' }) : null) : null),
   ].flat().filter(Boolean));
 }
@@ -546,9 +553,10 @@ async function flushSave(keepalive = false) {
   if (!S.dirty || !S.editor || !S.current) return;
   const id = S.current.id, blocks = S.editor.getFlat();
   S.dirty = false; setStatus('Enregistrement…');
-  try { await api.put(`/api/pages/${id}/blocks`, { blocks }, { keepalive: keepalive && JSON.stringify(blocks).length < 60000 }); setStatus('Enregistré'); }
+  try { await api.put(`/api/pages/${id}/blocks`, { blocks }, { keepalive: keepalive && JSON.stringify(blocks).length < 60000 }).then((r) => setStatus(r?.queued ? 'Hors ligne : gardé sur cet appareil' : 'Enregistré')); }
   catch (e) { S.dirty = true; setStatus('Échec de l’enregistrement', 'err'); toast(e.message, 'error'); }
 }
+addEventListener('dw-synced', (e) => { setStatus('Enregistré'); toast(`Connexion rétablie : ${e.detail.n} page(s) synchronisée(s)`); });
 const scheduleSave = debounce(() => flushSave(), 700);
 
 /** Une page d'une base (ou sous-page d'une ligne de base) peut être un chapitre scolaire : on charge alors le panneau des fichiers. */
@@ -740,6 +748,7 @@ async function showPage(id) {
       upload: (f) => api.upload(f),
       createSubpage: async (o = {}) => { const p = await api.post('/api/pages', { parent_id: page.id, title: o.title || '' }); if (o.props || o.icon) { await api.patch(`/api/pages/${p.id}`, { ...(o.props ? { props: o.props } : {}), ...(o.icon ? { icon: o.icon } : {}) }); p.props = o.props; p.icon = o.icon; } refreshTree(); return p; },
       pickDrive: pickDriveFile,
+      isTemplate: () => page.kind === 'template',
       pageInfo, recentPages, users: loadUsers,
       searchPages: (q) => api.get(`/api/pages/search?q=${encodeURIComponent(q)}`),
       listDatabases: async () => [...(S.pageMap?.values() || [])].filter((p) => p.kind === 'database' && !p.archived).map((p) => ({ id: p.id, title: p.title })),
@@ -784,7 +793,7 @@ async function showPage(id) {
             const src = await api.get(`/api/pages/${a.template_page_id}`), kept = src.blocks.filter((b) => !['child_page', 'child_database'].includes(b.type)), ids = new Map(kept.map((b) => [b.id, uuid()])), today = todayIso();
             const walk = (v) => Array.isArray(v) ? v.map(walk) : v && typeof v === 'object'
               ? (v.type === 'mention' && v.mention?.type === 'template_mention' && /today|now/.test(JSON.stringify(v.mention.template_mention))
-                ? { ...v, mention: { type: 'date', date: { start: today, end: null, time_zone: null } }, plain_text: today } : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))) : v;
+                ? (/now/.test(JSON.stringify(v.mention.template_mention)) ? { ...v, mention: { type: 'date', date: { start: new Date().toISOString(), end: null, time_zone: null } }, plain_text: new Date().toISOString() } : { ...v, mention: { type: 'date', date: { start: today, end: null, time_zone: null } }, plain_text: today }) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))) : v;
             blocks = kept.map((b) => ({ id: ids.get(b.id), parent_id: b.parent_id ? ids.get(b.parent_id) || null : null, type: b.type, content: walk(b.content) }));
           } else { const items = parseBlocksText(a.text); if (items.length) { if (items[items.length - 1][0] === 'divider') items.push(['paragraph', '']); blocks = blocksFromItems(items); } } // jamais de séparateur en dernier : un bloc de texte prêt à écrire suit
           if (blocks?.length) await api.put(`/api/pages/${p.id}/blocks`, { blocks });
@@ -1183,9 +1192,9 @@ async function showReleases() {
 // ================= réglages =================
 /** Réglages : catégories → sous-catégories. Les catégories « réservées » (administrateur) regroupent tout le pouvoir de gestion de l'instance. */
 const SETTINGS = [
-  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['pi', 'π']] },
+  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
   { key: 'data', label: 'Données', icon: 'database', tabs: [['drive', 'Google Drive'], ['import', 'Import Notion']] },
-  { key: 'admin', label: 'Administration', icon: 'shield', admin: true, tabs: [['users', 'Utilisateurs'], ['activity', 'Connexions et suivi'], ['backup', 'Sauvegardes'], ['server', 'Serveur']] },
+  { key: 'admin', label: 'Administration', icon: 'shield', admin: true, tabs: [['users', 'Utilisateurs'], ['activity', 'Connexions et suivi'], ['reports', 'Signalements'], ['backup', 'Sauvegardes'], ['server', 'Serveur']] },
   { key: 'developer', label: 'Développeur', icon: 'code', admin: true, tabs: [['dev', 'Options développeur']] },
 ];
 const TABS = SETTINGS.flatMap((c) => c.tabs);
@@ -1200,13 +1209,43 @@ async function showSettings(tab) {
     h('h1', { class: 'title static' }, '⚙ Réglages'),
     h('div', { class: 'tabs cats' }, cats.map((c) => h('a', { href: `#/settings/${c.tabs[0][0]}`, class: c.key === cat.key ? 'on' : '' }, vi(c.icon, 15), c.label, c.admin ? h('span', { class: 'rel-tag' }, 'réservé') : null))),
     cat.tabs.length > 1 ? h('div', { class: 'tabs subs' }, cat.tabs.map(([k, l]) => h('a', { href: `#/settings/${k}`, class: k === tab ? 'on' : '' }, l))) : null, panel)));
-  const fn = { profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,
+  const fn = { bug: tabBug, reports: tabReports, profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,
     server: async (p) => (await import('./serverstatus.js')).tabServer(p, { section }), pi: async (p) => (await import('./pigame.js')).tabPi(p, { section, dev: S.me.role === 'admin' && S.settings.dev_mode === '1' }) }[tab] || tabProfile;
   if (ADMIN_TABS.includes(tab) && !isAdmin) return panel.append(h('p', {}, 'Réservé aux administrateurs.'));
   try { await fn(panel); } catch (e) { panel.append(h('div', { class: 'form-err' }, e.message)); }
 }
 const field = (label, input, help) => h('label', { class: 'field' }, h('span', {}, label), input, help ? h('small', { class: 'muted' }, help) : null);
 const section = (title, help, ...kids) => h('section', { class: 'set-section' }, h('h3', {}, title), help ? h('p', { class: 'muted set-help' }, help) : null, ...kids);
+
+async function tabBug(p) {
+  const title = h('input', { class: 'input', maxlength: 200, placeholder: 'Ex. : la date disparaît quand je coche la case' });
+  const desc = h('textarea', { class: 'input', rows: 7, placeholder: 'Ce que vous faisiez, ce qui s’est passé, ce que vous attendiez…' });
+  const from = h('input', { class: 'input', value: lastPage.url || '' });
+  p.append(section('Signaler un bug', 'Le signalement est enregistré sur le serveur avec la page concernée, votre navigateur et les dernières erreurs techniques. L’administrateur peut le copier tel quel pour Claude.',
+    field('Titre', title), field('Description', desc), field('Page concernée', from),
+    h('button', { class: 'btn primary', onclick: async () => {
+      if (!title.value.trim()) return toast('Donnez un titre', 'error');
+      try { await api.post('/api/bugs', { title: title.value, description: desc.value, url: from.value, user_agent: navigator.userAgent, errors: RECENT_ERRORS }); title.value = desc.value = ''; toast('Signalement envoyé, merci'); } catch (e) { toast(e.message, 'error'); }
+    } }, 'Envoyer')));
+}
+async function tabReports(p) {
+  const st = h('select', { class: 'input' }, [['open', 'Ouverts'], ['fixed', 'Corrigés'], ['wontfix', 'Ignorés'], ['', 'Tous']].map(([v, l]) => h('option', { value: v }, l)));
+  const box = h('div', {});
+  const draw = async () => {
+    const { reports } = await api.get('/api/bugs' + (st.value ? '?status=' + st.value : ''));
+    box.replaceChildren(...(reports.length ? reports.map((r) => h('div', { class: 'set-section', 'data-bug': r.id },
+      h('h3', {}, r.title, h('small', { class: 'muted' }, `  ${r.app} · ${new Date(r.created_at).toLocaleString()} · ${r.user_name || ''}`)),
+      r.url ? h('p', { class: 'muted small' }, r.url) : null, h('p', { style: 'white-space:pre-wrap' }, r.description),
+      r.errors.length ? h('pre', { class: 'muted small' }, r.errors.join('\n')) : null,
+      h('div', { class: 'row-gap' }, [['fixed', 'Corrigé'], ['wontfix', 'Ignorer'], ['open', 'Rouvrir']].filter(([v]) => v !== r.status).map(([v, l]) => h('button', { class: 'btn small', onclick: async () => { await api.patch(`/api/bugs/${r.id}`, { status: v }); draw(); } }, l)),
+        h('button', { class: 'btn small danger', onclick: async () => { await api.del(`/api/bugs/${r.id}`); draw(); } }, 'Supprimer')))) : [h('p', { class: 'muted' }, 'Aucun signalement.')]));
+  };
+  st.onchange = draw;
+  p.append(section('Signalements', 'Boîte de réception des bugs. « Copier pour Claude » met un résumé structuré dans le presse-papiers.', st,
+    h('button', { class: 'btn', onclick: async () => { const r = await fetch('/api/bugs/export.md' + (st.value ? '?status=' + st.value : '')); await navigator.clipboard.writeText(await r.text()); toast('Copié : collez-le dans la conversation avec Claude'); } }, 'Copier pour Claude'),
+    h('a', { class: 'btn', href: '/api/bugs/export.md?status=open', download: 'bugs.md' }, 'Télécharger (.md)')), box);
+  await draw();
+}
 
 async function tabProfile(p) {
   const name = h('input', { class: 'input', value: S.me.name || '' }), cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' }), pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });

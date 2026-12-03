@@ -288,7 +288,9 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
       editable && defCandidates().length ? h('button', { class: 'btn small', title: 'Valeurs par défaut des nouvelles lignes', onclick: openDefaults }, vi('sliders-horizontal', 14), 'Par défaut', defCount() ? h('span', { class: 'rel-tag' }, defCount()) : null) : null,
       editable ? h('button', { class: 'btn small', title: 'Réglages de la base', onclick: openSchoolSettings }, vi('settings', 14), 'Réglages', schoolOn() ? h('span', { class: 'rel-tag' }, 'Scolaire') : null) : null,
       editable ? h('span', { class: 'btn-split' },
-        h('button', { class: 'btn primary small', onclick: async () => {
+        h('button', { class: 'btn primary small', title: 'Nouvelle ligne (clic droit : choisir un modèle)', oncontextmenu: (e) => { e.preventDefault(); openTemplates(e.currentTarget); }, onclick: async () => {
+          const defId = page.props?.dw_default_template; // modèle par défaut : la page est créée et ouverte directement
+          if (defId) { try { await createFromTemplate({ id: defId }); return; } catch (e) { if (!/introuvable/i.test(e.message || '')) { toast(e.message, 'error'); return; } } }
           try { const r = await createRow('', {}); if (v.type === 'table') { draw(); host.querySelector('tbody tr:last-child .title-cell .cell-input')?.focus(); } else open(r); } catch (e) { toast(e.message, 'error'); }
         } }, vi('plus', 14), 'Nouvelle ligne'),
         h('button', { class: 'btn primary small btn-split-arrow', title: 'Nouvelle ligne avec propriétés', 'aria-label': 'Nouvelle ligne avec propriétés', onclick: openCreate }, vi('pencil', 14)),

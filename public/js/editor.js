@@ -663,6 +663,15 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const my = ++mentionSeq, nq = norm(q);
     const dateItems = [['Aujourd’hui', 0], ['Demain', 1], ['Hier', -1]].filter(([l]) => !nq || norm(l).includes(nq) || 'date'.startsWith(nq))
       .map(([l, d]) => ({ section: 'Dates', icon: '📅', label: l, sub: formatDate(todayIso(d)), run: () => insertMention(mentionItem({ type: 'date', date: { start: todayIso(d), end: null, time_zone: null } }, todayIso(d))) }));
+    const nowIso = () => new Date().toISOString();
+    if (!nq || norm('maintenant heure now').includes(nq) || 'date'.startsWith(nq)) dateItems.unshift({ section: 'Dates', icon: '🕒', label: 'Maintenant', sub: formatDate(nowIso()) + ' (date et heure)', run: () => { const n = nowIso(); insertMention(mentionItem({ type: 'date', date: { start: n, end: null, time_zone: null } }, n)); } });
+    if (hooks.isTemplate?.()) { // dans un modèle : la date est celle de la CRÉATION de la page, pas celle d'aujourd'hui
+      const tm = (kind, label) => mentionItem({ type: 'template_mention', template_mention: { type: 'template_mention_date', template_mention_date: kind } }, label);
+      const tItems = [];
+      if (!nq || norm('aujourd hui today').includes(nq) || 'date'.startsWith(nq)) tItems.push({ section: 'Modèle', icon: '📌', label: '@Aujourd’hui', sub: 'remplacée par la date de création de la page', run: () => insertMention(tm('today', '@Aujourd’hui')) });
+      if (!nq || norm('maintenant now heure').includes(nq) || 'date'.startsWith(nq)) tItems.push({ section: 'Modèle', icon: '📌', label: '@Maintenant', sub: 'remplacée par la date et l’heure de création', run: () => insertMention(tm('now', '@Maintenant')) });
+      dateItems.unshift(...tItems);
+    }
     if (!nq || 'choisir une date calendrier'.includes(nq) || nq.startsWith('dat')) {
       dateItems.push({ section: 'Dates', icon: '🗓', label: 'Choisir une date…', run: async () => {
         const { el: e2 } = takeTrigger(); const saved = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
@@ -820,6 +829,14 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     if (rg && !rg.collapsed) rootTxts().filter((t) => t !== el && rg.intersectsNode(t)).forEach((t) => { if (readTxt(t)) changed(); });
     el.classList.toggle('is-empty', !el.textContent.replace(/​/g, '') && !el.querySelector('[data-rt]'));
     const field = el.dataset.field;
+    if (field === 'rich_text' && (e.data === '>' || e.data === '-') && !el.closest('.code-block, pre, [data-type="code"]')) { // flèches : -> ➜ →, <- ➜ ←, <-> ➜ ↔
+      const r2 = curRange();
+      if (r2 && r2.collapsed && r2.startContainer.nodeType === 3 && r2.startOffset >= 2) {
+        const o = r2.startOffset, two = r2.startContainer.data.slice(o - 2, o);
+        const rep = two === '->' && e.data === '>' ? '→' : two === '<-' && e.data === '-' ? '←' : two === '←>' && e.data === '>' ? '↔' : null;
+        if (rep) { r2.setStart(r2.startContainer, o - 2); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r2); document.execCommand('insertText', false, rep); return; }
+      }
+    }
     if (field === 'cell' && e.data && /\s$/.test(e.data)) { // raccourcis dans une cellule : pas de bloc possible, on les traduit en mise en forme du texte
       const tx = nbsp(el.textContent), mm = /^(#{1,3}|[-*+]|\[\s?\]|1[.)])\s/.exec(tx);
       if (mm && caretOffset(el) === mm[0].length) {
@@ -831,6 +848,14 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     if (field !== 'rich_text') { if (readTxt(el)) changed(); return; }
     const node = nodeOf(el); if (!node) return;
     {
+      if ((e.data === '>' || e.data === '-') && node.type !== 'code' && node.type !== 'equation') { // « -> » → →, « <- » → ←, « <-> » → ↔
+        const sel = getSelection(), tn = sel?.anchorNode, off = sel?.anchorOffset;
+        if (tn && tn.nodeType === 3 && el.contains(tn) && !tn.parentElement?.closest('code, [contenteditable="false"]')) {
+          const before3 = tn.data.slice(Math.max(0, off - 3), off), before2 = tn.data.slice(Math.max(0, off - 2), off);
+          const rep = before3 === '<->' ? ['↔', 3] : before2 === '->' ? ['→', 2] : before2 === '<-' && e.data === '-' ? ['←', 2] : null;
+          if (rep) { tn.data = tn.data.slice(0, off - rep[1]) + rep[0] + tn.data.slice(off); const r = document.createRange(); r.setStart(tn, off - rep[1] + 1); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+        }
+      }
       const prevText = rtPlain(node.content.rich_text);
       if (e.data === ':' && field0(el)) stripUnderlineColon(el);
       node.content.rich_text = htmlToRt(el);
@@ -1143,7 +1168,9 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     Object.keys(COLOR_NAMES).map((n) => popItem([swatch(n, 'text'), COLOR_NAMES[n]], () => applyInline('c', n))),
     h('div', { class: 'bm-title' }, 'Surlignage'),
     Object.keys(COLOR_NAMES).filter((n) => n !== 'default').map((n) => popItem([swatch(n, 'bg'), COLOR_NAMES[n]], () => applyInline('c', n + '_background'))),
-    popItem([swatch('default', 'bg'), 'Retirer le surlignage'], () => applyInline('c', 'default')));
+    popItem([swatch('default', 'bg'), 'Retirer le surlignage'], () => applyInline('c', 'default')),
+    h('div', { class: 'bm-title' }, 'Confidentialité'),
+    popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Caviarder le texte (masqué)'], () => applyInline('c', 'redacted')));
   const fontPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Police du texte sélectionné'),
     [['default', 'Par défaut'], ['serif', 'Serif'], ['mono', 'Monospace']].map(([v, l]) => popItem([h('span', { class: `sw sw-font ff-${v}` }, 'Ag'), l], () => applyInline('f', v))));
   const fmtBtn = (label, title, fn) => h('button', { title, 'aria-label': title, onmousedown: (e) => { e.preventDefault(); fn(e.currentTarget); } }, label);

@@ -16,6 +16,7 @@ export function atomLabel(r) {
   if (r.type === 'equation') return r.equation?.expression || r.plain_text || '';
   if (r.type === 'mention') {
     const m = r.mention || {};
+    if (m.type === 'template_mention') return /now/.test(JSON.stringify(m.template_mention)) ? '@Maintenant' : '@Aujourd’hui';
     if (m.type === 'user') return `@${r.plain_text || m.user?.name || 'utilisateur'}`;
     if (m.type === 'date') return `${m.date ? formatDate(m.date) : r.plain_text || ''}`; // affichée dans TON fuseau horaire
     if (m.type === 'user') return `@${r.plain_text || m.user?.name || 'utilisateur'}`;
