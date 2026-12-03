@@ -10,7 +10,7 @@ export const RELEASES = [
     nouveautes: [
       'Bases de données : « Nouvelle ligne » crée la page directement à partir du modèle par défaut (l’étoile) et l’ouvre aussitôt, sans fenêtre intermédiaire. Clic droit sur le bouton : la liste des modèles disponibles, pour en choisir un autre.',
       'Nouvelle mention « Maintenant » (date et heure), à côté d’« Aujourd’hui » (date seule) dans le menu @.',
-      'Dans un modèle de page, les mentions @Aujourd’hui et @Maintenant ne sont plus figées : elles sont remplacées par la date (et l’heure) de CRÉATION de la page, comme dans Notion.',
+      'Dans un modèle de page, Aujourd’hui et Maintenant du menu @ s’écrivent comme des repères (@Aujourd’hui, @Maintenant) au lieu de la date du jour : ils sont remplacés par la date (et l’heure) de CRÉATION de la page, comme dans Notion.',
       'Flèches : taper -> donne →, <- donne ←, <-> donne ↔.',
       'Texte caviardé : Couleur et surlignage → « Caviarder le texte » masque la sélection sous une barre noire (au survol, un aperçu pendant l’édition).',
       'Texte expurgé : Couleur et surlignage → « Expurger » remplace la sélection par une barre noire marquée [DONNÉES EXPURGÉES], façon dossier confidentiel.',
@@ -18,6 +18,7 @@ export const RELEASES = [
       'Signalement de bugs : Réglages → Mon espace → « Signaler un bug » (titre, description, page concernée, navigateur et dernières erreurs techniques jointes). L’administrateur les lit dans Administration → Signalements et peut les copier tels quels (format texte structuré) ou les télécharger en .md.',
     ],
     ameliorations: [
+      'Menu @ : les suggestions sont classées par pertinence. Maintenant, Aujourd’hui, Demain et Hier remontent en tête dès que tu tapes leur début (ou now, today…), au lieu de se perdre sous les pages au titre voisin.',
       'Sous-page : clic droit sur son lien principal (ou menu du bloc) → « Dupliquer la page » crée une vraie copie de la page. Dupliquer une mention, elle, ne copie que la mention.',
       'Un seul lien par page : si un bloc contenant le lien direct vers une sous-page est copié, dupliqué ou republié, les exemplaires en trop deviennent automatiquement de simples mentions (plus de doublon fantôme).',
       'Duplication de pages : déjà disponible (clic droit dans le panneau latéral ou menu de la page → Dupliquer).',

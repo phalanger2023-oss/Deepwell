@@ -662,17 +662,16 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   function insertMention(rt) { const { el } = takeTrigger(); insertAtom(el, rt); }
   async function openMention(el, node, q) {
     const my = ++mentionSeq, nq = norm(q);
+    const tpl = !!hooks.isTemplate?.(); // dans un modèle : « Aujourd'hui » / « Maintenant » sont des repères, remplacés par la date de CRÉATION de la page
+    const tm = (kind, label) => mentionItem({ type: 'template_mention', template_mention: { type: 'template_mention_date', template_mention_date: kind } }, label);
     const dateItems = [['Aujourd’hui', 0], ['Demain', 1], ['Hier', -1]].filter(([l]) => !nq || norm(l).includes(nq) || 'date'.startsWith(nq))
-      .map(([l, d]) => ({ section: 'Dates', icon: '📅', label: l, sub: formatDate(todayIso(d)), run: () => insertMention(mentionItem({ type: 'date', date: { start: todayIso(d), end: null, time_zone: null } }, todayIso(d))) }));
+      .map(([l, d]) => tpl && d === 0
+        ? { section: 'Dates', icon: '📌', label: l, sub: 'remplacé par la date de création de la page', run: () => insertMention(tm('today', '@Aujourd’hui')) }
+        : { section: 'Dates', icon: '📅', label: l, sub: formatDate(todayIso(d)), run: () => insertMention(mentionItem({ type: 'date', date: { start: todayIso(d), end: null, time_zone: null } }, todayIso(d))) });
     const nowIso = () => new Date().toISOString();
-    if (!nq || norm('maintenant heure now').includes(nq) || 'date'.startsWith(nq)) dateItems.unshift({ section: 'Dates', icon: '🕒', label: 'Maintenant', sub: formatDate(nowIso()) + ' (date et heure)', run: () => { const n = nowIso(); insertMention(mentionItem({ type: 'date', date: { start: n, end: null, time_zone: null } }, n)); } });
-    if (hooks.isTemplate?.()) { // dans un modèle : la date est celle de la CRÉATION de la page, pas celle d'aujourd'hui
-      const tm = (kind, label) => mentionItem({ type: 'template_mention', template_mention: { type: 'template_mention_date', template_mention_date: kind } }, label);
-      const tItems = [];
-      if (!nq || norm('aujourd hui today').includes(nq) || 'date'.startsWith(nq)) tItems.push({ section: 'Modèle', icon: '📌', label: '@Aujourd’hui', sub: 'remplacée par la date de création de la page', run: () => insertMention(tm('today', '@Aujourd’hui')) });
-      if (!nq || norm('maintenant now heure').includes(nq) || 'date'.startsWith(nq)) tItems.push({ section: 'Modèle', icon: '📌', label: '@Maintenant', sub: 'remplacée par la date et l’heure de création', run: () => insertMention(tm('now', '@Maintenant')) });
-      dateItems.unshift(...tItems);
-    }
+    if (!nq || norm('maintenant heure now').includes(nq) || 'date'.startsWith(nq)) dateItems.unshift(tpl
+      ? { section: 'Dates', icon: '📌', label: 'Maintenant', sub: 'remplacé par la date et l’heure de création de la page', run: () => insertMention(tm('now', '@Maintenant')) }
+      : { section: 'Dates', icon: '🕒', label: 'Maintenant', sub: formatDate(nowIso()) + ' (date et heure)', run: () => { const n = nowIso(); insertMention(mentionItem({ type: 'date', date: { start: n, end: null, time_zone: null } }, n)); } });
     if (!nq || 'choisir une date calendrier'.includes(nq) || nq.startsWith('dat')) {
       dateItems.push({ section: 'Dates', icon: '🗓', label: 'Choisir une date…', run: async () => {
         const { el: e2 } = takeTrigger(); const saved = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
@@ -687,7 +686,12 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       run: () => insertMention(mentionItem({ type: 'page', page: { id: p.id } }, p.title || 'Sans titre')) }));
     const show = (pages, final) => {
       if (my !== mentionSeq) return;
-      const items = [...pages, ...people, ...dateItems];
+      // classement par pertinence : les dates (Maintenant, Aujourd'hui, Demain…) passent avant les pages qui ne les égalent pas, au lieu de se perdre en bas de liste
+      const ALIAS = { Maintenant: 'now heure', 'Aujourd’hui': 'today', Demain: 'tomorrow', Hier: 'yesterday' };
+      const score = (it) => { if (!nq) return it.section === 'Dates' ? 0 : 1; const l = norm(it.label), al = norm(ALIAS[it.label] || '');
+        return l === nq ? 0 : l.startsWith(nq) || al.split(' ').some((w) => w && w.startsWith(nq)) ? 1 : l.split(/\s+/).some((w) => w.startsWith(nq)) ? 2 : 3; };
+      const base = [...dateItems, ...people, ...pages]; // à égalité : dates, puis personnes, puis pages
+      const items = base.map((it, i) => [score(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
       // pas de résultat local : on attend la recherche de pages (asynchrone) avant de fermer le menu
       if (!items.length) { if (final) closeSlash(); return; }
       slash = { kind: 'mention', el, node, q, items, sel: Math.min(slash?.kind === 'mention' ? slash.sel : 0, items.length - 1) };
