@@ -15,7 +15,7 @@ with sync_playwright() as p:
     ar = r.post(B + '/api/pages', headers=H, data=json.dumps({'title': 'Cav'})).json(); U = uuid.uuid4().hex[:5]
     r.put(B + f"/api/pages/{ar['id']}/blocks", headers=H, data=json.dumps({'blocks': [{'id': 'a' + U, 'parent_id': None, 'type': 'paragraph', 'content': {'rich_text': [rt('secret '), rt('mot de passe', color='redacted'), rt(' fin')]}}]}))
     pg.goto(B + '/#/page/' + ar['id']); pg.wait_for_selector('.editor .txt'); pg.wait_for_timeout(600)
-    cs = pg.evaluate("(()=>{const e=document.querySelector('.c-redacted');const c=getComputedStyle(e);return [c.backgroundColor,c.color]})()"); print(cs); assert cs[0] == 'rgb(17, 17, 17)'
+    cs = pg.evaluate("(()=>{const e=document.querySelector('.c-redacted');const c=getComputedStyle(e);return [c.backgroundColor,c.color]})()"); print(cs); assert cs[0] in ('rgb(17, 17, 17)', 'rgb(0, 0, 0)')
     # applique le caviardage via la barre
     pg.locator('.editor .txt').first.click(); pg.evaluate("(()=>{const t=document.querySelector('.editor .txt');const n=t.firstChild;const r=document.createRange();r.setStart(n,0);r.setEnd(n,6);const s=getSelection();s.removeAllRanges();s.addRange(r);})()"); pg.wait_for_timeout(400)
     pg.click('.fmt-bar .fmt-A'); pg.click('.fp-item:has-text("Caviarder")'); pg.wait_for_timeout(2500)

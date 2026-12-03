@@ -341,12 +341,22 @@ export function templatesRoutes(router, { autoProps, defaultProps, schoolPageCha
     tx(() => {
       const max = db.prepare('SELECT COALESCE(MAX(position),0) m FROM pages WHERE parent_id=?').get(d.id).m;
       const tprops = parse(tpl.props, {}) || {}, props = { ...defaultProps(d.id) }; // valeurs par défaut de la base, que le modèle peut remplacer
-      for (const [k, v] of Object.entries(tprops)) if (!TIME_PROPS.has(v?.type) && !k.startsWith('dw_')) props[k] = v;
+      for (const [k, v] of Object.entries(tprops)) if (!TIME_PROPS.has(v?.type) && !k.startsWith('dw_')) props[k] = resolveMentions(v, today, nowIso); // @Aujourd'hui / @Maintenant d'une propriété texte : date de création
       const sch = parse(d.schema, {}) || {};
       for (const [k, v] of Object.entries(req.body?.props || {})) if (sch[k] && !k.startsWith('dw_') && (v === null || typeof v === 'object')) props[k] = v; // ex. la colonne Kanban où l'on crée la carte
       Object.assign(props, autoProps(d.id));
-      const given = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 300) : '', title = given || tpl.title;
+      const given = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 300) : '';
       const tk = Object.keys(sch).find((k) => sch[k].type === 'title');
+      // titre du modèle avec @Aujourd'hui / @Maintenant : remplacés par la date (et l'heure) de CRÉATION, dans le texte ET dans le titre riche
+      const plainRt = (a) => (Array.isArray(a) ? a.map((r) => r.plain_text ?? r.text?.content ?? '').join('') : '');
+      let title = tpl.title;
+      if (!given) {
+        const rich = (tk && Array.isArray(tprops[tk]?.title) ? tprops[tk].title : null) || (Array.isArray(tprops.dw_title_rt) ? tprops.dw_title_rt : null);
+        if (rich && rich.some((r) => r.type === 'mention' && r.mention?.type === 'template_mention')) {
+          const res = resolveMentions(rich, today, nowIso); title = plainRt(res).slice(0, 300) || tpl.title;
+          if (tk) props[tk] = { type: 'title', title: res }; else props.dw_title_rt = res;
+        } else if (tk && Array.isArray(tprops[tk]?.title) && !props[tk]) props[tk] = tprops[tk];
+      } else title = given;
       if (given && tk) props[tk] = { type: 'title', title: [{ type: 'text', text: { content: given, link: null }, plain_text: given, annotations: {}, href: null }] };
       db.prepare(`INSERT INTO pages(id,parent_id,owner_id,kind,title,icon,cover,props,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
         .run(id, d.id, d.owner_id, 'page', title, tpl.icon, tpl.cover, JSON.stringify(props), max + 1, t, t);

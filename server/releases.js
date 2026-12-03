@@ -6,6 +6,30 @@
  */
 export const RELEASES = [
   {
+    version: '3.1.1', date: '2026-12-03',
+    nouveautes: [
+      'Menu « // » : insère une classe (Neutra, Thaumiel, Apollion, Archon, Prima, Hypota-…, etc.) sous forme de petite intégration colorée dont la définition s’affiche au survol. D’autres commandes « // » viendront. Mode développeur : option pour remplacer automatiquement tous les mots de la liste par leur intégration.',
+      'Menu « : » façon Discord : tape « :sourire » (ou « :smile: ») pour insérer un emoji standard, classé par pertinence.',
+      'Zones REDACTED : la commande /REDACTED crée une zone masquée sans rien derrière. Double-clic pour en voir le contenu ; clic droit → « Verrouiller avec un code… » pour exiger un code. Le fond noir reste visible en mode sombre.',
+      'Coller un lien : il devient automatiquement un vrai lien, avec un petit menu façon Notion (lien, texte brut, mention, marque-page, intégration).',
+      'Pages verrouillées : note facultative (raison du verrou) affichée sur l’écran du code ; clic droit → « Reverrouiller maintenant » sur une page ouverte ; nouveau réglage (Apparence → Pages verrouillées) pour qu’un code saisi ouvre d’un coup toutes les pages qui ont le même code (désactivé par défaut).',
+      'Commentaires : survol du texte commenté = aperçu du commentaire (auteur, nombre de réponses) ; clic = ouvre directement le bon fil. On peut maintenant modifier son commentaire, résoudre / rouvrir une discussion, et les dates sont relatives (« il y a 5 min »). Entrée envoie, Maj + Entrée saute une ligne.',
+      'Titres de page : les mentions @ (Maintenant, Aujourd’hui, dates…) fonctionnent aussi dans les titres, y compris dans les modèles ; un clic sur une date du titre permet de la modifier et d’y ajouter une heure.',
+    ],
+    ameliorations: [
+      'Les termes « expurgé » deviennent REDACTED dans toute l’interface.',
+      'Les champs de codes et de clés ne déclenchent plus la proposition d’enregistrement de mot de passe du navigateur (hors connexion).',
+      'Sommaire : le clic amène exactement au bon titre, même sur une très longue page (la position est recorrigée pendant le défilement).',
+      'Ajouter une ligne en bas de page garde le curseur visible à l’écran.',
+      'Citation : même taille que le texte normal, avec une barre latérale façon Notion.',
+      'Chargement : les données d’emoji sont mises en cache (1 jour).',
+    ],
+    corrections: [
+      'Texte REDACTED noir sur noir en mode sombre : un liseré le rend de nouveau visible.',
+      'Menu @ dans les titres : mêmes suggestions et même classement que dans le texte.',
+    ],
+  },
+  {
     version: '3.1.0', date: '2026-12-03',
     nouveautes: [
       'Bases de données : « Nouvelle ligne » crée la page directement à partir du modèle par défaut (l’étoile) et l’ouvre aussitôt, sans fenêtre intermédiaire. Clic droit sur le bouton : la liste des modèles disponibles, pour en choisir un autre.',

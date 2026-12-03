@@ -1,4 +1,4 @@
-﻿import { h, $, toast, modal, ask, confirmBox, debounce, esc, fmtDate, fmtSize, safeUrl, uuid } from './util.js';
+﻿import { h, $, toast, modal, ask, confirmBox, debounce, esc, fmtDate, fmtSize, safeUrl, uuid, scrollToEl, codeField } from './util.js';
 import { api, clearOffline } from './api.js';
 import { createEditor } from './editor.js';
 import { propEditor, titleKey, typeIcon } from './database.js';
@@ -13,6 +13,7 @@ import './math.js';
 import './sourcescheck.js';
 import { loadingText, o5Page, redactedLine, redBar } from './clins.js';
 import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
+import { setClassAuto } from './dwclasses.js';
 
 /** Dernières erreurs JavaScript (jointes aux signalements de bugs). */
 const RECENT_ERRORS = [];
@@ -31,6 +32,7 @@ const store = {
 // ================= apparence / personnalisation =================
 function applySettings(s) {
   S.settings = { ...S.settings, ...s };
+  setClassAuto(S.settings.dev_mode === '1' && S.settings.dw_class_auto === '1'); // mode développeur : mots des classes → intégrations
   const st = document.documentElement.style;
   const set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
   set('--accent', /^#[0-9a-f]{3,8}$/i.test(s.accent || '') ? s.accent : '');
@@ -461,6 +463,22 @@ async function trashPage(p) {
 }
 const pageLink = (p) => `${location.origin}/#/page/${p.id}`;
 /** Menu du clic droit sur une page ou un dossier (barre latérale, listes de sous-pages…). */
+/** Clic droit sur une page protégée par code : la reverrouiller ; avec la commande cachée de la console (administrateur) : afficher son code. */
+function lockMenuItems(p) {
+  const li = S.lockInfo, items = [];
+  if (!S.token && li && li.pageId === p.id && li.open && (li.own || li.inherited))
+    items.push({ label: 'Reverrouiller maintenant', icon: 'lock', fn: async () => { try { await flushSave(); await api.post(`/api/pages/${p.id}/lock/now`); toast('Page reverrouillée'); showPage(p.id); } catch (e) { toast(e.message, 'error'); } } });
+  if (S.me?.role === 'admin' && sessionStorage.getItem('dw_show_codes') === '1' && li && li.pageId === p.id && li.own && li.open)
+    items.push({ label: 'Afficher le code', icon: 'eye', fn: async () => { try { const r = await api.get(`/api/pages/${p.id}/lock/code`); modal('Code de la page', h('div', { class: 'btn-dlg' }, h('div', { class: 'lock-code' }, r.code), h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: async () => { await navigator.clipboard?.writeText(r.code).catch(() => {}); toast('Code copié'); } }, 'Copier')))); } catch (e) { toast(e.message, 'error'); } } });
+  return items;
+}
+// commande cachée de la console (non listée dans l'aide) : « codes » active/désactive l'option « Afficher le code » du clic droit (administrateur, session en cours)
+window.consoleExt = (cmd, arg, say) => {
+  if (cmd !== 'codes') return false;
+  if (S.me?.role !== 'admin') { say('commande inconnue : ' + cmd); return true; }
+  const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
+  say(on ? 'codes : « Afficher le code » ajouté au clic droit des pages verrouillées (cette session)' : 'codes : option retirée'); return true;
+};
 function pageContextMenu(x, y, p) {
   const container = p.kind !== 'database';
   popMenu(x, y, [
@@ -475,6 +493,7 @@ function pageContextMenu(x, y, p) {
     container ? { label: 'Ajouter un sous-dossier', icon: 'folder-plus', fn: () => newPage(p.id, 'folder') } : null,
     'sep',
     { label: 'Dupliquer', icon: 'copy', fn: () => duplicatePage(p) },
+    ...lockMenuItems(p),
     { label: 'Déplacer vers…', icon: 'arrow-right', fn: () => movePageDialog(p) },
     'sep',
     { label: 'Mettre à la corbeille', icon: 'trash-2', danger: true, fn: () => trashPage(p) },
@@ -657,7 +676,7 @@ async function showPage(id) {
         page.title = t; const cr = document.querySelector('.crumbs > :last-child'); if (cr?.lastChild?.nodeType === 3) cr.lastChild.textContent = prettify(t) || 'Sans titre'; document.title = `${prettify(t) || 'Sans titre'} — ${S.settings.site_name || 'Deepwell'}`; const sp = S.tree.pages.find((p) => p.id === page.id); if (sp) { sp.title = t; drawSidebar(); }
       } catch (e) { toast(e.message, 'error'); }
     }, 500);
-    attachTitleMentions(title, { recentPages, searchPages: (q) => api.get(`/api/pages/search?q=${encodeURIComponent(q)}`), onChange: () => {} });
+    attachTitleMentions(title, { isTemplate: () => page.kind === 'template', recentPages, searchPages: (q) => api.get(`/api/pages/search?q=${encodeURIComponent(q)}`), onChange: () => {} });
     title.addEventListener('input', () => saveTitle());
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); S.editor?.focusFirst(); } });
   }
@@ -761,7 +780,7 @@ async function showPage(id) {
         return true;
       },
       commentBlock: S.token ? null : (blockId, label, quote, anchor) => showComments(page, role, { block_id: blockId, label, quote, anchor }),
-      openComments: () => showComments(page, role, null),
+      openComments: (blockId, cid) => showComments(page, role, null, cid),
       rightClickMode: () => store.get('dw_ctx_mode', 'deepwell'),
       linkMenu: (a, e) => linkMenu(a, e, page),
       userName: () => S.me?.name || S.me?.email || '',
@@ -836,11 +855,11 @@ async function loadComments(pageId) {
   if (S.current?.id !== pageId) return; // réponse tardive d'une page déjà quittée : ignorée
   S.comments = list;
   S.editor?.setComments(openThreadsByBlock(S.comments));
-  S.editor?.setCommentMarks?.(S.comments.filter((c) => !c.parent_id && !c.resolved));
+  S.editor?.setCommentMarks?.(S.comments.filter((c) => !c.parent_id && !c.resolved).map((c) => ({ ...c, replies: S.comments.filter((r) => r.parent_id === c.id).length })));
   const b = $('#cm-count'); if (b) { const n = openThreadCount(S.comments); b.textContent = n; b.hidden = !n; }
 }
-function showComments(page, role, target) {
-  const ctx = { page, role, me: S.me, list: S.comments || [], target, devMode: S.settings.dev_mode === '1',
+function showComments(page, role, target, focus) {
+  const ctx = { page, role, me: S.me, list: S.comments || [], target, focus, devMode: S.settings.dev_mode === '1',
     reload: async () => { await loadComments(page.id); ctx.list = S.comments || []; },
     goToBlock: (id) => id && S.editor?.scrollToBlock(id) };
   openComments(ctx);
@@ -882,7 +901,7 @@ function mountToc(host, scrollEl) {
       h('div', { class: 'toc-bars' }, heads.map((x, i) => h('span', { class: `toc-bar l${x.level - min + 1}`, dataset: { i } }))),
       h('div', { class: 'toc-panel' }, h('div', { class: 'toc-title' }, 'Table des matières'),
         heads.map((x, i) => h('a', { href: '#', class: `toc-link l${x.level - min + 1}`, dataset: { i }, title: x.text,
-          onclick: (e) => { e.preventDefault(); collect()[i]?.el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, x.text))));
+          onclick: (e) => { e.preventDefault(); const nth = i; scrollToEl(() => collect()[nth]?.el); } }, x.text))));
     markActive();
   };
   let t; const later = () => { clearTimeout(t); t = setTimeout(build, 300); };
@@ -908,7 +927,7 @@ function coverDialog(page) {
 // ---------- accès restreint (code) ----------
 function lockScreen(id, info) {
   clearInterval(S.idleTimer);
-  const pin = h('input', { class: 'input', type: 'password', placeholder: 'Code d’accès', autocomplete: 'off', autofocus: true });
+  const pin = codeField('Code d’accès', { autofocus: true });
   const err = h('div', { class: 'lock-err' });
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = '';
@@ -916,8 +935,8 @@ function lockScreen(id, info) {
     catch (x) { err.textContent = x.message; pin.select(); }
   } }, pin, h('button', { class: 'btn primary', type: 'submit' }, 'Ouvrir'));
   mainEl.replaceChildren(topbar([]), h('div', { class: 'lock-screen' },
-    h('div', { class: 'lock-big', title: 'P.C.S. actives' }, vi('lock', 26)), h('h2', {}, info.page?.title ? prettify(info.page.title) : h('span', { class: 'red-title' }, redBar(id, 0), h('span', { class: 'red-tag' }, 'EXPURGÉ'))),
-    h('p', { class: 'muted' }, 'Cette page est protégée par un code d’accès.'), redactedLine(), form, err));
+    h('div', { class: 'lock-big', title: 'P.C.S. actives' }, vi('lock', 26)), h('h2', {}, info.page?.title ? prettify(info.page.title) : h('span', { class: 'red-title' }, redBar(id, 0), h('span', { class: 'red-tag' }, 'REDACTED'))),
+    h('p', { class: 'muted' }, 'Cette page est protégée par un code d’accès.'), info.note ? h('div', { class: 'lock-note' }, info.note) : null, redactedLine(), form, err));
   setTimeout(() => pin.focus(), 50);
 }
 /** Verrouillage automatique après inactivité : le minuteur est réarmé à chaque page, remis à zéro à chaque action de l'utilisateur. */
@@ -936,7 +955,7 @@ async function armIdleLock(pageId) {
   if (S.token) return;
   let li; try { li = await api.get(`/api/pages/${pageId}/lock`); } catch { return; }
   if (S.current?.id !== pageId) return;
-  S.lockInfo = { pageId, own: li.own, inherited: li.inherited, idle: li.idle_min, open: !!li.open };
+  S.lockInfo = { pageId, own: li.own, inherited: li.inherited, idle: li.idle_min, open: !!li.open, note: li.note || '' };
   markLockOpen(pageId); drawSidebar();
   if (!(li.own || li.inherited) || !li.idle_min) return;
   S.lastAct = Date.now();
@@ -957,20 +976,21 @@ window.addEventListener('dw-row-lock', async (e) => {
     if (mode === 'remove') unlockRemove(page, done); else lockDialog(page, mode === 'edit' || (mode === 'auto' && own), done);
   } catch (x) { toast(x.message, 'error'); }
 });
-function pinField(label) { return h('input', { class: 'input', type: 'password', placeholder: label, autocomplete: 'new-password' }); }
+function pinField(label) { return codeField(label); }
 function lockDialog(page, editing, after) {
   const cur = pinField('Code actuel'), p1 = pinField(editing ? 'Nouveau code (vide = inchangé)' : 'Code (4 caractères minimum)'), p2 = pinField('Confirmer le code');
   const idle = h('select', { class: 'input' }, [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 heure'], [1440, '24 heures (par défaut)'], [0, 'Jamais (jusqu’à la déconnexion)']].map(([v, l]) => h('option', { value: v, selected: v === (S.lockInfo?.idle ?? 1440) }, l)));
+  const note = h('textarea', { class: 'input', rows: 2, maxlength: 500, placeholder: 'Raison du verrou / note (affichée sur l’écran du code, sans le déverrouiller)' }); note.value = S.lockInfo?.note || '';
   const err = h('div', { class: 'lock-err' });
   const m = modal(editing ? 'Modifier le verrou' : 'Verrouiller la page', h('div', { class: 'btn-dlg' },
     h('p', { class: 'muted small' }, 'Un code (PIN ou mot de passe) sera demandé pour ouvrir cette page et ses sous-pages, y compris à vous. Il n’est pas récupérable : conservez-le.'),
     editing ? cur : null, p1, p2,
-    h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Verrouiller automatiquement après inactivité'), idle), err,
+    h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Verrouiller automatiquement après inactivité'), idle), note, err,
     h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Annuler'),
       h('button', { class: 'btn primary', onclick: async () => {
         err.textContent = '';
         if (p1.value !== p2.value && (p1.value || !editing)) { err.textContent = 'Les deux codes ne correspondent pas'; return; }
-        try { await api.put(`/api/pages/${page.id}/lock`, { pin: p1.value, current_pin: cur.value, idle_min: Number(idle.value) }); m.close(); toast(editing ? 'Verrou modifié' : 'Page verrouillée'); await refreshTree(); after ? after() : showPage(page.id); }
+        try { await api.put(`/api/pages/${page.id}/lock`, { pin: p1.value, current_pin: cur.value, idle_min: Number(idle.value), note: note.value }); m.close(); toast(editing ? 'Verrou modifié' : 'Page verrouillée'); await refreshTree(); after ? after() : showPage(page.id); }
         catch (x) { err.textContent = x.message; }
       } }, 'Enregistrer'))));
   setTimeout(() => (editing ? cur : p1).focus(), 50);
@@ -1338,6 +1358,8 @@ async function tabAppearance(p) {
       field('Couleur par défaut', h('div', { class: 'share-row' }, dividerInput, dividerState, h('button', { class: 'btn small', onclick: () => { divider = ''; dividerState.textContent = 'Couleur par défaut du thème'; live(); } }, 'Rétablir')),
         'S’applique à tous les séparateurs. Pour colorer UN séparateur en particulier : cliquez sur la poignée ⋮⋮ à sa gauche → « Couleur du séparateur ».')),
     section('Thème', null, field('Thème par défaut', inputs.default_theme, 'Thème des nouveaux appareils. Chaque utilisateur peut ensuite choisir le sien dans « Mon affichage ».')),
+    section('Pages verrouillées', null, field('Codes identiques', h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.lock_group_unlock === '1', onchange: async (e) => { try { const v = e.target.checked ? '1' : '0'; await api.put('/api/settings', { lock_group_unlock: v }); S.settings.lock_group_unlock = v; toast(v === '1' ? 'Un code saisi déverrouille toutes les pages qui ont le même code' : 'Chaque page se déverrouille séparément'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'error'); } } }), h('span', {}, 'Déverrouiller d’un coup toutes les pages ayant le même code')),
+      'Désactivé (par défaut) : chaque page protégée demande son code. Activé : un code saisi reste valable 24 h pour toutes les pages qui l’utilisent.')),
     section('Avancé', null, field('CSS personnalisé', inputs.custom_css, 'Appliqué à tout le site pour tous les utilisateurs. Variables utiles : --accent, --bg, --fg, --muted, --border, --hover, --sidebar-bg, --divider-color, --radius, --font, --text-size, --content-width. Classes de blocs : .block.t-heading_1, .t-quote, .t-callout…')),
     h('div', { class: 'share-row' }, h('button', { class: 'btn primary', onclick: async () => { await api.put('/api/settings', values()); toast('Apparence enregistrée pour tout le site'); } }, 'Enregistrer pour tout le site'),
       h('button', { class: 'btn', onclick: async () => { if (await confirmBox('Rétablir l’apparence par défaut (celle de Notion) pour tout le site ?')) { await api.put('/api/settings', { site_name: '', accent: '', font: '', text_size: '', content_width: '', radius: '', default_theme: '', divider_color: '', favicon: '', custom_css: '' }); applySettings({ site_name: '', accent: '', font: '', text_size: '', content_width: '', radius: '', default_theme: '', divider_color: '', favicon: '', custom_css: '' }); showSettings('appearance'); } } }, 'Rétablir les valeurs par défaut')));
@@ -1366,7 +1388,7 @@ async function tabDrive(p) {
 async function pdmSection(p) {
   const cfg = await api.get('/api/pdm/config');
   const url = h('input', { class: 'input', value: cfg.url || 'https://pdm.louisharicuisine.com', placeholder: 'https://pdm.louisharicuisine.com' });
-  const key = h('input', { class: 'input', type: 'password', placeholder: cfg.configured ? '•••••• (clé enregistrée : laisse vide pour la garder)' : 'Clé affichée par PDM', autocomplete: 'off' });
+  const key = codeField(cfg.configured ? '•••••• (clé enregistrée : laisse vide pour la garder)' : 'Clé affichée par PDM');
   const state = h('p', { class: cfg.configured ? '' : 'muted' }, cfg.configured ? `✅ Lié à PDM : ${cfg.url}` : 'PDM n’est pas encore lié.');
   p.append(h('hr'), h('h3', {}, 'PDM (éditeur de PDF)'),
     h('p', { class: 'muted' }, 'Pour que le PDF de référence de chaque cours soit déposé automatiquement dans PDM : ouvre PDM, déroule « Lier à DeepWell » sur l’accueil, clique « Afficher la clé », puis recopie-la ici. Active ensuite l’option « Intégration de l’éditeur de PDF » dans les réglages de ta base (mode scolaire).'),
@@ -1394,7 +1416,7 @@ async function tabImport(p) {
       await new Promise((r) => setTimeout(r, 1000));
     }
   };
-  const token = h('input', { class: 'input', type: 'password', placeholder: 'secret_… ou ntn_…', autocomplete: 'off' });
+  const token = codeField('secret_… ou ntn_…');
   const overwrite = h('input', { type: 'checkbox' });
   const startImport = async () => {
     if (!token.value.trim()) return;
@@ -1406,7 +1428,7 @@ async function tabImport(p) {
     try { const { id } = await api.post('/api/import/notion', { token: token.value.trim(), overwrite: overwrite.checked }); token.value = ''; await follow(id); }
     catch (e) { toast(e.message, 'error'); }
   };
-  const cToken = h('input', { class: 'input', type: 'password', placeholder: 'secret_… ou ntn_…', autocomplete: 'off' }), cBlocks = h('input', { type: 'checkbox' }), cDedupe = h('input', { type: 'checkbox', checked: true });
+  const cToken = codeField('secret_… ou ntn_…'), cBlocks = h('input', { type: 'checkbox' }), cDedupe = h('input', { type: 'checkbox', checked: true });
   const startComments = async () => {
     if (!cToken.value.trim()) return;
     try { const { id } = await api.post('/api/import/notion-comments', { token: cToken.value.trim(), blocks: cBlocks.checked, dedupe: cDedupe.checked }); cToken.value = ''; await follow(id); }
@@ -1445,7 +1467,9 @@ async function tabDev(p) {
   p.replaceChildren(
     section('Mode développeur', 'Réservé aux administrateurs. Désactivé par défaut.',
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.settings.dev_mode === '1', onchange: async (e) => { try { await api.put('/api/settings', { dev_mode: e.target.checked ? '1' : '0' }); S.settings.dev_mode = e.target.checked ? '1' : '0'; toast(e.target.checked ? 'Mode développeur activé' : 'Mode développeur désactivé'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'error'); } } }),
-        'Permettre de modifier la date d’ajout d’origine des commentaires (dans le panneau des commentaires, par l’auteur ou le propriétaire de la page). Désactivé : la date ne peut être modifiée par personne, même via l’API.')));
+        'Permettre de modifier la date d’ajout d’origine des commentaires (dans le panneau des commentaires, par l’auteur ou le propriétaire de la page). Désactivé : la date ne peut être modifiée par personne, même via l’API.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.settings.dw_class_auto === '1', onchange: async (e) => { try { const v = e.target.checked ? '1' : '0'; await api.put('/api/settings', { dw_class_auto: v }); S.settings.dw_class_auto = v; setClassAuto(S.settings.dev_mode === '1' && v === '1'); toast(v === '1' ? 'Classes : remplacement automatique activé (rechargez la page pour l’appliquer partout)' : 'Classes : remplacement automatique désactivé'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'error'); } } }),
+        'Classes (menu « // ») : remplacer automatiquement, dans toutes les pages, chaque mot de la liste (Thaumiel, Neutra, Archon…, y compris « Hypota-… ») par sa petite intégration avec la définition au survol. Le texte d’origine n’est transformé que lorsque le bloc est modifié. Nécessite le mode développeur.')));
 }
 
 async function tabBackup(p) {

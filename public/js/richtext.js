@@ -1,6 +1,7 @@
 /** Conversion entre le « rich_text » (format Notion, conservé tel quel) et le HTML éditable. */
 import { esc, safeUrl } from './util.js';
 import { formatDate, prettify } from './dates.js';
+import { classDef, classLabel, classOf, splitClasses, classItem } from './dwclasses.js';
 
 const DEF = { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' };
 const itemOf = (content, st) => ({
@@ -18,6 +19,8 @@ export function atomLabel(r) {
     const m = r.mention || {};
     if (m.type === 'template_mention') return /now/.test(JSON.stringify(m.template_mention)) ? '@Maintenant' : '@Aujourd’hui';
     if (m.type === 'user') return `@${r.plain_text || m.user?.name || 'utilisateur'}`;
+    if (m.type === 'dw_class') return classLabel(m.dw_class) || r.plain_text || '';
+    if (m.type === 'dw_redacted') return '[REDACTED]';
     if (m.type === 'date') return `${m.date ? formatDate(m.date) : r.plain_text || ''}`; // affichée dans TON fuseau horaire
     if (m.type === 'user') return `@${r.plain_text || m.user?.name || 'utilisateur'}`;
     return prettify(r.plain_text) || m[m.type]?.url || '…';
@@ -34,13 +37,17 @@ export function rtToHtml(rt) {
       const pageId = r.type === 'mention' && r.mention?.type === 'page' ? r.mention.page?.id : null;
       const href = pageId ? `/#/page/${pageId}` : safeUrl(r.href);
       const kind = r.type === 'mention' ? r.mention?.type : r.type;
-      const cls = `atom atom-${esc(kind || 'x')}${r.type === 'equation' ? ' eq' : ''}`;
+      const dwc = kind === 'dw_class' ? r.mention.dw_class : null, red = kind === 'dw_redacted' ? r.mention.dw_redacted : null;
+      const cls = `atom atom-${esc(kind || 'x')}${r.type === 'equation' ? ' eq' : ''}${red?.c ? ' lk' : ''}${red && !red.c ? ' empty' : ''}${red?.style === 'bar' ? ' st-bar' : ''}`;
+      if (dwc) { out += `<span class="${cls}" contenteditable="false" data-rt="${data}" data-cat="${esc(classOf(dwc.key)?.cat || '')}" data-def="${esc(classDef(dwc))}">${esc(classLabel(dwc))}</span>`; continue; }
       out += href
         ? `<a class="${cls}" href="${esc(href)}" contenteditable="false" data-rt="${data}"${pageId ? ` data-page="${esc(pageId)}"` : ''}>${pageId ? `<span class="vicon" aria-hidden="true" style="--m:url(/icons/file-text.svg);--s:16px"></span> ${esc(prettify(atomLabel(r)))}` : esc(atomLabel(r))}</a>`
         : `<span class="${cls}" contenteditable="false" data-rt="${data}"${kind === 'date' && r.mention?.date ? ` title="${esc(formatDate(r.mention.date, { withTz: true }))}"` : ''}>${esc(atomLabel(r))}</span>`;
       continue;
     }
-    let s = esc(r.text?.content ?? r.plain_text ?? '').replace(/\n/g, '<br>');
+    const raw = r.text?.content ?? r.plain_text ?? '';
+    const parts = !a.code && !r.text?.link && !r.href ? splitClasses(raw) : null; // mode développeur : mots de la liste des classes → intégrations
+    let s = parts ? parts.map((x) => (x.cls ? rtToHtml([classItem(x.cls.key, x.cls.prefix, a)]) : esc(x.text))).join('').replace(/\n/g, '<br>') : esc(raw).replace(/\n/g, '<br>');
     if (a.code) s = `<code>${s}</code>`;
     if (a.bold) s = `<b>${s}</b>`;
     if (a.italic) s = `<i>${s}</i>`;

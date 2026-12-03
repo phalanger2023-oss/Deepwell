@@ -45,6 +45,11 @@ test('lignes verrouillées d\'une base : masquées, code partagé entre pages, r
   assert.equal((await api('GET', `/api/pages/${a.id}`)).body.page.title, '');
   // mauvais code
   assert.equal((await api('POST', `/api/pages/${a.id}/lock/unlock`, { pin: '0000' })).status, 403);
+  // 3.1.1 : par défaut chaque page se déverrouille séparément ; le réglage « mêmes codes » les ouvre d'un coup
+  assert.equal((await api('POST', `/api/pages/${a.id}/lock/unlock`, { pin: '1234' })).status, 200);
+  assert.equal((await api('GET', `/api/pages/${b.id}`)).status, 423);
+  await api('POST', `/api/pages/${a.id}/lock/now`);
+  assert.equal((await api('PUT', '/api/settings', { lock_group_unlock: '1' })).status, 200);
   // bon code sur A : B (même code) s'ouvre aussi, pas C
   assert.equal((await api('POST', `/api/pages/${a.id}/lock/unlock`, { pin: '1234' })).status, 200);
   kids = (await api('GET', `/api/pages/${db.id}`)).body.children;

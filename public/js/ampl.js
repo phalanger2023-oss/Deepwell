@@ -101,6 +101,7 @@
         case "uname": say("console 1.1 (navigateur) — " + (navigator.platform || "inconnu")); return true;
         case "echo": say(arg); return true;
       }
+      if (window.consoleExt && window.consoleExt(cmd, arg, say)) return true; // commandes ajoutées par l'application hôte
       return false;
     };
     async function run(line) {

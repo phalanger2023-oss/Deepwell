@@ -3,7 +3,9 @@
  * la forme Notion (rich_text, checked, language, …) pour que les imports restent sans perte.
  * Pour ajouter un type de bloc : l'ajouter à BLOCK_DEFAULTS, SLASH_ITEMS et au `switch` de renderBlock.
  */
-import { h, esc, uuid, safeUrl, ask, toast, $$ } from './util.js';
+import { h, esc, uuid, safeUrl, ask, askCode, toast, $$, scrollToEl } from './util.js';
+import { lockText, unlockText, redactedItem } from './redact.js';
+import { DW_CLASSES, classItem } from './dwclasses.js';
 import { equationBlock } from './math.js';
 import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass } from './richtext.js';
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
@@ -51,10 +53,10 @@ const SLASH_ITEMS = [
   ['Toggle', 'toggle', 'liste dépliante toggle'], ['Citation', 'quote', 'citation quote'], ['Cadre', 'callout', 'cadre encadré callout info'], ['Code', 'code', 'code bloc'],
   ['Séparateur', 'divider', 'séparateur divider ligne'], ['Image', 'image', 'image photo'], ['Fichier', 'file', 'fichier pièce jointe'], ['Vidéo', 'video', 'vidéo'], ['PDF', 'pdf', 'pdf'], ['Audio', 'audio', 'audio son'],
   ['Marque-page', 'bookmark', 'lien marque-page bookmark'], ['Intégration', 'embed', 'embed intégrer iframe'], ['Tableau', 'table', 'tableau table'], ['2 colonnes', 'column_list2', 'colonnes'], ['3 colonnes', 'column_list3', 'colonnes'],
-  ['Équation', 'equation', 'équation maths'], ['Table des matières', 'table_of_contents', 'sommaire table des matières'], ['Fichiers du chapitre', 'school_files', 'fichiers chapitre drive pièces jointes scolaire'], ['Sous-page', 'child_page', 'page sous-page'], ['π — jeu de mémoire', 'pi_page', 'pi π jeu mémoire décimales'], ['Google Drive', 'drive_file', 'google drive fichier'],
+  ['Équation', 'equation', 'équation maths'], ['REDACTED (zone vide)', 'redacted_zone', 'redacted expurgé expurger caviardé caviarder censure barre noire zone vide scp'], ['Table des matières', 'table_of_contents', 'sommaire table des matières'], ['Fichiers du chapitre', 'school_files', 'fichiers chapitre drive pièces jointes scolaire'], ['Sous-page', 'child_page', 'page sous-page'], ['π — jeu de mémoire', 'pi_page', 'pi π jeu mémoire décimales'], ['Google Drive', 'drive_file', 'google drive fichier'],
   ['Bouton', 'button', 'bouton button action automatisation routine'], ['Graphique', 'chart', 'graphique chart diagramme statistiques'], ['Graphique en courbe', 'chart:line', 'graphique courbe ligne'], ['Graphique en anneau', 'chart:donut', 'graphique anneau camembert pie'],
 ];
-const SLASH_ICONS = { school_files: '📎', paragraph: 'T', heading_1: 'H1', heading_2: 'H2', heading_3: 'H3', bulleted_list_item: '•', numbered_list_item: '1.', to_do: '☑', toggle: '▸', quote: '▌', callout: '💡', code: '</>', divider: '—', image: '🖼', file: '📎', video: '🎬', pdf: '📄', audio: '🎵', bookmark: '🔖', embed: '🌐', table: '▦', column_list2: '▥', column_list3: '▥', equation: '∑', table_of_contents: '☰', child_page: '📄', drive_file: '△', button: '▶', chart: '📊', 'chart:line': '📈', 'chart:donut': '◔' };
+const SLASH_ICONS = { redacted_zone: '█', school_files: '📎', paragraph: 'T', heading_1: 'H1', heading_2: 'H2', heading_3: 'H3', bulleted_list_item: '•', numbered_list_item: '1.', to_do: '☑', toggle: '▸', quote: '▌', callout: '💡', code: '</>', divider: '—', image: '🖼', file: '📎', video: '🎬', pdf: '📄', audio: '🎵', bookmark: '🔖', embed: '🌐', table: '▦', column_list2: '▥', column_list3: '▥', equation: '∑', table_of_contents: '☰', child_page: '📄', drive_file: '△', button: '▶', chart: '📊', 'chart:line': '📈', 'chart:donut': '◔' };
 
 const SHORTCUTS = [
   [/^#{1}\s$/, 'heading_1'], [/^#{2}\s$/, 'heading_2'], [/^#{3}\s$/, 'heading_3'], [/^[-*+]\s$/, 'bulleted_list_item'],
@@ -236,14 +238,14 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(e.clientX, e.clientY); node = r?.startContainer; off = r?.startOffset || 0; }
     const hit = node && markRanges.find((x) => { try { return x.rg.isPointInRange(node, off) && x.rg.getClientRects && [...x.rg.getClientRects()].some((q) => e.clientX >= q.left - 1 && e.clientX <= q.right + 1 && e.clientY >= q.top - 1 && e.clientY <= q.bottom + 1); } catch { return false; } });
     if (!hit || !hit.body) { cmTip.hidden = true; return; }
-    cmTip.replaceChildren(h('b', {}, hit.author || 'Commentaire'), h('div', {}, String(hit.body).slice(0, 240) + (String(hit.body).length > 240 ? '…' : '')), h('small', {}, 'Cliquer pour ouvrir la discussion'));
+    cmTip.replaceChildren(h('b', {}, hit.author || 'Commentaire'), h('div', {}, String(hit.body).slice(0, 240) + (String(hit.body).length > 240 ? '…' : '')), h('small', {}, (hit.replies ? hit.replies + ' réponse' + (hit.replies > 1 ? 's' : '') + ' · ' : '') + 'Cliquer pour ouvrir la discussion'));
     cmTip.hidden = false; cmTip.style.left = `${Math.min(e.clientX + 12, innerWidth - 300)}px`; cmTip.style.top = `${e.clientY + 18}px`;
   });
   host.addEventListener('mouseleave', () => { cmTip.hidden = true; });
   host.addEventListener('click', () => {
     const s = getSelection(); if (!s.rangeCount || !s.isCollapsed || !markRanges.length) return;
     const hit = markRanges.find((x) => { try { return x.rg.isPointInRange(s.anchorNode, s.anchorOffset); } catch { return false; } });
-    if (hit) hooks.openComments?.(hit.block_id);
+    if (hit) hooks.openComments?.(hit.block_id, hit.id);
   });
   host.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm' && hooks.commentBlock) { e.preventDefault(); commentSelection(); } });
   function decorateComments() {
@@ -271,6 +273,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     if (!el) return;
     focusEl(el);
     if (offset === 'end') setCaret(el, 1e9); else if (offset === 'start') setCaret(el, 0); else setCaret(el, offset);
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* sans importance */ } // la nouvelle ligne (ex. en bas de page) reste visible
   }
   function hopCaret(dir) {
     const s = getSelection(); if (!s.rangeCount || !s.isCollapsed || !s.anchorNode) return false;
@@ -377,7 +380,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   function buildToc(el) {
     const box = el.querySelector('.toc'); if (!box) return;
     const hs = [...host.querySelectorAll('.t-heading_1,.t-heading_2,.t-heading_3')];
-    box.replaceChildren(...(hs.length ? hs.map((b) => h('a', { class: `toc-item l${b.className.match(/heading_(\d)/)[1]}`, href: '#', onclick: (e) => { e.preventDefault(); b.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, b.querySelector('.txt')?.textContent || 'Sans titre')) : [h('span', { class: 'muted' }, 'Ajoutez des titres pour générer le sommaire')]));
+    box.replaceChildren(...(hs.length ? hs.map((b) => h('a', { class: `toc-item l${b.className.match(/heading_(\d)/)[1]}`, href: '#', onclick: (e) => { e.preventDefault(); const id = b.dataset.id; scrollToEl(() => blockEl(id)); } }, b.querySelector('.txt')?.textContent || 'Sans titre')) : [h('span', { class: 'muted' }, 'Ajoutez des titres pour générer le sommaire')]));
   }
   function toggleOpen(id) { opened.has(id) ? opened.delete(id) : opened.add(id); render(); }
 
@@ -634,9 +637,9 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   function closeSlash() { slash = null; mentionSeq++; menu.hidden = true; }
   /** Retire le texte déclencheur (« /requête » ou « @requête ») et ferme le menu. */
   function takeTrigger() {
-    const { el, node, q } = slash; closeSlash();
+    const { el, node, q, pre = 1 } = slash; closeSlash();
     const sel = getSelection();
-    if (sel.rangeCount) { const r = sel.getRangeAt(0), nd = r.startContainer; if (nd.nodeType === 3) { r.setStart(nd, Math.max(0, r.startOffset - q.length - 1)); r.deleteContents(); } }
+    if (sel.rangeCount) { const r = sel.getRangeAt(0), nd = r.startContainer; if (nd.nodeType === 3) { r.setStart(nd, Math.max(0, r.startOffset - q.length - pre)); r.deleteContents(); } }
     return { el, node };
   }
 
@@ -660,6 +663,44 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     el.dispatchEvent(new Event('input', { bubbles: true })); // synchronise le modèle
   }
   function insertMention(rt) { const { el } = takeTrigger(); insertAtom(el, rt); }
+  const rank = (nq, ...fields) => { // 0 = exact, 1 = commence par, 2 = un mot commence par, 3 = contient, 9 = aucun
+    let best = 9;
+    for (const f of fields) { const w = norm(f); if (!w) continue; if (w === nq) return 0; if (w.startsWith(nq)) best = Math.min(best, 1); else if (w.split(/[\s_-]+/).some((x) => x.startsWith(nq))) best = Math.min(best, 2); else if (w.includes(nq)) best = Math.min(best, 3); }
+    return best;
+  };
+  // ----- menu « // » : commandes dédiées (première : les classes, avec leur définition) -----
+  function openSlash2(el, node, q) {
+    const nq = norm(q);
+    const all = [
+      ...DW_CLASSES.map((c) => ({ section: 'Classes', icon: '🏷', label: c.label, sub: c.def, kw: ['classe', c.key, c.cat], run: () => insertMention(classItem(c.key)) })),
+    ];
+    const items = all.map((it, i) => ({ it, i, r: !nq ? 0 : rank(nq, it.label, ...it.kw) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.it);
+    if (!items.length) return closeSlash();
+    slash = { kind: 'dslash', pre: 2, el, node, q, items, sel: Math.min(slash?.kind === 'dslash' ? slash.sel : 0, items.length - 1) };
+    drawPopup();
+  }
+  // ----- menu « : » (emoji, comme Discord) : « :sourire » propose des emoji, « :tada: » les remplace directement -----
+  let emojiData = null, emojiLoading = null;
+  const loadEmoji = () => (emojiData ? Promise.resolve(emojiData) : (emojiLoading ||= fetch('/vendor/emoji.json').then((r) => r.json()).then((d) => (emojiData = d)).catch(() => (emojiData = []))));
+  async function openEmoji(el, node, q) {
+    const my = ++mentionSeq, nq = norm(q);
+    const data = await loadEmoji(); if (my !== mentionSeq) return;
+    const hits = [];
+    for (const e of data) { const r = rank(nq, e[3], e[1], e[2], e[4]); if (r < 9) hits.push([r, e]); }
+    hits.sort((a, b) => a[0] - b[0]);
+    const items = hits.slice(0, 8).map(([, e]) => ({ icon: e[0], label: e[3] ? `:${e[3]}:` : e[1], sub: e[3] ? e[1] : '', run: () => { const { el: el2 } = takeTrigger(); focusEl(el2); document.execCommand('insertText', false, e[0]); } }));
+    if (!items.length) return closeSlash();
+    slash = { kind: 'emoji', el, node, q, items, sel: Math.min(slash?.kind === 'emoji' ? slash.sel : 0, items.length - 1) };
+    drawPopup();
+  }
+  /** « :nom: » complet → l'emoji (comme Discord). */
+  function emojiShortcode(el, before) {
+    const m = /(?:^|\s):([a-z0-9_+-]{2,}):$/i.exec(before); if (!m || !emojiData) return false;
+    const e = emojiData.find((x) => x[3] === m[1].toLowerCase()); if (!e) return false;
+    const sel = getSelection(); if (!sel.rangeCount) return false;
+    const r = sel.getRangeAt(0), nd = r.startContainer; if (nd.nodeType !== 3 || r.startOffset < m[1].length + 2) return false;
+    r.setStart(nd, r.startOffset - m[1].length - 2); r.deleteContents(); document.execCommand('insertText', false, e[0]); closeSlash(); return true;
+  }
   async function openMention(el, node, q) {
     const my = ++mentionSeq, nq = norm(q);
     const tpl = !!hooks.isTemplate?.(); // dans un modèle : « Aujourd'hui » / « Maintenant » sont des repères, remplacés par la date de CRÉATION de la page
@@ -702,6 +743,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   }
   async function applySlash(type) {
     const { el, node } = takeTrigger();
+    if (type === 'redacted_zone') { insertAtom(el, redactedItem('label', null)); return; } // zone sans rien derrière la barre
     node.content.rich_text = htmlToRt(el);
     const empty = !rtPlain(node.content.rich_text) && TEXT_TYPES.has(node.type);
     const place = (nb, focusSel) => {
@@ -889,9 +931,13 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
         const frag = r.cloneContents(); frag.querySelectorAll('[data-rt]').forEach((a) => a.replaceWith('\u0001'));
         return nbsp(frag.textContent);
       })();
-      const m = before.match(/(?:^|\s)\/([^\s/]*)$/), mm = before.match(/(?:^|\s)@([^@\n\u0001]{0,30})$/);
-      if (m && node.type !== 'code') openSlash(el, node, m[1]);
+      const m = before.match(/(?:^|\s)\/([^\s/]*)$/), mm = before.match(/(?:^|\s)@([^@\n\u0001]{0,30})$/), m2 = before.match(/(?:^|\s)\/\/([^\s/]*)$/), me = before.match(/(?:^|\s):([\p{L}\p{N}_+-]{2,20})$/u);
+      if (me && !emojiData) loadEmoji(); // chargé à la première utilisation
+      if (/:$/.test(before) && node.type !== 'code' && emojiShortcode(el, before)) { changed(); return; }
+      if (m2 && node.type !== 'code') openSlash2(el, node, m2[1]);
+      else if (m && node.type !== 'code') openSlash(el, node, m[1]);
       else if (mm && !/^\s/.test(mm[1]) && node.type !== 'code') openMention(el, node, mm[1]);
+      else if (me && node.type !== 'code' && field0(el)) openEmoji(el, node, me[1]);
       else closeSlash();
     }
     changed();
@@ -1041,6 +1087,47 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     if (t) { t.focus(); setCaret(t, 1e9); }
   }
 
+  // ----- lien collé : devient un vrai lien ; un petit menu (comme Notion) propose texte brut, mention, marque-page ou intégration -----
+  let pasteMenu = null;
+  const closePasteMenu = () => { pasteMenu?.remove(); pasteMenu = null; document.removeEventListener('mousedown', onPasteMenuDown, true); document.removeEventListener('keydown', closePasteMenu, true); };
+  const onPasteMenuDown = (e) => { if (pasteMenu && !pasteMenu.contains(e.target)) closePasteMenu(); };
+  const pageIdOf = (url) => { try { const u = new URL(url); return u.origin === location.origin ? /#\/page\/([\w-]{8,})/.exec(u.hash ? `#${u.hash.slice(1)}` : '')?.[1] || null : null; } catch { return null; } };
+  function pasteUrl(el, node, url) {
+    const rg = curRange(), had = !!rg && !rg.collapsed;
+    if (had) document.execCommand('createLink', false, url);
+    else document.execCommand('insertHTML', false, `<a data-new="1" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>&nbsp;`);
+    const a = had ? [...el.querySelectorAll('a')].find((x) => x.getAttribute('href') === url) : el.querySelector('a[data-new]');
+    if (!a) { el.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    a.removeAttribute('data-new'); if (had) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (had) return; // un lien posé sur du texte sélectionné : pas de menu
+    closePasteMenu();
+    const pid = pageIdOf(url), r = a.getBoundingClientRect();
+    const sync = () => { node.content.rich_text = htmlToRt(el); };
+    const blockAfter = (type) => { // retire le lien du texte et crée le bloc juste après (ou à sa place si le bloc devient vide)
+      a.nextSibling?.nodeType === 3 && (a.nextSibling.data = a.nextSibling.data.replace(/^[\u00a0 ]/, ''));
+      a.remove(); sync();
+      const nb = newBlock(type, { url, caption: [] });
+      const empty = node.type === 'paragraph' && !rtPlain(node.content.rich_text) && !(node.children || []).length;
+      if (empty) { const i = info(node.id); i.arr.splice(i.i, 1, nb); } else insertAfter(node.id, nb);
+      render({ id: nb.id }); changed();
+    };
+    const swap = (nodeOrHtml) => { const n = typeof nodeOrHtml === 'string' ? asHtml(JSON.parse(nodeOrHtml)) : nodeOrHtml; a.replaceWith(n); el.dispatchEvent(new Event('input', { bubbles: true })); };
+    const opts = [
+      ['Lien', null],
+      ['Texte brut', () => { a.replaceWith(document.createTextNode(url)); el.dispatchEvent(new Event('input', { bubbles: true })); }],
+      pid ? ['Mention de la page', () => swap(JSON.stringify(mentionItem({ type: 'page', page: { id: pid } }, url)))]
+        : ['Mention', () => { let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {} swap(JSON.stringify({ ...mentionItem({ type: 'link_preview', link_preview: { url } }, host), href: url })); }],
+      ['Marque-page', () => blockAfter('bookmark')],
+      ['Intégration', () => blockAfter('embed')],
+    ];
+    pasteMenu = h('div', { class: 'ctx-menu paste-menu', contenteditable: 'false', role: 'menu' }, h('div', { class: 'bm-title' }, 'Lien collé'),
+      opts.map(([label, fn], i) => h('button', { class: i === 0 ? 'on' : '', role: 'menuitem', onmousedown: (ev) => { ev.preventDefault(); closePasteMenu(); fn?.(); } }, label, i === 0 ? h('span', { class: 'mi-hint' }, '✓') : null)));
+    document.body.append(pasteMenu);
+    pasteMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pasteMenu.offsetWidth - 8))}px`;
+    pasteMenu.style.top = `${r.bottom + 6 + pasteMenu.offsetHeight > innerHeight ? Math.max(8, r.top - pasteMenu.offsetHeight - 6) : r.bottom + 6}px`;
+    setTimeout(() => { document.addEventListener('mousedown', onPasteMenuDown, true); document.addEventListener('keydown', closePasteMenu, true); }, 0);
+  }
   host.addEventListener('paste', async (e) => {
     if (!editable || isControl(e.target)) return;
     if (spansBlocks()) { if (!deleteAcross()) { e.preventDefault(); return; } } // le collage remplace la sélection multi-blocs
@@ -1064,6 +1151,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       return;
     }
     const field = el.dataset.field;
+    if (field === 'rich_text' && node && node.type !== 'code' && /^https?:\/\/\S+$/i.test(text.trim()) && safeUrl(text.trim())) { pasteUrl(el, node, text.trim()); return; }
     if (field !== 'rich_text' || !node || node.type === 'code' || !/\n/.test(text.trim())) { document.execCommand('insertText', false, field === 'rich_text' ? text.replace(/\r?\n/g, ' ') : text); return; }
     const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.trim());
     document.execCommand('insertText', false, lines.shift());
@@ -1128,6 +1216,55 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const blk = pl.closest('.block'), n = info(blk?.dataset.id)?.node; if (!n) return;
     e.preventDefault(); blockMenu(blk.querySelector('.handle') || pl, n);
   });
+  // ----- zones REDACTED : double-clic pour voir ; clic droit pour verrouiller avec un code (texte chiffré, voir redact.js) -----
+  const zoneOf = (t) => t?.closest?.('[data-c="redacted"],[data-c="expunged"],.atom-dw_redacted');
+  const hideRevealed = () => host.querySelectorAll('.rv').forEach((x) => { x.classList.remove('rv'); if (x.classList.contains('atom-dw_redacted')) x.textContent = '[REDACTED]'; });
+  const zoneChanged = (z) => (z.closest?.('.txt') || z.parentElement)?.dispatchEvent(new Event('input', { bubbles: true }));
+  const asHtml = (item) => { const t = document.createElement('div'); t.innerHTML = rtToHtml([item]); return t.firstElementChild || t.firstChild; };
+  async function revealLocked(z) {
+    const d = JSON.parse(z.dataset.rt).mention.dw_redacted;
+    if (!d.c) { toast('Zone REDACTED vide : il n’y a rien derrière la barre'); return null; }
+    const code = await askCode('Zone REDACTED verrouillée', 'Code'); if (code == null) return null;
+    try { return { text: await unlockText(d, code), style: d.style }; } catch { toast('Code incorrect', 'error'); return null; }
+  }
+  async function zoneMenu(z, x, y) {
+    const locked = z.classList.contains('atom-dw_redacted'), shown = z.classList.contains('rv'), items = [];
+    if (locked) {
+      items.push({ label: 'Voir (code)…', icon: 'eye', fn: async () => { const r = await revealLocked(z); if (r) { z.textContent = r.text; z.classList.add('rv'); } } },
+        { label: 'Retirer le verrou (code)…', icon: 'lock-open', fn: async () => {
+          const r = await revealLocked(z); if (!r) return;
+          const color = r.style === 'bar' ? 'redacted' : 'expunged', nz = asHtml({ type: 'text', text: { content: r.text, link: null }, plain_text: r.text, annotations: { ...rtAnn, color }, href: null });
+          z.replaceWith(nz); zoneChanged(nz); toast('Verrou retiré : le texte reste en REDACTED');
+        } },
+        { label: 'Supprimer la zone', icon: 'trash-2', danger: true, fn: () => { const p = z.parentElement; z.remove(); zoneChanged(p); } });
+    } else if (z.classList.contains('empty')) {
+      items.push({ label: 'Supprimer la zone', icon: 'trash-2', danger: true, fn: () => { const p = z.parentElement; z.remove(); zoneChanged(p); } });
+    } else {
+      items.push({ label: shown ? 'Masquer' : 'Voir (double-clic)', icon: shown ? 'eye-off' : 'eye', fn: () => z.classList.toggle('rv') },
+        { label: 'Verrouiller avec un code…', icon: 'lock', fn: async () => {
+          const text = z.textContent; if (!text.trim()) return;
+          const code = await askCode('Verrouiller cette zone REDACTED', 'Code', { confirm: true, hint: 'Le texte est chiffré avec ce code : sans lui, il est irrécupérable (même par moi). Double-clic pour le revoir ensuite.' });
+          if (code == null) return;
+          const lock = await lockText(text, code), nz = asHtml(redactedItem(z.dataset.c === 'redacted' ? 'bar' : 'label', lock));
+          z.replaceWith(nz); zoneChanged(nz); toast('Zone verrouillée');
+        } },
+        { label: 'Retirer le REDACTED', icon: 'x', fn: () => { const p = z.parentElement, kids = [...z.childNodes]; z.replaceWith(...kids); zoneChanged(p); } });
+    }
+    popMenu(x, y, items);
+  }
+  host.addEventListener('contextmenu', (e) => {
+    if (!editable || e.shiftKey) return;
+    const z = zoneOf(e.target); if (!z) return;
+    e.preventDefault(); e.stopPropagation(); zoneMenu(z, e.clientX, e.clientY);
+  }, true);
+  host.addEventListener('dblclick', async (e) => {
+    if (!editable) return;
+    const z = zoneOf(e.target); if (!z) return;
+    e.preventDefault();
+    if (z.classList.contains('atom-dw_redacted')) { const r = await revealLocked(z); if (r) { z.textContent = r.text; z.classList.add('rv'); } }
+    else z.classList.toggle('rv');
+  });
+  host.addEventListener('mousedown', (e) => { if (!e.target.closest?.('.rv')) hideRevealed(); });
   host.addEventListener('mousedown', () => closeSlash()); // un clic ailleurs ferme le menu « / » ou « @ »
 
   // glisser-déposer
@@ -1180,9 +1317,9 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     h('div', { class: 'bm-title' }, 'Surlignage'),
     Object.keys(COLOR_NAMES).filter((n) => n !== 'default').map((n) => popItem([swatch(n, 'bg'), COLOR_NAMES[n]], () => applyInline('c', n + '_background'))),
     popItem([swatch('default', 'bg'), 'Retirer le surlignage'], () => applyInline('c', 'default')),
-    h('div', { class: 'bm-title' }, 'Confidentialité'),
-    popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Caviarder le texte (barre noire)'], () => applyInline('c', 'redacted')),
-    popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'Expurger [DONNÉES EXPURGÉES]'], () => applyInline('c', 'expunged')));
+    h('div', { class: 'bm-title' }, 'REDACTED'),
+    popItem([h('span', { class: 'sw sw-redact' }, ' '), 'REDACTED — barre noire'], () => applyInline('c', 'redacted')),
+    popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'REDACTED — avec étiquette'], () => applyInline('c', 'expunged')));
   const fontPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Police du texte sélectionné'),
     [['default', 'Par défaut'], ['serif', 'Serif'], ['mono', 'Monospace']].map(([v, l]) => popItem([h('span', { class: `sw sw-font ff-${v}` }, 'Ag'), l], () => applyInline('f', v))));
   const fmtBtn = (label, title, fn) => h('button', { title, 'aria-label': title, onmousedown: (e) => { e.preventDefault(); fn(e.currentTarget); } }, label);
@@ -1447,6 +1584,6 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     insertBlockAt: (type, at = 0) => { if (!editable) return; const nb = newBlock(type, BLOCK_DEFAULTS[type]?.() || {}); tree.splice(Math.min(at, tree.length), 0, nb); render(); changed(); },
     // Entrée dans le titre : on se met sur un bloc de texte vide en tête de page (le premier s'il est déjà vide, sinon un nouveau bloc créé au-dessus)
     focusFirst: () => { if (!editable) return; const f = tree[0]; if (f && f.type === 'paragraph' && !rtPlain(f.content.rich_text)) focusBlock(f.id, 'end'); else { const b = newBlock('paragraph'); tree.unshift(b); render({ id: b.id }); changed(); } },
-    destroy: () => { clearTimeout(markTimer); try { CSS.highlights?.delete('cm-hl'); } catch {} cmTip.remove(); selBar.remove(); document.removeEventListener('mousedown', onBandDown); document.removeEventListener('mousedown', onLeadDown, true); document.removeEventListener('keydown', onSelKey, true); document.removeEventListener('copy', onCopy); document.removeEventListener('cut', onCut); document.removeEventListener('paste', onPaste); document.querySelectorAll('.rubber,.sel-pop').forEach((x) => x.remove()); pop.remove(); document.removeEventListener('mousedown', onDocDown); mo.disconnect(); clearTimeout(syncTimer); document.removeEventListener('selectionchange', onSel); menu.remove(); bar.remove(); host.replaceChildren(); },
+    destroy: () => { closePasteMenu(); clearTimeout(markTimer); try { CSS.highlights?.delete('cm-hl'); } catch {} cmTip.remove(); selBar.remove(); document.removeEventListener('mousedown', onBandDown); document.removeEventListener('mousedown', onLeadDown, true); document.removeEventListener('keydown', onSelKey, true); document.removeEventListener('copy', onCopy); document.removeEventListener('cut', onCut); document.removeEventListener('paste', onPaste); document.querySelectorAll('.rubber,.sel-pop').forEach((x) => x.remove()); pop.remove(); document.removeEventListener('mousedown', onDocDown); mo.disconnect(); clearTimeout(syncTimer); document.removeEventListener('selectionchange', onSel); menu.remove(); bar.remove(); host.replaceChildren(); },
   };
 }

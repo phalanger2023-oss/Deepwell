@@ -13,6 +13,13 @@ export function openThreadsByBlock(list) {
   for (const c of list) if (!c.parent_id && c.block_id && !c.resolved) out[c.block_id] = (out[c.block_id] || 0) + 1;
   return out;
 }
+/** « il y a 5 min » (au-delà d'une semaine : la date). */
+export function ago(t) {
+  const d = Date.now() - t, m = Math.round(d / 60000);
+  if (m < 1) return 'à l’instant'; if (m < 60) return `il y a ${m} min`;
+  const hh = Math.round(m / 60); if (hh < 24) return `il y a ${hh} h`;
+  const j = Math.round(hh / 24); return j < 8 ? `il y a ${j} j` : formatDate({ start: new Date(t).toISOString() });
+}
 export const openThreadCount = (list) => list.filter((c) => !c.parent_id && !c.resolved).length;
 
 /**
@@ -36,7 +43,7 @@ export function openComments(ctx) {
 
   // mode développeur (Réglages) : la date d'ajout d'origine devient modifiable par l'auteur ou le propriétaire
   function dateSpan(c, mine) {
-    const span = h('span', { class: 'muted small' }, formatDate({ start: new Date(c.created_at).toISOString() }));
+    const span = h('span', { class: 'muted small', title: formatDate({ start: new Date(c.created_at).toISOString() }) }, ago(c.created_at));
     if (!ctx.devMode || !(mine || ctx.role === 'owner')) return span;
     const pad = (n) => String(n).padStart(2, '0'), d = new Date(c.created_at);
     const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -48,21 +55,31 @@ export function openComments(ctx) {
   }
 
   function message(c, isRoot) {
-    const mine = c.author_id === ctx.me?.id, canDelete = mine || ctx.role === 'owner';
-    return h('div', { class: 'cm-msg' },
+    const mine = c.author_id === ctx.me?.id, canDelete = mine || ctx.role === 'owner', edited = c.updated_at && c.updated_at - c.created_at > 60_000 && !c.resolved_only;
+    const body = h('div', { class: 'cm-body' }, c.body);
+    const edit = () => { // modifier son commentaire : Entrée enregistre, Échap annule
+      const ta = h('textarea', { class: 'input cm-input', rows: 2 }); ta.value = c.body;
+      const save = () => { const v = ta.value.trim(); if (v && v !== c.body) act(() => api.patch(`/api/pages/${ctx.page.id}/comments/${c.id}`, { body: v }), 'Commentaire modifié'); else draw(); };
+      ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.stopPropagation(); draw(); } });
+      body.replaceChildren(ta, h('div', { class: 'cm-actions' }, h('button', { class: 'btn small', onclick: () => draw() }, 'Annuler'), h('button', { class: 'btn small primary', onclick: save }, 'Enregistrer')));
+      ta.focus();
+    };
+    return h('div', { class: 'cm-msg', 'data-id': c.id },
       h('span', { class: 'cm-avatar' }, (c.author || '?')[0].toUpperCase()),
       h('div', { class: 'cm-main' },
-        h('div', { class: 'cm-meta' }, h('b', {}, c.author || 'Inconnu'), dateSpan(c, mine), c.imported ? h('span', { class: 'cm-tag' }, 'Notion') : null,
+        h('div', { class: 'cm-meta' }, h('b', {}, c.author || 'Inconnu'), dateSpan(c, mine), edited ? h('span', { class: 'cm-tag' }, 'modifié') : null, c.imported ? h('span', { class: 'cm-tag' }, 'Notion') : null,
+          mine && canWrite ? h('button', { class: 'icon-btn cm-del', title: 'Modifier', onclick: edit }, vi('pencil', 14)) : null,
           canDelete ? h('button', { class: 'icon-btn cm-del', title: isRoot ? 'Supprimer le fil' : 'Supprimer', onclick: async () => { if (await confirmBox(isRoot ? 'Supprimer ce commentaire et toutes ses réponses ?' : 'Supprimer ce commentaire ?')) act(() => api.del(`/api/pages/${ctx.page.id}/comments/${c.id}`)); } }, vi('trash-2', 14)) : null),
-        h('div', { class: 'cm-body' }, c.body)));
+        body));
   }
 
   function thread(root) {
     const replies = ctx.list.filter((c) => c.parent_id === root.id);
-    const box = h('div', { class: `cm-thread ${root.resolved ? 'resolved' : ''}` });
+    const box = h('div', { class: `cm-thread ${root.resolved ? 'resolved' : ''}`, 'data-id': root.id });
     if (root.quote || root.block_id) box.append(h('button', { class: 'cm-quote', title: 'Aller au bloc', onclick: () => ctx.goToBlock?.(root.block_id) }, vi('message-square-text', 14), h('span', {}, root.quote || 'Bloc de la page')));
     box.append(message(root, true), ...replies.map((r) => message(r, false)));
-    if (canWrite) {
+    if (canWrite) box.append(h('div', { class: 'cm-actions' }, h('button', { class: 'btn small', title: root.resolved ? 'Rouvrir la discussion' : 'Marquer comme résolu : le texte n’est plus surligné', onclick: () => act(() => api.patch(`/api/pages/${ctx.page.id}/comments/${root.id}`, { resolved: !root.resolved }), root.resolved ? 'Discussion rouverte' : 'Discussion résolue') }, vi(root.resolved ? 'rotate-ccw' : 'check', 14), root.resolved ? ' Rouvrir' : ' Résoudre')));
+    if (canWrite && !root.resolved) {
       const reply = h('textarea', { class: 'input cm-input', rows: 1, placeholder: 'Répondre…' });
       const send = () => { const body = reply.value.trim(); if (body) act(() => api.post(`/api/pages/${ctx.page.id}/comments`, { body, parent_id: root.id })); };
       reply.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
@@ -78,11 +95,11 @@ export function openComments(ctx) {
     const compose = canWrite ? (() => {
       const ta = h('textarea', { class: 'input cm-input', rows: 2, placeholder: target ? 'Votre commentaire sur ce bloc…' : 'Ajouter un commentaire à la page…' });
       const send = () => { const body = ta.value.trim(); if (!body) return; act(() => api.post(`/api/pages/${ctx.page.id}/comments`, { body, block_id: target?.block_id || null, quote: target?.quote || '', anchor: target?.anchor ?? null }).then(() => { target = null; })); };
-      ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+      ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
       setTimeout(() => target && ta.focus(), 0);
       return h('div', { class: 'cm-compose' },
         target ? h('div', { class: 'cm-target' }, vi('message-square-text', 14), h('span', {}, target.quote || target.label || 'Bloc'), h('button', { class: 'icon-btn', title: 'Commenter la page entière', onclick: () => { target = null; draw(); } }, vi('x', 14))) : null,
-        ta, h('div', { class: 'cm-actions' }, h('span', { class: 'muted small' }, 'Ctrl + Entrée pour envoyer'), h('span', { class: 'ip-spacer' }), h('button', { class: 'btn primary small', onclick: send }, 'Commenter')));
+        ta, h('div', { class: 'cm-actions' }, h('span', { class: 'muted small' }, 'Entrée pour envoyer · Maj + Entrée : saut de ligne'), h('span', { class: 'ip-spacer' }), h('button', { class: 'btn primary small', onclick: send }, 'Commenter')));
     })() : h('div', { class: 'muted small pad' }, 'Vous pouvez lire les commentaires. Pour en écrire, demandez le droit « Commentaire » au propriétaire.');
     drawer.replaceChildren(...[
       h('div', { class: 'cm-head' }, h('b', {}, 'Commentaires'), h('span', { class: 'muted small' }, `${open.length} ouvert${open.length > 1 ? 's' : ''}`), h('span', { class: 'ip-spacer' }), h('button', { class: 'icon-btn', 'aria-label': 'Fermer', onclick: close }, vi('x', 16))),
@@ -93,5 +110,9 @@ export function openComments(ctx) {
   }
   document.body.append(drawer);
   draw();
+  if (ctx.focus) { // ouvert depuis le texte surligné : on amène le fil au centre et on le fait clignoter
+    const t = drawer.querySelector(`.cm-thread[data-id="${CSS.escape(ctx.focus)}"]`);
+    if (t) { t.scrollIntoView({ block: 'center' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1600); }
+  }
   return { close, refresh: draw };
 }

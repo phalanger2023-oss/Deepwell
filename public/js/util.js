@@ -79,3 +79,59 @@ export const confirmBox = (msg) => new Promise((resolve) => {
 
 export const fmtDate = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 export const fmtSize = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.max(1, Math.round(n / 1e3))} Ko`);
+
+/**
+ * Champ de code ou de clé SECRET qui ne déclenche PAS le gestionnaire de mots de passe du navigateur (hors connexion) :
+ * un <input type="text"> masqué en CSS (les navigateurs ne proposent d'enregistrer que les champs « password »).
+ */
+export function codeField(placeholder = '', attrs = {}) {
+  return h('input', { class: 'input code-field', type: 'text', placeholder, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', inputmode: 'text',
+    name: `cf_${Math.random().toString(36).slice(2)}`, 'data-lpignore': 'true', 'data-1p-ignore': '', 'data-bwignore': '', 'data-form-type': 'other', ...attrs });
+}
+
+/** Demande un code (champ masqué sans gestionnaire de mots de passe). Renvoie le code saisi, ou null si annulé. */
+export function askCode(title, label = 'Code', { confirm = false, hint = '' } = {}) {
+  return new Promise((resolve) => {
+    const a = codeField(label), b = confirm ? codeField('Confirmer le code') : null, err = h('div', { class: 'lock-err' });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
+    const m = modal(title, h('form', { autocomplete: 'off', onsubmit: (e) => {
+      e.preventDefault();
+      if (!a.value) return;
+      if (b && a.value !== b.value) { err.textContent = 'Les deux codes ne correspondent pas'; return; }
+      finish(a.value);
+    } }, hint ? h('p', { class: 'muted small' }, hint) : null, a, b, err,
+    h('div', { class: 'row-end' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(null) }, 'Annuler'), h('button', { class: 'btn primary' }, 'OK'))),
+    { onClose: () => finish(null) });
+    setTimeout(() => a.focus(), 30);
+  });
+}
+
+/** Parent qui défile (le plus proche), sinon la page. */
+export function scrollParent(el) {
+  for (let n = el?.parentElement; n && n !== document.body; n = n.parentElement) {
+    const o = getComputedStyle(n).overflowY;
+    if ((o === 'auto' || o === 'scroll' || o === 'overlay') && n.scrollHeight > n.clientHeight + 1) return n;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+/**
+ * Défile jusqu'à un élément en tenant compte de la barre du haut, puis RECORRIGE la position : les blocs hors écran sont dessinés à la demande
+ * (content-visibility) et leur hauteur change pendant le défilement, ce qui faisait atterrir le sommaire au mauvais endroit.
+ * `getEl` est rappelée à chaque correction (le bloc a pu être redessiné entre-temps).
+ */
+export function scrollToEl(getEl, extra = 14) {
+  const offset = (document.querySelector('.topbar')?.offsetHeight || 0) + extra;
+  const place = (smooth) => {
+    const el = getEl(); if (!el) return false;
+    const sc = scrollParent(el), base = sc === document.scrollingElement || sc === document.documentElement ? 0 : sc.getBoundingClientRect().top;
+    sc.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top - base + sc.scrollTop - offset), behavior: smooth ? 'smooth' : 'auto' });
+    return true;
+  };
+  if (!place(true)) return;
+  for (const ms of [500, 1000, 1600]) setTimeout(() => {
+    const el = getEl(); if (!el) return;
+    const sc = scrollParent(el), base = sc === document.scrollingElement || sc === document.documentElement ? 0 : sc.getBoundingClientRect().top;
+    if (Math.abs(el.getBoundingClientRect().top - base - offset) > 8) place(false);
+  }, ms);
+}

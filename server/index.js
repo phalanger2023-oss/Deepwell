@@ -78,7 +78,7 @@ app.use('/api/admin/status', statusRouter);
 app.use('/api/pi', piRouter);
 
 // --- Réglages (personnalisation) ---
-const PUBLIC_KEYS = ['site_name', 'accent', 'font', 'radius', 'custom_css', 'default_theme', 'content_width', 'divider_color', 'text_size', 'favicon', 'dev_mode'];
+const PUBLIC_KEYS = ['site_name', 'accent', 'font', 'radius', 'custom_css', 'default_theme', 'content_width', 'divider_color', 'text_size', 'favicon', 'dev_mode', 'dw_class_auto', 'lock_group_unlock'];
 // version de Deepwell : une seule source, package.json
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version;
 app.get('/api/settings', (_req, res) =>
@@ -145,6 +145,7 @@ app.get('/api/import/:id', requireAuth, (req, res) => {
 
 app.use('/icons', express.static(path.join(here, '..', 'public', 'icons'), { maxAge: '7d' })); // icônes : cache long
 app.use("/fonts", express.static(path.join(here, "..", "public", "fonts"), { maxAge: "30d" })); // police d emojis : cache long
+app.use("/vendor", express.static(path.join(here, "..", "public", "vendor"), { maxAge: "1d" })); // données emoji et bibliothèques : cache d un jour (revalidé ensuite)
 app.use(express.static(path.join(here, '..', 'public'), { extensions: ['html'] }));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Route inconnue' }));
 app.use((err, _req, res, _next) => {

@@ -94,7 +94,7 @@ kbd { font: 11px var(--font); border: 1px solid var(--border); border-radius: 4p
 .editor:not(.readonly) .t-paragraph .txt.is-empty:not(.has-caret)::before { content: ''; }
 .kids { margin-left: 1.5em; }
 .t-heading_1 .txt { font-size: 1.9em; font-weight: 700; line-height: 1.25; margin-top: 1em; } .t-heading_2 .txt { font-size: 1.5em; font-weight: 650; line-height: 1.3; margin-top: .8em; } .t-heading_3 .txt { font-size: 1.2em; font-weight: 600; margin-top: .6em; }
-.t-quote .row { border-left: 3px solid var(--fg); padding-left: 14px; } .t-quote .txt { font-size: 1.1em; }
+.t-quote .row { border-left: 3px solid var(--fg); padding-left: 14px; } .t-quote .txt { font-size: 1em; }
 .t-callout .row { background: var(--hover); border-radius: var(--radius); padding: 12px 14px; } .callout-icon { border: 0; background: none; font-size: 1.25em; padding: 0 2px; }
 .t-to_do .row.done .txt { text-decoration: line-through; color: var(--muted); } .todo-cb { width: 16px; height: 16px; margin: 4px 0 0; accent-color: var(--accent); }
 .t-divider hr { flex: 1; margin: 10px 0; } .t-bulleted_list_item .lead { font-size: 1.2em; line-height: 1.3; }
@@ -280,7 +280,7 @@ a.atom-page { background: transparent; border-bottom: 1px solid color-mix(in srg
 .editor .caret:hover { background: var(--hover); } .editor .caret::before { content: ''; width: 0; height: 0; border-style: solid; border-width: 4.5px 0 4.5px 7px; border-color: transparent transparent transparent currentColor; transition: transform .12s; }
 .editor .caret.open::before { transform: rotate(90deg); }
 .t-heading_1 > .row > .lead .caret { height: calc(1.875em * 1.3); } .t-heading_2 > .row > .lead .caret { height: calc(1.5em * 1.3); } .t-heading_3 > .row > .lead .caret { height: calc(1.25em * 1.3); }
-.t-quote .row { border-left: 3px solid currentColor; padding-left: 14px; } .t-quote .txt { font-size: 1.15em; }
+.t-quote .row { border-left: 3px solid currentColor; padding-left: 14px; } .t-quote .txt { font-size: 1em; }
 .t-callout .row { background: var(--hover); border-radius: var(--radius); padding: 14px 16px; border: 0; }
 .code-wrap { background: var(--code-bg); border-radius: var(--radius); }
 .t-divider hr { border: 0; border-top: 1px solid var(--div-c, var(--divider-color)); margin: 8px 0; flex: 1; }
@@ -954,13 +954,38 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .txt s .atom-date, .txt strike .atom-date { display: inline-block; text-decoration: none; }
 .txt b .atom-date, .txt i .atom-date, .txt u .atom-date { font-weight: 400; font-style: normal; }
 
-/* Texte caviardé : masqué par une barre noire (à l'édition, survol = aperçu) */
-.c-redacted { background: #111 !important; color: transparent !important; border-radius: 2px; text-shadow: none; user-select: none; } .c-redacted * { color: transparent !important; }
-.editor:not(.readonly) .c-redacted:hover { color: #fff !important; background: #333 !important; } .editor:not(.readonly) .c-redacted:hover * { color: #fff !important; }
-.sw-redact { display: inline-block; width: 18px; height: 14px; background: #111; border-radius: 3px; vertical-align: -2px; }
+/* REDACTED : barre noire (visible aussi en mode sombre : contour + hachures), double-clic pour voir pendant l'édition */
+.c-redacted, .c-expunged, .atom-dw_redacted { background-color: #000 !important; background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(255,255,255,.10) 5px 6px); color: transparent !important; border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(150,150,150,.55); text-shadow: none; user-select: none; }
+.c-redacted *, .c-expunged * { color: transparent !important; }
+.c-expunged, .atom-dw_redacted { position: relative; display: inline-block; vertical-align: bottom; min-width: 15ch; line-height: 1.3; }
+.c-expunged::after, .atom-dw_redacted::after { content: '[REDACTED]'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #e6e6e6; font: 600 .62em ui-monospace, Menlo, monospace; letter-spacing: .06em; white-space: nowrap; }
+.atom-dw_redacted { cursor: default; min-width: 9ch; }
+.atom-dw_redacted.lk::after { content: '🔒 [REDACTED]'; }
+.atom-dw_redacted.st-bar:not(.rv)::after { content: none; } .atom-dw_redacted.st-bar.lk:not(.rv)::after { content: '🔒'; }
+.atom-dw_redacted.empty::after { content: '[REDACTED]'; }
+.atom-dw_redacted.empty { min-width: 12ch; color: transparent !important; }
+/* révélé (double-clic) : le texte réapparaît, sur fond sombre lisible quel que soit le thème */
+.editor:not(.readonly) .c-redacted.rv, .editor:not(.readonly) .c-expunged.rv, .editor:not(.readonly) .atom-dw_redacted.rv { background: #2b2b2b !important; background-image: none; color: #fff !important; }
+.editor:not(.readonly) .c-redacted.rv *, .editor:not(.readonly) .c-expunged.rv * { color: #fff !important; }
+.editor:not(.readonly) .c-expunged.rv::after, .editor:not(.readonly) .atom-dw_redacted.rv::after { content: none; }
+.editor:not(.readonly) .c-redacted, .editor:not(.readonly) .c-expunged { user-select: auto; cursor: help; }
+.sw-redact { display: inline-block; width: 18px; height: 14px; background: #111; border-radius: 3px; vertical-align: -2px; box-shadow: 0 0 0 1px rgba(150,150,150,.55); }
 
-/* Expurgé (style dossier confidentiel) : barre noire avec la mention [DONNÉES EXPURGÉES] */
-.c-expunged { position: relative; display: inline-block; vertical-align: bottom; background: #111 !important; color: transparent !important; border-radius: 2px; min-width: 15ch; user-select: none; line-height: 1.3; }
-.c-expunged * { color: transparent !important; }
-.c-expunged::after { content: '[DONNÉES EXPURGÉES]'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #e6e6e6; font: 600 .62em ui-monospace, Menlo, monospace; letter-spacing: .06em; white-space: nowrap; }
-.editor:not(.readonly) .c-expunged:hover { color: #fff !important; } .editor:not(.readonly) .c-expunged:hover::after { content: none; } .editor:not(.readonly) .c-expunged:hover * { color: #fff !important; }
+/* Classes (menu « // ») : pastille + définition au survol */
+.atom-dw_class { position: relative; display: inline-block; padding: 0 7px; border-radius: 999px; font-size: .88em; font-weight: 600; letter-spacing: .02em; border: 1px solid currentColor; cursor: help; user-select: all; line-height: 1.5; }
+.atom-dw_class[data-cat="neutre"] { color: #8a8f98; background: rgba(138,143,152,.14); } .atom-dw_class[data-cat="situation"] { color: #3b82f6; background: rgba(59,130,246,.13); }
+.atom-dw_class[data-cat="positif"] { color: #d99a00; background: rgba(217,154,0,.15); } .atom-dw_class[data-cat="danger"] { color: #e5484d; background: rgba(229,72,77,.14); }
+.atom-dw_class[data-cat="fait"] { color: #14a58a; background: rgba(20,165,138,.14); } .atom-dw_class[data-cat="valeur"] { color: #a05bd8; background: rgba(160,91,216,.14); }
+.atom-dw_class[data-cat="prefixe"] { color: #8a8f98; border-style: dashed; }
+.atom-dw_class::after { content: attr(data-def); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); width: max-content; max-width: 300px; padding: 7px 10px; border-radius: var(--radius, 6px); background: var(--bg, #fff); color: var(--fg, #222); border: 1px solid var(--border, #ddd); box-shadow: 0 4px 14px rgba(0,0,0,.2);
+  font: 400 .85rem/1.35 var(--font, system-ui); letter-spacing: 0; white-space: normal; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s; z-index: 70; }
+.atom-dw_class:hover::after { opacity: 1; visibility: visible; }
+.slash-item .lbl small { white-space: normal; }
+.code-field { -webkit-text-security: disc; text-security: disc; font-family: var(--mono, ui-monospace, monospace); letter-spacing: .08em; }
+.cm-thread.flash { animation: cmflash 1.6s ease; }
+@keyframes cmflash { 0%,60% { box-shadow: 0 0 0 2px var(--accent, #4a8cf7); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.cm-msg .cm-body { white-space: pre-wrap; }
+.editor .txt { scroll-margin: 90px 0 140px; }
+.lock-note { max-width: 420px; margin: 4px auto 10px; padding: 8px 12px; border-left: 3px solid var(--border, #888); background: var(--hover, rgba(128,128,128,.12)); border-radius: 4px; font-size: .92em; white-space: pre-wrap; text-align: left; }
+.lock-code { font: 600 1.4em ui-monospace, monospace; letter-spacing: .08em; text-align: center; padding: 14px; user-select: all; }

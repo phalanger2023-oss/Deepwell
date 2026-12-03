@@ -100,7 +100,7 @@ function grabScroll(body) {
 /** Pastille jaune : ancienne page du recueil pas encore mise à jour (ouvrir la page pour la mettre à jour). */
 /** Titre d'une ligne : barre noire « expurgée » si la ligne est verrouillée. */
 const ttl = (r) => {
-  if (r.locked) return h('span', { class: 'red-title' }, redBar(r.id), h('span', { class: 'red-tag' }, 'EXPURGÉ'));
+  if (r.locked) return h('span', { class: 'red-title' }, redBar(r.id), h('span', { class: 'red-tag' }, 'REDACTED'));
   const rt = Object.values(r.props || {}).find((x) => x?.type === 'title')?.title; // titre riche : garde les mentions (@date, @page) si elles sont encore à jour
   const nodes = rt && rtPlain(rt) === r.title ? richTitleNodes(rt) : null;
   return nodes ? h('span', { class: 'rt-title' }, ...nodes) : (prettify(r.title) || 'Sans titre');
