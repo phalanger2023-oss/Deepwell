@@ -26,6 +26,7 @@ export const RELEASES = [
       'Ajouter une ligne en bas de page garde le curseur visible à l’écran.',
       'Citation : /citation transforme le bloc en gardant son texte ; même taille que le texte normal, avec une barre latérale façon Notion.',
       'Chargement : les données d’emoji sont mises en cache (1 jour).',
+      'Chargement : les vues de bases de données (63 Ko) ne bloquent plus l’ouverture de l’application ; elles se chargent en arrière-plan dès que le navigateur est au repos.',
     ],
     corrections: [
       'Texte REDACTED noir sur noir en mode sombre : un liseré le rend de nouveau visible.',

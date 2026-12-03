@@ -2,7 +2,12 @@
 import { api, clearOffline } from './api.js';
 import { createEditor } from './editor.js';
 import { propEditor, titleKey, typeIcon } from './database.js';
-import { renderDatabase } from './dbviews.js';
+// Vues de bases de données : chargées à la demande (63 Ko), puis préchargées pendant que le navigateur est au repos → pas d'attente à l'ouverture d'une base
+// (le service worker garde aussi ce module pour le mode hors ligne).
+let dbviewsMod = null;
+const loadDbviews = () => dbviewsMod ||= import('./dbviews.js').catch((e) => { dbviewsMod = null; throw e; });
+const renderDatabase = async (...a) => (await loadDbviews()).renderDatabase(...a);
+(window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => { loadDbviews().catch(() => {}); }, { timeout: 4000 });
 import { openComments, closeComments, openThreadsByBlock, openThreadCount } from './comments.js';
 import { rtPlain, plainRt } from './richtext.js';
 import { titleToDom, domToRt, attachTitleMentions } from './titlemention.js';
@@ -755,7 +760,7 @@ async function showPage(id) {
           iconNode(c.icon, 20, kindIcon(c.kind)), h('span', { class: 'lst-title' }, prettify(c.title) || 'Sans titre'), c.kind !== 'database' && n ? h('span', { class: 'muted small' }, `${n} élément${n > 1 ? 's' : ''}`) : null);
       })) : h('div', { class: 'muted pad' }, 'Ce dossier est vide. Ajoutez-y des pages ou d’autres dossiers, ou déplacez-en avec « Déplacer vers… ».')));
   } else if (page.kind === 'database') {
-    renderDatabase(body, { page, rows: children.map((c) => ({ id: c.id, title: c.title, icon: c.icon, cover: c.cover, legacy: c.legacy, locked: c.locked, srank: c.srank, total: c.total, props: c.props || {} })), role, onChange: refreshTree });
+    await renderDatabase(body, { page, rows: children.map((c) => ({ id: c.id, title: c.title, icon: c.icon, cover: c.cover, legacy: c.legacy, locked: c.locked, srank: c.srank, total: c.total, props: c.props || {} })), role, onChange: refreshTree });
   } else if (page.props?.dw_pi) { // page « π » : le jeu à la place de l'éditeur ; scores et historique sont ceux du compte, communs à toutes les pages π
     await (await import('./pigame.js')).tabPi(body, { section, local: !S.me, publicToken: (location.hash.match(/^#\/public\/([^/?#]+)/) || [])[1] || '', dev: S.me?.role === 'admin' && S.settings.dev_mode === '1' });
   } else {
@@ -776,7 +781,7 @@ async function showPage(id) {
       mountDatabase: async (host, dbId) => {
         const d = await api.get(`/api/pages/${dbId}${S.token ? `?token=${encodeURIComponent(S.token)}` : ''}`);
         if (d.page.kind !== 'database') return false;
-        renderDatabase(host, { page: d.page, rows: d.children.map((x) => ({ id: x.id, title: x.title, icon: x.icon, cover: x.cover, legacy: x.legacy, locked: x.locked, srank: x.srank, total: x.total, props: x.props || {} })), role: S.token ? 'view' : d.role, onChange: refreshTree });
+        await renderDatabase(host, { page: d.page, rows: d.children.map((x) => ({ id: x.id, title: x.title, icon: x.icon, cover: x.cover, legacy: x.legacy, locked: x.locked, srank: x.srank, total: x.total, props: x.props || {} })), role: S.token ? 'view' : d.role, onChange: refreshTree });
         return true;
       },
       commentBlock: S.token ? null : (blockId, label, quote, anchor) => showComments(page, role, { block_id: blockId, label, quote, anchor }),
