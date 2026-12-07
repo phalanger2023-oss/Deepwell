@@ -6,6 +6,16 @@
  */
 export const RELEASES = [
   {
+    version: '3.1.2', date: '2026-12-07',
+    nouveautes: [
+      'Liste des raccourcis clavier : touche « ? » (ou « , » sur un clavier AZERTY), ou F1, hors zone de saisie. Les raccourcis sont classés par catégorie (navigation, écriture, blocs, historique).',
+    ],
+    ameliorations: [],
+    corrections: [
+      'Addenda : le lien vers un addendum, dans la page du chapitre, gardait parfois l’ancien titre (sans le nom tapé après les deux points) quand on revenait trop vite sur la page parente. Le titre est maintenant enregistré avant de quitter la page.',
+    ],
+  },
+  {
     version: '3.1.1', date: '2026-12-03',
     nouveautes: [
       'Menu « // » : insère une classe (Neutra, Thaumiel, Apollion, Archon, Prima, Hypota-…, etc.) sous forme de petite intégration colorée dont la définition s’affiche au survol. D’autres commandes « // » viendront. Mode développeur : option pour remplacer automatiquement tous les mots de la liste par leur intégration.',

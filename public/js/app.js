@@ -162,6 +162,7 @@ async function startShell(publicOnly) {
   window.matchMedia('(max-width: 800px)').addEventListener?.('change', applySidebarState);
   if (showSidebar) await refreshTree(); // l'arbre doit être chargé avant le routage (page d'accueil, liens/mentions)
   window.addEventListener('hashchange', route);
+  if (S.me) import('./shortcuts.js').then((m) => m.installShortcutKey()).catch(() => {});
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && S.me) { e.preventDefault(); openSearch(); }
     if ((e.ctrlKey || e.metaKey) && e.key === '\\' && S.me) { e.preventDefault(); toggleSidebar(); }
@@ -576,6 +577,7 @@ function openSearch() {
 // ================= page =================
 function setStatus(t, cls = '') { const s = $('#save-status'); if (s) { s.textContent = t; s.className = `muted small ${cls}`; } }
 async function flushSave(keepalive = false) {
+  if (S.titlePending) { const f = S.titlePending; if (keepalive) { try { f(); } catch {} } else await f(); } // titre tapé il y a moins d'une demi-seconde : enregistré avant de quitter la page (sinon le lien vers la page gardait l'ancien titre)
   if (!S.dirty || !S.editor || !S.current) return;
   const id = S.current.id, blocks = S.editor.getFlat();
   S.dirty = false; setStatus('Enregistrement…');
@@ -672,7 +674,8 @@ async function showPage(id) {
   const richTitle = data.parentSchema ? page.props?.[titleKey(data.parentSchema)]?.title : page.props?.dw_title_rt;
   if (Array.isArray(richTitle) && richTitle.some((r) => r.type === 'mention') && rtPlain(richTitle) === page.title) titleToDom(title, richTitle);
   if (editable) {
-    const saveTitle = debounce(async () => {
+    const runTitleSave = async () => {
+      if (S.titlePending !== runTitleSave) return; S.titlePending = null; // une seule exécution : soit la pause de frappe, soit la sortie de la page
       const rt = domToRt(title), t = rtPlain(rt).replace(/\n/g, ' '), rich = rt.some((r) => r.type === 'mention');
       try {
         let props;
@@ -682,9 +685,10 @@ async function showPage(id) {
         await api.patch(`/api/pages/${page.id}`, patch); if (patch.props) page.props = props;
         page.title = t; const cr = document.querySelector('.crumbs > :last-child'); if (cr?.lastChild?.nodeType === 3) cr.lastChild.textContent = prettify(t) || 'Sans titre'; document.title = `${prettify(t) || 'Sans titre'} — ${S.settings.site_name || 'Deepwell'}`; const sp = S.tree.pages.find((p) => p.id === page.id); if (sp) { sp.title = t; drawSidebar(); }
       } catch (e) { toast(e.message, 'error'); }
-    }, 500);
+    };
+    const saveTitle = debounce(runTitleSave, 500);
     attachTitleMentions(title, { isTemplate: () => page.kind === 'template', recentPages, searchPages: (q) => api.get(`/api/pages/search?q=${encodeURIComponent(q)}`), onChange: () => {} });
-    title.addEventListener('input', () => saveTitle());
+    title.addEventListener('input', () => { S.titlePending = runTitleSave; saveTitle(); });
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); S.editor?.focusFirst(); } });
   }
 
