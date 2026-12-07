@@ -1049,3 +1049,5 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .sc-row { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; font-size: 13.5px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
 .sc-keys { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; color: var(--muted); flex: none; }
 .sc-row > span:last-child { text-align: right; }
+
+.fp-ico { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; font-size: 13px; color: var(--muted); }

@@ -1335,6 +1335,22 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'REDACTED — avec étiquette'], () => applyInline('c', 'expunged')));
   const fontPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Police du texte sélectionné'),
     [['default', 'Par défaut'], ['serif', 'Serif'], ['mono', 'Monospace']].map(([v, l]) => popItem([h('span', { class: `sw sw-font ff-${v}` }, 'Ag'), l], () => applyInline('f', v))));
+  /** Met en liste (puces, numérotée, à faire) ou en texte tous les blocs de texte touchés par la sélection ; la numérotation suit l'ordre de la page. */
+  const LISTABLE = new Set(['paragraph', 'heading_1', 'heading_2', 'heading_3', 'bulleted_list_item', 'numbered_list_item', 'to_do', 'quote']);
+  function listify(type) {
+    const r = curRange(); if (!r) return;
+    const saved = r.cloneRange(), nodes = [];
+    for (const t of rootTxts().filter((x) => saved.intersectsNode(x))) {
+      const nd = nodeOf(t); if (!nd || nodes.includes(nd) || !LISTABLE.has(nd.type)) continue;
+      if (t.dataset.field === 'rich_text') nd.content.rich_text = htmlToRt(t);
+      nodes.push(nd);
+    }
+    if (!nodes.length) return;
+    nodes.forEach((nd) => { if (nd.type !== type) convert(nd, type); });
+    bar.hidden = true; getSelection().removeAllRanges(); render(); changed();
+  }
+  const listPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Mettre les blocs en…'),
+    [['bulleted_list_item', '•', 'Liste à puces'], ['numbered_list_item', '1.', 'Liste numérotée'], ['to_do', '☑', 'Liste à cocher'], ['paragraph', 'T', 'Texte normal']].map(([t, ic, l]) => popItem([h('span', { class: 'sw fp-ico' }, ic), l], () => listify(t))));
   const fmtBtn = (label, title, fn) => h('button', { title, 'aria-label': title, onmousedown: (e) => { e.preventDefault(); fn(e.currentTarget); } }, label);
   bar.append(fmtBtn(h('b', {}, 'B'), 'Gras (Ctrl+B)', () => toggleFormat('bold')), fmtBtn(h('i', {}, 'I'), 'Italique (Ctrl+I)', () => toggleFormat('italic')),
     fmtBtn(h('u', {}, 'U'), 'Souligné (Ctrl+U)', () => toggleFormat('underline')), fmtBtn(h('s', {}, 'S'), 'Barré', () => toggleFormat('strikeThrough')),
@@ -1343,6 +1359,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     fmtBtn(h('span', { class: 'fmt-redtag' }, 'RED'), 'REDACTED (barre noire avec étiquette)', () => applyInline('c', 'expunged')),
     fmtBtn(h('span', { class: 'fmt-A' }, 'A'), 'Couleur et surlignage', (btn) => showPop(btn, colorPop())),
     fmtBtn(h('span', { class: 'fmt-Aa' }, 'Aa'), 'Police', (btn) => showPop(btn, fontPop())),
+    fmtBtn(vi('list', 15), 'Mettre les blocs sélectionnés en liste (puces, numérotée, à cocher)', (btn) => showPop(btn, listPop())),
     hooks.commentBlock ? fmtBtn(h('span', { class: 'fmt-cm' }, vi('message-square-plus', 15), ' Commenter'), 'Commenter le texte sélectionné (Ctrl+Maj+M)', () => commentSelection()) : null);
   document.body.append(pop);
   document.body.append(bar);

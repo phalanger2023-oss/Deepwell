@@ -9,6 +9,7 @@ export const RELEASES = [
     version: '3.1.2', date: '2026-12-07',
     nouveautes: [
       'Liste des raccourcis clavier : touche « ? » (ou « , » sur un clavier AZERTY), ou F1, hors zone de saisie. Les raccourcis sont classés par catégorie (navigation, écriture, blocs, historique).',
+      'Texte sélectionné sur plusieurs blocs : nouveau bouton « liste » dans la barre de mise en forme pour les mettre en liste à puces, numérotée (dans l’ordre de la page) ou à cocher, ou les remettre en texte normal. Le menu « Transformer en… » de la sélection de blocs le permettait déjà.',
     ],
     ameliorations: [],
     corrections: [
