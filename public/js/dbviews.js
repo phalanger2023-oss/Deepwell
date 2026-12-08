@@ -117,6 +117,33 @@ function createPropFields(c, vals, skip = []) {
   return out;
 }
 
+/** Fenêtre « nouvel élément » : titre, modèle et propriétés au choix (Kanban : colonne imposée ; calendrier : jour imposé). */
+async function newItemDialog(c, heading, forced) {
+  let tpls = [];
+  try { tpls = await api.get(`/api/pages/${c.page.id}/templates`); } catch { /* sans modèle : création simple */ }
+  const vals = {}, defId = c.page.props?.dw_default_template, input = h('input', { class: 'input', placeholder: 'Titre (facultatif avec un modèle)', autofocus: true });
+  const propBox = h('div', { class: 'create-form' }, createPropFields(c, vals, Object.keys(forced || {})));
+  const sel = h('select', { class: 'input' }, h('option', { value: '' }, 'Aucun modèle (carte vide)'), tpls.map((t) => h('option', { value: t.id, selected: t.id === defId ? true : null }, t.title || 'Sans titre')));
+  if (defId && tpls.some((t) => t.id === defId)) sel.value = defId;
+  const go = async (btn) => {
+    btn.disabled = true;
+    try {
+      const t = tpls.find((x) => x.id === sel.value), title = input.value.trim();
+      const props = { ...vals, ...(forced || {}) }; // la colonne où l'on crée la carte l'emporte sur les propriétés choisies
+      if (t) await c.createFromTemplate(t, { title, props, stay: true });
+      else { const r = await c.createRow(title, props); if (c.schoolDrive()) api.post(`/api/school/pages/${r.id}/folder`).catch(() => {}); }
+      m.close(); c.redraw();
+    } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+  };
+  const ok = h('button', { class: 'btn primary', onclick: (e) => go(e.currentTarget) }, 'Créer');
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+  const m = modal(heading, h('div', {}, h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Titre'), input),
+    tpls.length ? h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Modèle'), sel) : h('p', { class: 'muted small' }, 'Aucun modèle dans cette base pour l’instant.'),
+    propBox.children.length ? h('div', {}, h('p', { class: 'muted small' }, 'Propriétés (facultatif)'), propBox) : '',
+    h('div', { class: 'row-end' }, ok)));
+  setTimeout(() => input.focus(), 30);
+}
+
 export function renderDatabase(host, { page, rows, role, onChange }) {
   const editable = role === 'edit' || role === 'owner';
   const schema = page.schema || { Name: { id: 'title', name: 'Name', type: 'title', title: {} } };
@@ -474,31 +501,7 @@ function drawBoard(root, v, c) {
     await c.commitRow(r, gp, { type, [type]: key == null ? null : opt || { name: key, color: 'default' } }); c.redraw();
   };
   // Nouvelle carte : titre + modèle (celui par défaut de la base est présélectionné). La colonne où l'on crée la carte l'emporte sur le modèle.
-  async function newCardDialog(key, forced) {
-    let tpls = [];
-    try { tpls = await api.get(`/api/pages/${c.page.id}/templates`); } catch { /* sans modèle : création simple */ }
-    const vals = {}, defId = c.page.props?.dw_default_template, input = h('input', { class: 'input', placeholder: 'Titre (facultatif avec un modèle)', autofocus: true });
-    const propBox = h('div', { class: 'create-form' }, createPropFields(c, vals, Object.keys(forced || {})));
-    const sel = h('select', { class: 'input' }, h('option', { value: '' }, 'Aucun modèle (carte vide)'), tpls.map((t) => h('option', { value: t.id, selected: t.id === defId ? true : null }, t.title || 'Sans titre')));
-    if (defId && tpls.some((t) => t.id === defId)) sel.value = defId;
-    const go = async (btn) => {
-      btn.disabled = true;
-      try {
-        const t = tpls.find((x) => x.id === sel.value), title = input.value.trim();
-        const props = { ...vals, ...(forced || {}) }; // la colonne où l'on crée la carte l'emporte sur les propriétés choisies
-        if (t) await c.createFromTemplate(t, { title, props, stay: true });
-        else { const r = await c.createRow(title, props); if (c.schoolDrive()) api.post(`/api/school/pages/${r.id}/folder`).catch(() => {}); }
-        m.close(); c.redraw();
-      } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
-    };
-    const ok = h('button', { class: 'btn primary', onclick: (e) => go(e.currentTarget) }, 'Créer');
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
-    const m = modal(`Nouvelle carte${key ? ` — ${key}` : ''}`, h('div', {}, h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Titre'), input),
-      tpls.length ? h('label', { class: 'btn-field' }, h('span', { class: 'btn-fl' }, 'Modèle'), sel) : h('p', { class: 'muted small' }, 'Aucun modèle dans cette base pour l’instant.'),
-      propBox.children.length ? h('div', {}, h('p', { class: 'muted small' }, 'Propriétés (facultatif)'), propBox) : '',
-      h('div', { class: 'row-end' }, ok)));
-    setTimeout(() => input.focus(), 30);
-  }
+  const newCardDialog = (key, forced) => newItemDialog(c, key ? `Nouvelle carte — ${key}` : 'Nouvelle carte', forced);
   // Clic droit (ou appui long) sur une carte : ouvrir, renommer, déplacer vers une colonne, supprimer.
   async function cardMenu(e, r) {
     e.preventDefault();
@@ -668,7 +671,7 @@ function drawCalendar(root, v, c) {
   const cells = Array.from({ length: daysInGrid }, (_, i) => {
     const d = new Date(gridStart.getTime() + i * 86400000), k = key(d), items = byDay.get(k) || [];
     const cell = h('div', { class: `cal-cell ${d.getUTCMonth() !== cal.m ? 'other' : ''} ${k === today ? 'today' : ''}`, 'data-day': k },
-      h('div', { class: 'cal-num' }, h('span', {}, d.getUTCDate()), editable ? h('button', { class: 'cal-plus', title: 'Ajouter', onclick: async () => { const t = await ask(`Nouvel élément le ${formatDate(k)}`, 'Titre'); if (t === null) return; await c.createRow(t.trim(), { [dp]: { type: 'date', date: { start: k, end: null, time_zone: null } } }); c.redraw(); } }, vi('plus', 13)) : null),
+      h('div', { class: 'cal-num' }, h('span', {}, d.getUTCDate()), editable ? h('button', { class: 'cal-plus', title: 'Ajouter', onclick: () => newItemDialog(c, `Nouvel élément — ${formatDate(k)}`, { [dp]: { type: 'date', date: { start: k, end: null, time_zone: null } } }) }, vi('plus', 13)) : null),
       ...items.slice(0, 3).map((r) => { const el = h('div', { class: 'cal-item', draggable: editable && !r.locked ? 'true' : null, title: r.locked ? 'Page verrouillée' : r.title, onclick: () => c.open(r) }, iconNode(r.icon, 13, 'file-text'), h('span', {}, ttl(r)), legacyDot(r));
         const pb = c.cardProps(v).filter((p) => p !== dp).map((p) => propBadge(schema[p], r.props?.[p])).filter(Boolean); if (pb.length) el.append(h('div', { class: 'cal-props' }, pb));
         const ex = h('div', { class: 'cal-ex muted' }); ex.hidden = true; el.append(ex); c.excerpts().then((m) => { if (m[r.id]) { ex.textContent = m[r.id]; ex.hidden = false; } });

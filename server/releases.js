@@ -10,6 +10,7 @@ export const RELEASES = [
     nouveautes: [
       'Liste des raccourcis clavier : touche « ? » (ou « , » sur un clavier AZERTY), ou F1, hors zone de saisie. Les raccourcis sont classés par catégorie (navigation, écriture, blocs, historique).',
       'Texte sélectionné sur plusieurs blocs : nouveau bouton « liste » dans la barre de mise en forme pour les mettre en liste à puces, numérotée (dans l’ordre de la page) ou à cocher, ou les remettre en texte normal. Le menu « Transformer en… » de la sélection de blocs le permettait déjà.',
+      'Calendrier d’une base de données : le « + » d’un jour ouvre maintenant la même fenêtre que « Nouvelle carte » du Kanban (titre, modèle, propriétés 1, 2, 3… au choix). Le jour cliqué est déjà rempli.',
     ],
     ameliorations: [],
     corrections: [
