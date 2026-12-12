@@ -151,11 +151,13 @@ activityRouter.get('/page/:id', (req, res) => {
     p.visits++; p.seconds += v.seconds; p.last_seen = Math.max(p.last_seen, v.last_seen); people.set(k, p);
   }
   const links = db.prepare('SELECT id,url,created_at FROM tracked_links WHERE page_id=? ORDER BY created_at').all(page.id).map((l) => {
+    try {
     const clicks = db.prepare(`SELECT c.at,c.ip,c.ua,c.user_id,c.via,c.ref,u.name AS user_name,u.email AS user_email FROM link_clicks c LEFT JOIN users u ON u.id=c.user_id WHERE c.link_id=? AND c.at>=? ORDER BY c.at DESC LIMIT 200`).all(l.id, since)
       .map((c) => ({ ...geo(c), device: deviceName(c.ua), who: c.user_id ? (c.user_name || c.user_email) : 'Visiteur (lien public)' }));
     const t = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people, MIN(at) AS first, MAX(at) AS last FROM link_clicks WHERE link_id=?').get(l.id);
     const p = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people FROM link_clicks WHERE link_id=? AND at>=?').get(l.id, since);
     return { ...l, clicks_total: t.n, people_total: t.people, first_click: t.first, last_click: t.last, clicks_period: p.n, people_period: p.people, clicks };
+    } catch (e) { console.error('stats lien', e.message); return { ...l, clicks_total: 0, people_total: 0, first_click: null, last_click: null, clicks_period: 0, people_period: 0, clicks: [] }; } // un lien en défaut ne doit pas empêcher d'afficher la page
   });
   const cm = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(resolved=0 AND parent_id IS NULL),0) AS open_ FROM comments WHERE page_id=?').get(page.id);
   const ver = db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM page_versions WHERE page_id=?').get(page.id);

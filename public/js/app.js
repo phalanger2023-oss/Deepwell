@@ -599,7 +599,7 @@ async function modernizeDialog(page, onDone) {
   const label = (t) => ({ toggle: 'Bloc déroulant', heading_1: 'Titre 1', heading_2: 'Titre 2', heading_3: 'Titre 3', paragraph: 'Texte', callout: 'Encadré', divider: 'Séparateur', button: 'Bouton' }[t] || t);
   const rows = plan.blocks.map((b, i) => h('label', { class: 'arch-row' }, checks[i], h('span', { class: 'muted small' }, label(b.type)), h('span', {}, b.text || '(vide)'), b.size > 1 ? h('span', { class: 'muted small' }, `+ ${b.size - 1} bloc(s) à l’intérieur`) : null));
   const m = modal('Mettre à jour cette page', h('div', {},
-    plan.reference ? h('p', { class: 'arch-ref' }, vi('layout-template', 14), ` La page sera reconstruite selon l’architecture de « ${plan.reference} » : ton contenu est recasé sous les sections du même nom, le reste va dans « À classer » en bas.`) : null,
+    plan.reference ? h('p', { class: 'arch-ref' }, vi('layout-grid', 14), ` La page sera reconstruite selon l’architecture de « ${plan.reference} » : ton contenu est recasé sous les sections du même nom, le reste va dans « À classer » en bas.`) : null,
     h('p', {}, 'Coche ce qui doit être retiré (l’ancienne structure « Original / Modifié » est déjà cochée). Le bouton « Nouvel addendum » est ajouté dans la section Addenda s’il manque. Une version de secours de la page est conservée : tu peux revenir en arrière depuis l’historique.'),
     h('div', { class: 'arch-list' }, rows.length ? rows : h('p', { class: 'muted' }, 'La page est vide.')),
     h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Annuler'),
@@ -1114,7 +1114,7 @@ function pageMenu(anchor, page, role, editable) {
   }
   if (editable && S.settings.dev_mode === '1' && S.pageMap?.get(page.parent_id)?.kind === 'database') {
     items.push({ label: 'Marquer comme à mettre à jour', icon: 'refresh-cw', fn: async () => { try { await api.post(`/api/pages/${page.id}/modernize/unmark`); toast('Carte marquée « à mettre à jour »'); showPage(page.id); } catch (e) { toast(e.message, 'error'); } } });
-    items.push({ label: 'Définir comme architecture de référence', icon: 'layout-template', fn: async () => {
+    items.push({ label: 'Définir comme architecture de référence', icon: 'layout-grid', fn: async () => {
       if (!await confirmBox('Utiliser la structure de cette page (titres, blocs déroulants, séparateurs, boutons) comme modèle pour « Mettre à jour cette page » sur toutes les anciennes pages de cette base ?', 'Définir')) return;
       try { const r = await api.post(`/api/pages/${page.id}/arch-reference`); toast(`Architecture de référence enregistrée (${r.kept} blocs de structure)`); } catch (e) { toast(e.message, 'error'); }
     } });
@@ -1153,7 +1153,7 @@ function pageMenu(anchor, page, role, editable) {
 async function pageStatsDialog(page) {
   let days = 30;
   const body = h('div', { class: 'stats' });
-  const m = modal(`Statistiques — « ${prettify(page.title) || 'Sans titre'} »`, body, { wide: true });
+  const m = modal(`Statistiques — « ${prettify(String(page.title || '')) || 'Sans titre'} »`, body, { wide: true });
   let sortKey = 'recent', open = null;
   const SORTS = { recent: ['Plus récent', (x, y) => (y.last_click || 0) - (x.last_click || 0)], clicks: ['Plus de clics', (x, y) => y.clicks_period - x.clicks_period || (y.last_click || 0) - (x.last_click || 0)],
     people: ['Plus de visiteurs distincts', (x, y) => y.people_period - x.people_period || y.clicks_period - x.clicks_period], first: ['Plus anciennement suivi', (x, y) => x.created_at - y.created_at], none: ['Sans clic d’abord', (x, y) => x.clicks_period - y.clicks_period] };
@@ -1194,18 +1194,20 @@ async function pageStatsDialog(page) {
     const bars = h('div', { class: 'stats-bars', title: 'Consultations par jour' }, st.per_day.map((d) => h('span', { class: 'stats-bar', title: `${new Date(d.day).toLocaleDateString('fr-FR')} : ${d.visits}`, style: `height:${Math.max(2, Math.round((d.visits / max) * 100))}%` })));
     const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
     body.replaceChildren(...[
-      h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' }, h('select', { class: 'input', onchange: (e) => { days = Number(e.target.value); draw(); } }, [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: v === days }, l)))),
+      h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' }, h('select', { class: 'input', onchange: (e) => { days = Number(e.target.value); safeDraw(); } }, [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: v === days }, l)))),
       h('div', { class: 'stats-cards' }, card(st.visits, 'consultations'), card(st.visitors, 'visiteurs distincts'), card(fmtDur(st.seconds), 'temps total'), card(fmtDur(st.avg_seconds), 'temps moyen / visite'), card(st.link_visits, 'via lien public'), card(st.last_visit ? fmtDT(st.last_visit) : '—', 'dernière consultation')),
       bars,
       h('h4', {}, 'Qui consulte'),
       st.people.length ? h('table', { class: 'plain' }, h('tbody', {}, st.people.map((p) => h('tr', {}, h('td', {}, p.who), h('td', { class: 'muted small' }, place(p)), h('td', {}, `${p.visits} visite(s)`), h('td', {}, fmtDur(p.seconds)), h('td', { class: 'muted small' }, fmtDT(p.last_seen)))))) : h('p', { class: 'muted' }, 'Aucune consultation sur la période.'),
-      linksBlock(st),
+      (() => { try { return linksBlock(st); } catch (e) { return h('p', { class: 'muted' }, `Liens suivis indisponibles : ${e.message}`); } })(),
       h('h4', {}, 'Interactions'),
       h('p', {}, `${st.interactions.comments} commentaire(s) dont ${st.interactions.open_threads} fil(s) ouvert(s) · ${st.interactions.versions} version(s) enregistrée(s)${st.interactions.last_edit ? `, dernière le ${fmtDT(st.interactions.last_edit)}` : ''}`),
       st.interactions.editors.length ? h('p', { class: 'muted small' }, 'Modifications par : ', st.interactions.editors.map((e) => `${e.name} (${e.n})`).join(', ')) : null,
       h('p', { class: 'muted small' }, 'La localisation est une estimation à partir de l’adresse IP (base hors-ligne) : pays, région, parfois ville — celle de l’opérateur, pas de la personne.')].filter(Boolean)); // replaceChildren écrirait « null » pour un élément vide
   };
-  try { await draw(); } catch (e) { m.close?.(); throw e; }
+  // en cas d'échec, l'erreur reste affichée dans la fenêtre (au lieu de la fermer sans rien dire)
+  const safeDraw = async () => { try { await draw(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, 'Impossible d’afficher les statistiques de cette page.'), h('pre', { class: 'small', style: 'white-space:pre-wrap' }, String(e?.message || e)), h('button', { class: 'btn small', onclick: safeDraw }, 'Réessayer')); } };
+  await safeDraw();
 }
 
 // ================= partage =================

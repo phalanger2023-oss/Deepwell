@@ -23,6 +23,7 @@ export const RELEASES = [
       'Citations : plus d’espace entre la barre et le texte cité.',
     ],
     corrections: [
+      'Statistiques de la page : si l’affichage échoue, la fenêtre reste ouverte avec le message d’erreur et un bouton « Réessayer » (au lieu de ne rien montrer) ; un lien suivi en défaut n’empêche plus d’afficher le reste. Icône manquante corrigée dans le menu des pages.',
       'Mention de lien au début d’un bloc : la flèche gauche depuis la droite de la mention passe maintenant devant elle (pour écrire avant) au lieu de sauter au bloc du dessus ; il faut un appui de plus pour monter.',
       'Statistiques de la page : cartes de chiffres lisibles (plus de débordement) et fin du « null » affiché quand personne n’a modifié la page.',
       'Menu de mise en forme du texte sélectionné : il suit maintenant la sélection quand on fait défiler la page (et disparaît si la sélection sort de l’écran).',
