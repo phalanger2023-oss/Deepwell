@@ -1090,3 +1090,8 @@ a.web-mention .wm-txt { overflow: hidden; text-overflow: ellipsis; white-space: 
 
 .stats-cards { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); } .stats-cards .st-v { font-size: 18px; } .stats-cards .st-card { min-width: 0; } .stats-cards .st-l { letter-spacing: .02em; font-size: .72em; overflow-wrap: anywhere; } .stats-cards .st-v { overflow-wrap: anywhere; }
 .stats .plain td { overflow-wrap: anywhere; }
+/* une fenêtre ne doit jamais devenir plus large que l'écran à cause de son contenu (longue adresse, tableau…) */
+.modal-back { grid-template-columns: minmax(0, 1fr); } .modal, .modal-body { min-width: 0; max-width: 100%; }
+.stats { min-width: 0; } .stats table.plain { width: 100%; table-layout: fixed; } .stats table.plain td { overflow-wrap: anywhere; word-break: break-word; }
+.lk-row { min-width: 0; } .lk-item { min-width: 0; } .lk-table { table-layout: fixed; width: 100%; }
+.modal.wide .stats { max-height: 72vh; overflow: auto; padding-right: 4px; }
