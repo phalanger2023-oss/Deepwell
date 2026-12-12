@@ -39,6 +39,9 @@ try:
         assert cnt(a) == 1 and cnt(b) == 3, (cnt(a), cnt(b))
         log = open('/tmp/dwt/mock.log').read(); assert 'addParents=' in log and '/copy' in log, log[-800:]
         info = r.get(B + f'/api/school/pages/{b}', headers=H).json(); print([f['name'] for f in info['files']]); assert len(info['files']) == 3
+        ck = r.post(B + f'/api/school/pages/{b}/check', headers=H, data='{}'); print(ck.text()[:400]); assert ck.status == 200
+        j = ck.json(); assert isinstance(j['lost'], list) and isinstance(j['added'], list)
+        assert any(x['name'] in ('copie', 'doc0.pdf') for x in j['lost']), 'fichiers absents du dossier Drive simulé signalés'
         errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto(B + '/#/page/' + b); pg.wait_for_selector('.sf-row', timeout=10000)
         assert pg.locator('.sf-row').count() == 3

@@ -563,6 +563,25 @@ schoolRouter.delete('/files/:fid', wrap(async (req, res) => {
   res.json({ ok: true, synced });
 }));
 
+/** Vérifie le dossier Drive de la fiche : ajoute à la liste les fichiers présents sur Drive mais absents de DeepWell, signale ceux de DeepWell introuvables sur Drive (corbeille ou supprimés). Rien n'est supprimé. */
+schoolRouter.post('/pages/:id/check', wrap(async (req, res) => {
+  const ctx = need(req, req.params.id, 'edit'); needDrive(req);
+  const token = await accessToken(req.user.id), row = await ensureSupportFolder(req.user.id, ctx, token), target = await targetFolder(token, ctx, row, req.params.id, req.user.id);
+  const list = async (trashed) => { let out = [], pt = ''; do {
+    const r = await dcall(token, 'GET', `${API}/files?q=${encodeURIComponent(`'${target}' in parents and trashed=${trashed}`)}&fields=nextPageToken,files(id,name,mimeType,size)&pageSize=200${pt ? `&pageToken=${pt}` : ''}`);
+    out = out.concat(r.files || []); pt = r.nextPageToken || ''; } while (pt); return out; };
+  const live = await list(false), trashed = await list(true), liveIds = new Set(live.map((f) => f.id)), trashedIds = new Set(trashed.map((f) => f.id));
+  const known = db.prepare('SELECT * FROM school_files WHERE page_id=?').all(req.params.id), knownIds = new Set(known.map((f) => f.drive_id));
+  const added = [];
+  for (const f of live) if (f.mimeType !== FOLDER && !knownIds.has(f.id)) { addFile(req.params.id, f, 'upload'); added.push(f.name); }
+  const lost = [];
+  for (const f of known) {
+    if (liveIds.has(f.drive_id) || f.mime === FOLDER) continue;
+    if (f.kind === 'upload' || trashedIds.has(f.drive_id)) lost.push({ id: f.id, name: f.name, trashed: trashedIds.has(f.drive_id) });
+  }
+  res.json({ ok: true, on_drive: live.filter((f) => f.mimeType !== FOLDER).length, in_deepwell: known.length, added, lost, trashed_names: trashed.filter((f) => !known.some((k) => k.drive_id === f.id)).map((f) => f.name).slice(0, 20) });
+}));
+
 /** Autres fiches (chapitres) de la même base scolaire vers lesquelles on peut déplacer ou copier un fichier. */
 schoolRouter.get('/pages/:id/siblings', wrap(async (req, res) => {
   const ctx = need(req, req.params.id, 'edit');

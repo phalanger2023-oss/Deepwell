@@ -13,6 +13,7 @@ export const RELEASES = [
       'Calendrier d’une base : clic droit sur un élément pour l’ouvrir, le renommer, changer sa date, le dupliquer, le déplacer ou le supprimer.',
       'Base scolaire : sur chaque fichier d’une fiche, nouveau bouton « Déplacer ou copier » vers une autre fiche (chapitre) de la même base ; le fichier est aussi déplacé ou copié dans Google Drive.',
       'Liens web (bloc « Marque-page ») : aperçu façon Notion avec le petit logo du site, le titre de la page, sa description et le nom du site. Les informations sont récupérées une fois par le serveur puis gardées dans le bloc.',
+      'Base scolaire : bouton « Vérifier avec Drive » dans les fichiers d’une fiche. Il compare la liste avec le dossier Google Drive, ajoute les fichiers présents sur Drive mais absents de DeepWell, et signale ceux qui sont introuvables ou à la corbeille de Drive (rien n’est supprimé).',
     ],
     ameliorations: [
       'Citations : plus d’espace entre la barre et le texte cité.',

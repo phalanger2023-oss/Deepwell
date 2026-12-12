@@ -67,12 +67,13 @@ export async function mountSchoolFiles(host, page) {
   const list = h('div', { class: 'sf-list' });
   const fileInput = h('input', { type: 'file', multiple: true, hidden: true });
   const addBtn = h('button', { class: 'btn small', onclick: () => fileInput.click() }, vi('upload', 14), 'Ajouter un fichier');
+  const checkBtn = h('button', { class: 'btn small', title: 'Compare la liste avec le dossier Google Drive : ajoute les fichiers manquants dans DeepWell et signale ceux introuvables sur Drive', onclick: () => checkDrive() }, vi('refresh-cw', 14), 'Vérifier avec Drive');
   const zipBtn = h('button', { class: 'btn small', onclick: () => downloadAll() }, vi('download', 14), 'Tout télécharger');
 
   function draw() {
     addBtn.disabled = !!busy || !info.drive_connected; zipBtn.disabled = !!busy;
     zipBtn.hidden = info.is_addendum || !(info.all_files || []).length;
-    addBtn.hidden = !info.editable;
+    addBtn.hidden = !info.editable; checkBtn.hidden = !info.editable || !info.drive_connected; checkBtn.disabled = !!busy;
     status.textContent = busy;
     list.replaceChildren(...(info.files.length ? info.files.map(row) : [h('div', { class: 'muted small' }, info.drive_connected
       ? (info.folder ? 'Aucun fichier pour le moment.' : 'Aucun fichier pour le moment. Le dossier Drive est créé au premier envoi.')
@@ -135,6 +136,17 @@ export async function mountSchoolFiles(host, page) {
     const m = modal(`Déplacer ou copier « ${f.name} »`, h('div', {}, h('p', { class: 'muted small' }, 'Vers quelle fiche (chapitre) ?'), sel,
       h('div', { class: 'row-end', style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: () => go('copy') }, vi('copy', 14), 'Copier'), h('button', { class: 'btn primary', onclick: () => go('move') }, vi('arrow-right', 14), 'Déplacer'))));
   }
+  async function checkDrive() {
+    await run('Vérification avec Drive…', async () => {
+      const r = await api.post(`/api/school/pages/${page.id}/check`);
+      const fresh = await api.get(`/api/school/pages/${page.id}`); info.files = fresh.files; info.all_files = fresh.all_files;
+      const parts = [`${r.on_drive} fichier(s) sur Drive, ${r.in_deepwell + r.added.length} dans DeepWell.`];
+      if (r.added.length) parts.push(`Ajouté(s) : ${r.added.join(', ')}.`);
+      if (r.lost.length) parts.push(`Introuvable(s) sur Drive (corbeille ou supprimés) : ${r.lost.map((x) => x.name).join(', ')}.`);
+      if (r.trashed_names.length) parts.push(`À la corbeille de Drive : ${r.trashed_names.join(', ')}.`);
+      toast(parts.join(' '), r.lost.length ? 'error' : undefined);
+    });
+  }
   async function rename(f) {
     const name = (await ask('Renommer le fichier', 'Nom', f.name))?.trim();
     if (!name || name === f.name) return;
@@ -173,7 +185,7 @@ export async function mountSchoolFiles(host, page) {
   }
 
   host.replaceChildren(h('section', { class: 'sf' },
-    h('div', { class: 'sf-head' }, h('h3', {}, vi('folder', 16), title), status, h('span', { class: 'sf-btns' }, addBtn, zipBtn), fileInput, annInput), list, previewBox));
+    h('div', { class: 'sf-head' }, h('h3', {}, vi('folder', 16), title), status, h('span', { class: 'sf-btns' }, addBtn, checkBtn, zipBtn), fileInput, annInput), list, previewBox));
   draw();
   pollPdm(); // liens PDM déjà en attente à l'ouverture de la page
 }
