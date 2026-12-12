@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS link_clicks(
   id TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES tracked_links(id) ON DELETE CASCADE, at INTEGER NOT NULL, user_id TEXT, actor_key TEXT, ip TEXT, ua TEXT);
 CREATE INDEX IF NOT EXISTS link_clicks_link ON link_clicks(link_id, at);`);
 const cols = new Set(db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name));
+{ const lc = new Set(db.prepare('PRAGMA table_info(link_clicks)').all().map((x) => x.name)); for (const [n, t] of [['via', 'TEXT'], ['ref', 'TEXT']]) if (!lc.has(n)) db.exec(`ALTER TABLE link_clicks ADD COLUMN ${n} ${t}`); } // comment (clic / clic milieu / Ctrl) et depuis quelle page
 for (const [c, t] of [['created_at', 'INTEGER'], ['last_seen', 'INTEGER'], ['ip', 'TEXT'], ['ua', 'TEXT'], ['ttl_ms', 'INTEGER']]) if (!cols.has(c)) db.exec(`ALTER TABLE sessions ADD COLUMN ${c} ${t}`);
 
 export const clientInfo = (req) => ({ ip: String(req.ip || '').slice(0, 64), ua: String(req.headers['user-agent'] || '').slice(0, 300) });

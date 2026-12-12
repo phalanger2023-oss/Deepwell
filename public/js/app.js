@@ -618,18 +618,25 @@ async function loadTracked(pageId) {
 const reportLinkClick = (e) => {
   const a = e.target.closest?.('a[href]'); if (!a || !S.current || !S.tracked?.size || e.button > 1) return;
   const href = a.getAttribute('href'); if (!S.tracked.has(href)) return;
-  api.post('/api/activity/link', { page_id: S.current.id, url: href, token: S.token || undefined }, { keepalive: true }).catch(() => {});
+  api.post('/api/activity/link', { page_id: S.current.id, url: href, via: e.button === 1 ? 'milieu' : (e.ctrlKey || e.metaKey) ? 'ctrl' : e.shiftKey ? 'maj' : e.pointerType === 'touch' ? 'tactile' : 'clic', token: S.token || undefined }, { keepalive: true }).catch(() => {});
 };
 document.addEventListener('click', reportLinkClick, true); document.addEventListener('auxclick', reportLinkClick, true);
 /** Clic droit sur un lien (administrateur) : activer / arrêter le suivi, voir les statistiques. */
-function linkMenu(a, e, page) {
-  if (S.token || S.me?.role !== 'admin') return false;
-  const href = a.getAttribute('href'); if (!href || !/^(https?:|mailto:|tel:|\/|#)/i.test(href)) return false;
-  const on = S.tracked?.has(href);
-  const toggle = async () => { await api.put('/api/admin/activity/links', { page_id: page.id, url: href, on: !on }); await loadTracked(page.id); toast(on ? 'Suivi du lien arrêté' : 'Lien suivi : chaque clic sera enregistré (qui, quand, IP, position)'); };
-  const items = [{ label: on ? 'Arrêter le suivi de ce lien' : 'Suivre les clics sur ce lien', icon: on ? 'eye-off' : 'eye', fn: toggle }, { label: 'Statistiques de la page…', icon: 'chart-bar', fn: () => pageStatsDialog(page) }];
-  const menu = h('div', { class: 'ctx-menu' }, items.map((it) => h('button', { onclick: () => { menu.remove(); Promise.resolve().then(it.fn).catch((err) => toast(err.message, 'error')); } }, vi(it.icon, 16), it.label)));
-  menu.style.left = `${Math.min(e.clientX, innerWidth - 280)}px`; menu.style.top = `${Math.min(e.clientY, innerHeight - 120)}px`;
+function linkMenu(a, e, page, convert = []) {
+  const admin = !S.token && S.me?.role === 'admin';
+  if (!admin && !convert.length) return false;
+  const href = a.getAttribute('href'), items = [];
+  if (convert.length) items.push({ title: 'Transformer le lien en' }, ...convert);
+  if (admin && href && /^(https?:|mailto:|tel:|\/|#)/i.test(href)) {
+    const on = S.tracked?.has(href);
+    const toggle = async () => { await api.put('/api/admin/activity/links', { page_id: page.id, url: href, on: !on }); await loadTracked(page.id); toast(on ? 'Suivi du lien arrêté' : 'Lien suivi : chaque clic sera enregistré (qui, quand, IP). Statistiques : menu ⋯ de la page.'); };
+    if (items.length) items.push({ sep: true });
+    items.push({ label: on ? 'Arrêter le suivi de ce lien' : 'Suivre les clics sur ce lien', icon: on ? 'eye-off' : 'eye', fn: toggle }, { label: 'Statistiques de la page…', icon: 'chart-bar', fn: () => pageStatsDialog(page) });
+  }
+  if (!items.length) return false;
+  const menu = h('div', { class: 'ctx-menu' }, items.map((it) => it.sep ? h('div', { class: 'bm-sep' }) : it.title ? h('div', { class: 'bm-title' }, it.title)
+    : h('button', { class: it.on ? 'on' : '', onclick: () => { menu.remove(); Promise.resolve().then(it.fn).catch((err) => toast(err.message, 'error')); } }, vi(it.icon, 16), it.label)));
+  menu.style.left = `${Math.min(e.clientX, innerWidth - 300)}px`; menu.style.top = `${Math.min(e.clientY, innerHeight - 40 * items.length - 20)}px`;
   document.body.append(menu); autoClose(menu);
   return true;
 }
@@ -797,7 +804,7 @@ async function showPage(id) {
       commentBlock: S.token ? null : (blockId, label, quote, anchor) => showComments(page, role, { block_id: blockId, label, quote, anchor }),
       openComments: (blockId, cid) => showComments(page, role, null, cid),
       rightClickMode: () => store.get('dw_ctx_mode', 'deepwell'),
-      linkMenu: (a, e) => linkMenu(a, e, page),
+      linkMenu: (a, e, convert) => linkMenu(a, e, page, convert),
       userName: () => S.me?.name || S.me?.email || '',
       setPageIcons: async (ids, icon) => { for (const pid of ids) { try { await api.patch(`/api/pages/${pid}`, { icon: icon || null }); } catch (e) { toast(e.message, 'error'); } } await refreshTree(); },
       pageTitle: () => prettify(page.title) || '',
@@ -1147,8 +1154,41 @@ async function pageStatsDialog(page) {
   let days = 30;
   const body = h('div', { class: 'stats' });
   const m = modal(`Statistiques — « ${prettify(page.title) || 'Sans titre'} »`, body, { wide: true });
+  let sortKey = 'recent', open = null;
+  const SORTS = { recent: ['Plus récent', (x, y) => (y.last_click || 0) - (x.last_click || 0)], clicks: ['Plus de clics', (x, y) => y.clicks_period - x.clicks_period || (y.last_click || 0) - (x.last_click || 0)],
+    people: ['Plus de visiteurs distincts', (x, y) => y.people_period - x.people_period || y.clicks_period - x.clicks_period], first: ['Plus anciennement suivi', (x, y) => x.created_at - y.created_at], none: ['Sans clic d’abord', (x, y) => x.clicks_period - y.clicks_period] };
+  const HOW = { clic: 'clic', milieu: 'clic molette (nouvel onglet)', ctrl: 'Ctrl+clic (nouvel onglet)', maj: 'Maj+clic (nouvelle fenêtre)', tactile: 'toucher' };
   const draw = async () => {
     const st = await api.get(`/api/admin/activity/page/${page.id}?days=${days}`);
+    const linksBlock = (st) => {
+      const list = [...st.links].sort(SORTS[sortKey][1]);
+      const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
+      const row = (l) => {
+        const isOpen = open === l.id;
+        const head = h('button', { class: `lk-row ${isOpen ? 'open' : ''}`, type: 'button', 'aria-expanded': String(isOpen), onclick: () => { open = isOpen ? null : l.id; draw(); } },
+          h('span', { class: 'lk-url', title: l.url }, l.url),
+          h('span', { class: 'lk-n', title: `Clics sur la période (total : ${l.clicks_total})` }, h('b', {}, l.clicks_period), ' clic' + (l.clicks_period > 1 ? 's' : '')),
+          h('span', { class: 'lk-n', title: 'Visiteurs distincts sur la période' }, h('b', {}, l.people_period), ' visiteur' + (l.people_period > 1 ? 's' : '')),
+          h('span', { class: 'lk-last muted small' }, l.last_click ? `dernier : ${fmtDT(l.last_click)}` : 'jamais cliqué'));
+        if (!isOpen) return h('div', { class: 'lk-item' }, head);
+        const detail = h('div', { class: 'lk-detail' },
+          h('p', { class: 'muted small' }, `Suivi depuis le ${fmtDT(l.created_at)} · ${l.clicks_total} clic(s) au total par ${l.people_total} visiteur(s) distinct(s)${l.first_click ? ` · premier clic le ${fmtDT(l.first_click)}` : ''}`),
+          l.clicks.length ? h('table', { class: 'plain lk-table' },
+            h('thead', {}, h('tr', {}, ['Quand', 'Qui', 'Comment', 'Depuis où'].map((t) => h('th', {}, t)))),
+            h('tbody', {}, l.clicks.map((c) => h('tr', {}, h('td', { class: 'small' }, fmtDT(c.at)), h('td', {}, c.who),
+              h('td', { class: 'small' }, `${HOW[c.via] || 'clic'}${c.device ? ` · ${c.device}` : ''}${c.ref === 'lien public' ? ' · via le lien public' : ''}`), h('td', { class: 'muted small' }, place(c))))))
+            : h('p', { class: 'muted' }, 'Aucun clic sur cette période.'),
+          h('p', { class: 'muted small' }, 'Le « pourquoi » d’un clic n’est pas connu : seuls le moment, la personne, le geste, l’appareil et la localisation approximative sont enregistrés.'),
+          h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' },
+            h('a', { class: 'btn small', href: l.url, target: '_blank', rel: 'noopener' }, 'Ouvrir le lien'),
+            h('button', { class: 'btn small', onclick: async () => { await api.put('/api/admin/activity/links', { page_id: page.id, url: l.url, on: false }); loadTracked(page.id); open = null; draw(); } }, 'Arrêter le suivi')));
+        return h('div', { class: 'lk-item' }, head, detail);
+      };
+      return h('div', { class: 'lk-block' },
+        h('div', { class: 'lk-head' }, h('h4', {}, `Liens suivis (${st.links.length})`),
+          st.links.length > 1 ? h('label', { class: 'muted small' }, 'Trier : ', h('select', { class: 'input narrow', onchange: (e) => { sortKey = e.target.value; draw(); } }, Object.entries(SORTS).map(([k, v]) => h('option', { value: k, selected: k === sortKey }, v[0])))) : null),
+        list.length ? list.map(row) : h('p', { class: 'muted' }, 'Aucun lien suivi. Clic droit sur un lien de la page → « Suivre les clics sur ce lien ».'));
+    };
     const card = (v, l) => h('div', { class: 'st-card' }, h('div', { class: 'st-v' }, v), h('div', { class: 'st-l muted small' }, l));
     const max = Math.max(1, ...st.per_day.map((d) => d.visits));
     const bars = h('div', { class: 'stats-bars', title: 'Consultations par jour' }, st.per_day.map((d) => h('span', { class: 'stats-bar', title: `${new Date(d.day).toLocaleDateString('fr-FR')} : ${d.visits}`, style: `height:${Math.max(2, Math.round((d.visits / max) * 100))}%` })));
@@ -1159,11 +1199,7 @@ async function pageStatsDialog(page) {
       bars,
       h('h4', {}, 'Qui consulte'),
       st.people.length ? h('table', { class: 'plain' }, h('tbody', {}, st.people.map((p) => h('tr', {}, h('td', {}, p.who), h('td', { class: 'muted small' }, place(p)), h('td', {}, `${p.visits} visite(s)`), h('td', {}, fmtDur(p.seconds)), h('td', { class: 'muted small' }, fmtDT(p.last_seen)))))) : h('p', { class: 'muted' }, 'Aucune consultation sur la période.'),
-      h('h4', {}, 'Liens suivis'),
-      st.links.length ? st.links.map((l) => h('details', { class: 'limits' }, h('summary', {}, h('b', {}, `${l.clicks_total} clic(s)`), ' — ', h('span', { class: 'muted' }, l.url)),
-        l.clicks.length ? h('table', { class: 'plain' }, h('tbody', {}, l.clicks.map((c) => h('tr', {}, h('td', { class: 'muted small' }, fmtDT(c.at)), h('td', {}, c.who), h('td', { class: 'muted small' }, place(c)), h('td', { class: 'muted small' }, c.device))))) : h('p', { class: 'muted' }, 'Aucun clic sur la période.'),
-        h('button', { class: 'btn small', onclick: async () => { await api.put('/api/admin/activity/links', { page_id: page.id, url: l.url, on: false }); loadTracked(page.id); draw(); } }, 'Arrêter le suivi')))
-        : h('p', { class: 'muted' }, 'Aucun lien suivi. Clic droit sur un lien de la page → « Suivre les clics sur ce lien ».'),
+      linksBlock(st),
       h('h4', {}, 'Interactions'),
       h('p', {}, `${st.interactions.comments} commentaire(s) dont ${st.interactions.open_threads} fil(s) ouvert(s) · ${st.interactions.versions} version(s) enregistrée(s)${st.interactions.last_edit ? `, dernière le ${fmtDT(st.interactions.last_edit)}` : ''}`),
       st.interactions.editors.length ? h('p', { class: 'muted small' }, 'Modifications par : ', st.interactions.editors.map((e) => `${e.name} (${e.n})`).join(', ')) : null,

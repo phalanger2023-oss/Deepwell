@@ -1225,8 +1225,35 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   // (copier/coller, suggestions d'orthographe) ; un réglage personnel permet aussi de le conserver partout.
   host.addEventListener('contextmenu', (e) => { // clic droit sur un lien : suivi des clics (administrateur)
     const a = e.target.closest?.('a[href]');
-    if (a && !e.shiftKey && !(editable && a.matches('.page-link[data-kind="child_page"]')) && hooks.linkMenu?.(a, e)) { e.preventDefault(); e.stopPropagation(); }
+    if (a && !e.shiftKey && !(editable && a.matches('.page-link[data-kind="child_page"]')) && hooks.linkMenu?.(a, e, linkConvertItems(a))) { e.preventDefault(); e.stopPropagation(); }
   }, true);
+  /** Clic droit sur un lien : le transformer en mention, lien nommé, texte, marque-page ou intégration. */
+  function linkConvertItems(a) {
+    const el = editable && a.closest('.txt'), href = a.getAttribute('href') || '';
+    if (!el || !host.contains(el) || a.closest('.drive-card, .file-card, .bookmark, .toc-item') || a.matches('.page-link, .atom-mention, .atom-page')) return [];
+    const node = nodeOf(el); if (!node || !/^https?:/i.test(href)) return [];
+    const changed_ = () => el.dispatchEvent(new Event('input', { bubbles: true }));
+    const label = (a.textContent || '').replace(/\u200b/g, '').trim() || href;
+    let hostName = href; try { hostName = new URL(href).hostname.replace(/^www\./, ''); } catch {}
+    const chip = (text) => asHtml({ type: 'text', text: { content: text, link: { url: href } }, plain_text: text, annotations: { ...rtAnn }, href });
+    const blockAfter = (type) => {
+      a.nextSibling?.nodeType === 3 && (a.nextSibling.data = a.nextSibling.data.replace(/^[\u00a0 ]/, ''));
+      a.remove(); node.content.rich_text = htmlToRt(el);
+      const nb = newBlock(type, { url: href, caption: [] });
+      const empty = node.type === 'paragraph' && !rtPlain(node.content.rich_text) && !(node.children || []).length;
+      if (empty) { const i = info(node.id); i.arr.splice(i.i, 1, nb); } else insertAfter(node.id, nb);
+      render({ id: nb.id }); changed();
+    };
+    const isMention = a.classList.contains('atom-weblink');
+    return [
+      { label: 'Mention (logo + titre)', icon: 'at-sign', on: isMention, fn: () => { a.replaceWith(chip(href)); changed_(); } },
+      { label: `Lien nommé (« ${hostName} »)`, icon: 'link', fn: () => { a.replaceWith(chip(hostName)); changed_(); } },
+      { label: 'Texte brut (adresse non cliquable)', icon: 'type', fn: () => { a.replaceWith(document.createTextNode(href)); changed_(); } },
+      { label: 'Texte seul (retirer le lien)', icon: 'eraser', fn: () => { a.replaceWith(document.createTextNode(isMention ? hostName : label)); changed_(); } },
+      { label: 'Marque-page (carte)', icon: 'bookmark', fn: () => blockAfter('bookmark') },
+      { label: 'Intégration', icon: 'globe', fn: () => blockAfter('embed') },
+    ];
+  }
   host.addEventListener('contextmenu', (e) => {
     if (!editable || e.shiftKey || e.ctrlKey || hooks.rightClickMode?.() === 'native' || isControl(e.target)) return;
     const sel = getSelection();

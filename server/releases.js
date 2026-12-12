@@ -8,6 +8,8 @@ export const RELEASES = [
   {
     version: '3.1.3', date: '2026-12-12',
     nouveautes: [
+      'Clic droit sur un lien web d’une page : transformer en mention (logo + titre), lien nommé (nom du site), texte brut, texte seul, marque-page ou intégration.',
+      'Statistiques de la page → Liens suivis : liste triable (plus récent, plus de clics, plus de visiteurs distincts…) avec clics, visiteurs et dernier clic ; un clic sur un lien détaille chaque passage (quand, qui, comment — clic, Ctrl+clic, molette, appareil —, d’où).',
       'Signalements : « Copier pour Claude » supprime maintenant automatiquement de la liste les signalements copiés (case à cocher pour désactiver).',
       'Couleur du texte et surlignage : petit menu façon Notion (grille de pastilles « A » et de carrés, rappel de la dernière couleur utilisée) au lieu d’une longue liste.',
       'Calendrier d’une base : clic droit sur un élément pour l’ouvrir, le renommer, changer sa date, le dupliquer, le déplacer ou le supprimer.',

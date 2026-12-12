@@ -115,14 +115,15 @@ pingRouter.get('/links', (req, res) => {
 });
 /** Un clic sur un lien suivi (qui, quand, d'où). */
 pingRouter.post('/link', (req, res) => {
-  const { page_id: pageId, url, token } = req.body || {};
+  const { page_id: pageId, url, token, via } = req.body || {};
   const u = cleanUrl(url), tk = typeof token === 'string' && token.length < 200 ? token : null;
   if (typeof pageId !== 'string' || !u || !accessFor(req.user, pageId, tk)) return res.json({ ok: false });
   const link = db.prepare('SELECT id FROM tracked_links WHERE page_id=? AND url=?').get(pageId, u);
   if (!link) return res.json({ ok: false });
   const { ip, ua } = clientInfo(req), viaLink = !req.user || (!!tk && !accessFor(req.user, pageId, null));
-  db.prepare('INSERT INTO link_clicks(id,link_id,at,user_id,actor_key,ip,ua) VALUES(?,?,?,?,?,?,?)')
-    .run(uid(), link.id, now(), viaLink ? null : req.user.id, viaLink ? `l:${sha(`${ip}|${ua}`)}` : `u:${req.user.id}`, ip, ua);
+  const how = ['clic', 'milieu', 'ctrl', 'maj', 'tactile'].includes(via) ? via : 'clic';
+  db.prepare('INSERT INTO link_clicks(id,link_id,at,user_id,actor_key,ip,ua,via,ref) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(uid(), link.id, now(), viaLink ? null : req.user.id, viaLink ? `l:${sha(`${ip}|${ua}`)}` : `u:${req.user.id}`, ip, ua, how, viaLink ? 'lien public' : 'compte');
   res.json({ ok: true });
 });
 /** Activer / désactiver le suivi d'un lien (administrateur). */
@@ -150,9 +151,11 @@ activityRouter.get('/page/:id', (req, res) => {
     p.visits++; p.seconds += v.seconds; p.last_seen = Math.max(p.last_seen, v.last_seen); people.set(k, p);
   }
   const links = db.prepare('SELECT id,url,created_at FROM tracked_links WHERE page_id=? ORDER BY created_at').all(page.id).map((l) => {
-    const clicks = db.prepare(`SELECT c.at,c.ip,c.ua,c.user_id,u.name AS user_name,u.email AS user_email FROM link_clicks c LEFT JOIN users u ON u.id=c.user_id WHERE c.link_id=? AND c.at>=? ORDER BY c.at DESC LIMIT 200`).all(l.id, since)
+    const clicks = db.prepare(`SELECT c.at,c.ip,c.ua,c.user_id,c.via,c.ref,u.name AS user_name,u.email AS user_email FROM link_clicks c LEFT JOIN users u ON u.id=c.user_id WHERE c.link_id=? AND c.at>=? ORDER BY c.at DESC LIMIT 200`).all(l.id, since)
       .map((c) => ({ ...geo(c), device: deviceName(c.ua), who: c.user_id ? (c.user_name || c.user_email) : 'Visiteur (lien public)' }));
-    return { ...l, clicks_total: db.prepare('SELECT COUNT(*) AS n FROM link_clicks WHERE link_id=?').get(l.id).n, clicks };
+    const t = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people, MIN(at) AS first, MAX(at) AS last FROM link_clicks WHERE link_id=?').get(l.id);
+    const p = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people FROM link_clicks WHERE link_id=? AND at>=?').get(l.id, since);
+    return { ...l, clicks_total: t.n, people_total: t.people, first_click: t.first, last_click: t.last, clicks_period: p.n, people_period: p.people, clicks };
   });
   const cm = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(resolved=0 AND parent_id IS NULL),0) AS open_ FROM comments WHERE page_id=?').get(page.id);
   const ver = db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM page_versions WHERE page_id=?').get(page.id);
