@@ -6,6 +6,18 @@
  */
 export const RELEASES = [
   {
+    version: '3.1.3', date: '2026-12-12',
+    nouveautes: [
+      'Signalements : « Copier pour Claude » supprime maintenant automatiquement de la liste les signalements copiés (case à cocher pour désactiver).',
+      'Couleur du texte et surlignage : petit menu façon Notion (grille de pastilles « A » et de carrés, rappel de la dernière couleur utilisée) au lieu d’une longue liste.',
+      'Calendrier d’une base : clic droit sur un élément pour l’ouvrir, le renommer, changer sa date, le dupliquer, le déplacer ou le supprimer.',
+    ],
+    ameliorations: [
+      'Citations : plus d’espace entre la barre et le texte cité.',
+    ],
+    corrections: [],
+  },
+  {
     version: '3.1.2', date: '2026-12-07',
     nouveautes: [
       'Liste des raccourcis clavier : touche « ? » (ou « , » sur un clavier AZERTY), ou F1, hors zone de saisie. Les raccourcis sont classés par catégorie (navigation, écriture, blocs, historique).',

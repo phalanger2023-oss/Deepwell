@@ -1325,14 +1325,23 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   const onDocDown = (e) => { if (!pop.hidden && !pop.contains(e.target) && !bar.contains(e.target)) pop.hidden = true; };
   document.addEventListener('mousedown', onDocDown);
   const popItem = (inner, onPick) => h('button', { class: 'fp-item', onmousedown: (e) => { e.preventDefault(); onPick(); pop.hidden = true; } }, inner);
-  const colorPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Couleur du texte'),
-    Object.keys(COLOR_NAMES).map((n) => popItem([swatch(n, 'text'), COLOR_NAMES[n]], () => applyInline('c', n))),
-    h('div', { class: 'bm-title' }, 'Surlignage'),
-    Object.keys(COLOR_NAMES).filter((n) => n !== 'default').map((n) => popItem([swatch(n, 'bg'), COLOR_NAMES[n]], () => applyInline('c', n + '_background'))),
-    popItem([swatch('default', 'bg'), 'Retirer le surlignage'], () => applyInline('c', 'default')),
-    h('div', { class: 'bm-title' }, 'REDACTED'),
-    popItem([h('span', { class: 'sw sw-redact' }, ' '), 'REDACTED — barre noire'], () => applyInline('c', 'redacted')),
-    popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'REDACTED — avec étiquette'], () => applyInline('c', 'expunged')));
+  // Petit menu façon Notion : dernière couleur utilisée, puis une grille de « A » (texte) et une grille de carrés (surlignage)
+  const LAST_KEY = 'dw_last_color';
+  const lastColor = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { return null; } };
+  const pickColor = (name, kind) => { try { localStorage.setItem(LAST_KEY, JSON.stringify({ name, kind })); } catch { /* sans mémoire */ } applyInline('c', kind === 'bg' && name !== 'default' ? name + '_background' : name); };
+  const colorPop = () => {
+    const names = Object.keys(COLOR_NAMES), last = lastColor();
+    const tile = (n, kind) => h('button', { class: 'cp-tile', title: kind === 'bg' ? (n === 'default' ? 'Sans surlignage' : `Surlignage ${COLOR_NAMES[n].toLowerCase()}`) : `Texte ${COLOR_NAMES[n].toLowerCase()}`, 'aria-label': COLOR_NAMES[n],
+      onmousedown: (e) => { e.preventDefault(); pickColor(n, kind); pop.hidden = true; } }, swatch(n, kind));
+    return h('div', { class: 'cp' },
+      last && COLOR_NAMES[last.name] ? [h('div', { class: 'bm-title' }, 'Dernière couleur utilisée'),
+        h('button', { class: 'fp-item cp-last', onmousedown: (e) => { e.preventDefault(); pickColor(last.name, last.kind); pop.hidden = true; } }, swatch(last.name, last.kind), last.kind === 'bg' ? `Surlignage ${COLOR_NAMES[last.name].toLowerCase()}` : `Texte ${COLOR_NAMES[last.name].toLowerCase()}`)] : null,
+      h('div', { class: 'bm-title' }, 'Couleur du texte'), h('div', { class: 'cp-grid' }, names.map((n) => tile(n, 'text'))),
+      h('div', { class: 'bm-title' }, 'Surlignage'), h('div', { class: 'cp-grid' }, names.map((n) => tile(n, 'bg'))),
+      h('div', { class: 'bm-title' }, 'REDACTED'),
+      popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Barre noire'], () => applyInline('c', 'redacted')),
+      popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'Barre noire avec étiquette'], () => applyInline('c', 'expunged')));
+  };
   const fontPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Police du texte sélectionné'),
     [['default', 'Par défaut'], ['serif', 'Serif'], ['mono', 'Monospace']].map(([v, l]) => popItem([h('span', { class: `sw sw-font ff-${v}` }, 'Ag'), l], () => applyInline('f', v))));
   /** Met en liste (puces, numérotée, à faire) ou en texte tous les blocs de texte touchés par la sélection ; la numérotation suit l'ordre de la page. */

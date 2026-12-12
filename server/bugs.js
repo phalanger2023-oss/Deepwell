@@ -47,6 +47,13 @@ bugsRouter.patch('/:id', requireAuth, requireAdmin, (req, res) => {
   if (!STATUS.has(req.body?.status)) return res.status(400).json({ error: 'Statut invalide' });
   db.prepare('UPDATE bug_reports SET status=? WHERE id=?').run(req.body.status, req.params.id); res.json({ ok: true });
 });
+/** Supprime d'un coup les signalements déjà copiés vers Claude (ids reçus du client, 200 au plus). */
+bugsRouter.post('/delete-many', requireAuth, requireAdmin, (req, res) => {
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).filter((x) => typeof x === 'string').slice(0, 200);
+  const del = db.prepare('DELETE FROM bug_reports WHERE id=?'); let n = 0;
+  for (const id of ids) n += Number(del.run(id).changes);
+  res.json({ ok: true, deleted: n });
+});
 bugsRouter.delete('/:id', requireAuth, requireAdmin, (req, res) => { db.prepare('DELETE FROM bug_reports WHERE id=?').run(req.params.id); res.json({ ok: true }); });
 
 /** Côté PDM (serveur à serveur) */

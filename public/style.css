@@ -1051,3 +1051,13 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .sc-row > span:last-child { text-align: right; }
 
 .fp-ico { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; font-size: 13px; color: var(--muted); }
+
+.fmt-pop:has(.cp) { width: 214px; }
+.cp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 2px 2px 6px; }
+.cp-tile { display: flex; align-items: center; justify-content: center; padding: 3px; border: 0; background: none; border-radius: 6px; cursor: pointer; }
+.cp-tile:hover { background: var(--hover); }
+.cp-tile .sw { width: 28px; height: 28px; font-size: 15px; }
+.cp-last { gap: 10px; }
+/* Citation : plus d'air entre la barre et le texte */
+.t-quote .row { padding-left: 22px; }
+#print-root .t-quote .row { padding-left: 14pt; }

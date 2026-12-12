@@ -1274,6 +1274,7 @@ async function tabBug(p) {
 async function tabReports(p) {
   const st = h('select', { class: 'input' }, [['open', 'Ouverts'], ['fixed', 'Corrigés'], ['wontfix', 'Ignorés'], ['', 'Tous']].map(([v, l]) => h('option', { value: v }, l)));
   const box = h('div', {});
+  const autoDel = h('input', { type: 'checkbox', checked: localStorage.getItem('dw_bug_autodel') !== '0' ? true : null, onchange: (e) => localStorage.setItem('dw_bug_autodel', e.target.checked ? '1' : '0') });
   const draw = async () => {
     const { reports } = await api.get('/api/bugs' + (st.value ? '?status=' + st.value : ''));
     box.replaceChildren(...(reports.length ? reports.map((r) => h('div', { class: 'set-section', 'data-bug': r.id },
@@ -1285,7 +1286,14 @@ async function tabReports(p) {
   };
   st.onchange = draw;
   p.append(section('Signalements', 'Boîte de réception des bugs. « Copier pour Claude » met un résumé structuré dans le presse-papiers.', st,
-    h('button', { class: 'btn', onclick: async () => { const r = await fetch('/api/bugs/export.md' + (st.value ? '?status=' + st.value : '')); await navigator.clipboard.writeText(await r.text()); toast('Copié : collez-le dans la conversation avec Claude'); } }, 'Copier pour Claude'),
+    h('button', { class: 'btn', onclick: async () => {
+      const r = await fetch('/api/bugs/export.md' + (st.value ? '?status=' + st.value : '')), md = await r.text();
+      await navigator.clipboard.writeText(md);
+      const ids = [...md.matchAll(/^- id : (\S+)$/gm)].map((m) => m[1]);
+      if (autoDel.checked && ids.length) { await api.post('/api/bugs/delete-many', { ids }); await draw(); toast(`Copié et supprimé de la liste (${ids.length}) : collez-le dans la conversation avec Claude`); }
+      else toast('Copié : collez-le dans la conversation avec Claude');
+    } }, 'Copier pour Claude'),
+    h('label', { class: 'row-gap small' }, autoDel, ' Supprimer les signalements une fois copiés'),
     h('a', { class: 'btn', href: '/api/bugs/export.md?status=open', download: 'bugs.md' }, 'Télécharger (.md)')), box);
   await draw();
 }

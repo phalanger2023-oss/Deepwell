@@ -281,7 +281,7 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
   let exProm = null; const excerpts = () => (exProm ||= api.get(`/api/pages/${page.id}/excerpts`).catch(() => ({})));
   const cal = {}; // état de navigation du calendrier (non enregistré)
   /** Menu clic droit d'une ligne (liste, galerie, tableau) : ouvrir, renommer, verrouiller avec un code, supprimer. */
-  async function rowMenu(e, r) {
+  async function rowMenu(e, r, extra) {
     e.preventDefault(); e.stopPropagation();
     const x = e.clientX, y = e.clientY;
     const { popMenu } = await import('./menus.js');
@@ -295,6 +295,7 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
         const n = await ask('Renommer', 'Titre', r.title || ''); if (n === null || !n.trim() || n.trim() === r.title) return;
         await commitRow(r, tk, { type: 'title', title: plainRt(n.trim()) }); draw();
       } } : null,
+      ...(extra || []),
       { label: 'Copier le lien', icon: 'link-2', fn: async () => { try { await navigator.clipboard.writeText(`${location.origin}/#/page/${r.id}`); toast('Lien copié'); } catch { toast('Copie impossible', 'error'); } } },
       editable ? { label: 'Dupliquer la ligne', icon: 'copy', fn: async () => { try { await api.post(`/api/pages/${r.id}/duplicate`); toast('Ligne dupliquée'); window.dispatchEvent(new Event('dw-refresh-page')); } catch (err) { toast(err.message, 'error'); } } } : null,
       editable ? { label: 'Enregistrer comme modèle', icon: 'copy', fn: async () => { try { await (await import('./templates.js')).templateFromRow(page, r); } catch (err) { toast(err.message, 'error'); } } } : null,
@@ -675,6 +676,11 @@ function drawCalendar(root, v, c) {
       ...items.slice(0, 3).map((r) => { const el = h('div', { class: 'cal-item', draggable: editable && !r.locked ? 'true' : null, title: r.locked ? 'Page verrouillée' : r.title, onclick: () => c.open(r) }, iconNode(r.icon, 13, 'file-text'), h('span', {}, ttl(r)), legacyDot(r));
         const pb = c.cardProps(v).filter((p) => p !== dp).map((p) => propBadge(schema[p], r.props?.[p])).filter(Boolean); if (pb.length) el.append(h('div', { class: 'cal-props' }, pb));
         const ex = h('div', { class: 'cal-ex muted' }); ex.hidden = true; el.append(ex); c.excerpts().then((m) => { if (m[r.id]) { ex.textContent = m[r.id]; ex.hidden = false; } });
+        el.addEventListener('contextmenu', (e) => { if (e.sourceCapabilities?.firesTouchEvents || el.classList.contains('dragging')) { e.preventDefault(); return; }
+          c.rowMenu(e, r, editable && !r.locked ? [{ label: 'Changer la date…', icon: 'calendar', fn: async () => {
+            const cur = dayOf(r.props?.[dp]?.date?.start) || k, n = await ask('Changer la date', 'Nouvelle date (AAAA-MM-JJ)', cur);
+            if (n === null) return; const v = n.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T12:00:00Z`))) { toast('Date invalide : utilisez AAAA-MM-JJ', 'error'); return; }
+            await moveDate(r.id, v); toast('Date modifiée'); } }] : null); });
         el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/dw-row', r.id); e.dataTransfer.effectAllowed = 'move'; }); return el; }),
       items.length > 3 ? h('div', { class: 'cal-more muted small' }, `+ ${items.length - 3} autre${items.length - 3 > 1 ? 's' : ''}`) : null);
     cell.addEventListener('dragover', (e) => { if (editable && e.dataTransfer.types.includes('text/dw-row')) { e.preventDefault(); cell.classList.add('over'); } });
