@@ -7,7 +7,7 @@ import { h, esc, uuid, safeUrl, ask, askCode, toast, $$, scrollToEl } from './ut
 import { lockText, unlockText, redactedItem } from './redact.js';
 import { DW_CLASSES, classItem } from './dwclasses.js';
 import { equationBlock } from './math.js';
-import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass } from './richtext.js';
+import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass, endsWithAtom, startsWithAtom } from './richtext.js';
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
 import { iconNode, vi, ICON_COLORS, kindIcon, parseIcon, pickIcon } from './icons.js';
 import { popMenu } from './menus.js';
@@ -247,6 +247,17 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     cmTip.hidden = false; cmTip.style.left = `${Math.min(e.clientX + 12, innerWidth - 300)}px`; cmTip.style.top = `${e.clientY + 18}px`;
   });
   host.addEventListener('mouseleave', () => { cmTip.hidden = true; });
+  // Bord gauche / droit d'une pastille (lien, mention) : place le curseur juste avant / après au lieu d'ouvrir le lien.
+  // Sans cela, un bloc qui commence par un lien n'offre aucun endroit où cliquer pour écrire devant.
+  host.addEventListener('mousedown', (e) => {
+    if (!editable || e.button !== 0) return;
+    const a = e.target.closest?.('a[href]'); if (!a || !host.contains(a) || a.closest('.drive-card, .file-card, .bookmark')) return;
+    const r = a.getBoundingClientRect(), edge = Math.min(8, r.width / 3);
+    const left = e.clientX - r.left <= edge, right = r.right - e.clientX <= edge; if (!left && !right) return;
+    const rg = document.createRange(); if (left) rg.setStartBefore(a); else rg.setStartAfter(a); rg.collapse(true);
+    e.preventDefault(); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+    host.dataset.edgeClick = '1'; setTimeout(() => { delete host.dataset.edgeClick; }, 400); // le clic qui suit ne doit pas ouvrir le lien
+  });
   host.addEventListener('click', () => {
     const s = getSelection(); if (!s.rangeCount || !s.isCollapsed || !markRanges.length) return;
     const hit = markRanges.find((x) => { try { return x.rg.isPointInRange(s.anchorNode, s.anchorOffset); } catch { return false; } });
@@ -299,9 +310,9 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const rt = node.content[field] || [], empty = !rtPlain(rt) && !rt.some((r) => r.type !== 'text');
     // <br> : un bloc vide dans une zone d'édition partagée ne peut pas recevoir le curseur sans contenu.
     // ​ après un atome final (mention) : permet de placer le curseur après lui.
-    const tail = rt.length && rt.at(-1).type !== 'text' ? '​' : '';
+    const tail = endsWithAtom(rt) ? '​' : '';
     // un fond coloré est déjà porté par la ligne du bloc (.row) : le répéter sur le texte dessinait un second cadre gris dans les callouts
-    const el = h('div', { class: `txt ${cls} ${String(node.content.color || '').endsWith('_background') ? '' : colorClass(node.content.color)} ${node.content.dw_font ? `ff-${String(node.content.dw_font).replace(/[^a-z]/g, '')}` : ''} ${empty ? 'is-empty' : ''}`, html: empty ? (editable ? '<br>' : '') : rtToHtml(rt) + tail, 'data-ph': ph, 'data-field': field });
+    const el = h('div', { class: `txt ${cls} ${String(node.content.color || '').endsWith('_background') ? '' : colorClass(node.content.color)} ${node.content.dw_font ? `ff-${String(node.content.dw_font).replace(/[^a-z]/g, '')}` : ''} ${empty ? 'is-empty' : ''}`, html: empty ? (editable ? '<br>' : '') : (editable && startsWithAtom(rt) ? '\u200b' : '') + rtToHtml(rt) + tail, 'data-ph': ph, 'data-field': field });
     return el; // pas de contenteditable propre : le bloc fait partie de la zone d'édition unique
   };
   const fileUrl = (c) => safeUrl(c?.external?.url || c?.file?.url || '');
@@ -1133,7 +1144,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const rg = curRange(), had = !!rg && !rg.collapsed;
     if (had) document.execCommand('createLink', false, url);
     else document.execCommand('insertHTML', false, `<a data-new="1" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>&nbsp;`);
-    const a = had ? [...el.querySelectorAll('a')].find((x) => x.getAttribute('href') === url) : el.querySelector('a[data-new]');
+    let a = had ? [...el.querySelectorAll('a')].find((x) => x.getAttribute('href') === url) : el.querySelector('a[data-new]');
     if (!a) { el.dispatchEvent(new Event('input', { bubbles: true })); return; }
     a.removeAttribute('data-new'); if (had) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1150,16 +1161,19 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       render({ id: nb.id }); changed();
     };
     const swap = (nodeOrHtml) => { const n = typeof nodeOrHtml === 'string' ? asHtml(JSON.parse(nodeOrHtml)) : nodeOrHtml; a.replaceWith(n); el.dispatchEvent(new Event('input', { bubbles: true })); };
+    const linkItem = (text) => ({ type: 'text', text: { content: text, link: { url } }, plain_text: text, annotations: { ...rtAnn }, href: url });
+    if (!pid && /^https?:/i.test(url)) { const chip = asHtml(linkItem(url)); a.replaceWith(chip); a = chip; el.dispatchEvent(new Event('input', { bubbles: true })); } // lien web collé : affiché d'emblée comme une mention (logo + titre)
     const opts = [
-      ['Lien', null],
+      pid ? ['Lien', null] : ['Mention', null],
+      pid ? null : ['Lien simple (nom du site)', () => { let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {} a.replaceWith(asHtml(linkItem(host))); el.dispatchEvent(new Event('input', { bubbles: true })); }],
       ['Texte brut', () => { a.replaceWith(document.createTextNode(url)); el.dispatchEvent(new Event('input', { bubbles: true })); }],
       pid ? ['Mention de la page', () => swap(JSON.stringify(mentionItem({ type: 'page', page: { id: pid } }, url)))]
-        : ['Mention', () => { let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {} swap(JSON.stringify({ ...mentionItem({ type: 'link_preview', link_preview: { url } }, host), href: url })); }],
+        : null,
       ['Marque-page', () => blockAfter('bookmark')],
       ['Intégration', () => blockAfter('embed')],
     ];
     pasteMenu = h('div', { class: 'ctx-menu paste-menu', contenteditable: 'false', role: 'menu' }, h('div', { class: 'bm-title' }, 'Lien collé'),
-      opts.map(([label, fn], i) => h('button', { class: i === 0 ? 'on' : '', role: 'menuitem', onmousedown: (ev) => { ev.preventDefault(); closePasteMenu(); fn?.(); } }, label, i === 0 ? h('span', { class: 'mi-hint' }, '✓') : null)));
+      opts.filter(Boolean).map(([label, fn], i) => h('button', { class: i === 0 ? 'on' : '', role: 'menuitem', onmousedown: (ev) => { ev.preventDefault(); closePasteMenu(); fn?.(); } }, label, i === 0 ? h('span', { class: 'mi-hint' }, '✓') : null)));
     document.body.append(pasteMenu);
     pasteMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pasteMenu.offsetWidth - 8))}px`;
     pasteMenu.style.top = `${r.bottom + 6 + pasteMenu.offsetHeight > innerHeight ? Math.max(8, r.top - pasteMenu.offsetHeight - 6) : r.bottom + 6}px`;
@@ -1242,6 +1256,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const da = e.target.closest('.atom-date');
     if (da && editable) { e.preventDefault(); editDateAtom(da); return; }
     const a = e.target.closest('a[href]');
+    if (a && host.dataset.edgeClick) { e.preventDefault(); return; }
     if (a && editable && !a.classList.contains('drive-card') && !a.classList.contains('file-card') && !a.classList.contains('bookmark')) {
       const href = a.getAttribute('href');
       if (href && href !== '#') { e.preventDefault(); if (href.startsWith('/#/')) location.hash = href.slice(1); else window.open(href, '_blank', 'noopener'); }

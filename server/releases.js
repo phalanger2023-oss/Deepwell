@@ -14,11 +14,15 @@ export const RELEASES = [
       'Base scolaire : sur chaque fichier d’une fiche, nouveau bouton « Déplacer ou copier » vers une autre fiche (chapitre) de la même base ; le fichier est aussi déplacé ou copié dans Google Drive.',
       'Liens web (bloc « Marque-page ») : aperçu façon Notion avec le petit logo du site, le titre de la page, sa description et le nom du site. Les informations sont récupérées une fois par le serveur puis gardées dans le bloc.',
       'Base scolaire : bouton « Vérifier avec Drive » dans les fichiers d’une fiche. Il compare la liste avec le dossier Google Drive, ajoute les fichiers présents sur Drive mais absents de DeepWell, et signale ceux qui sont introuvables ou à la corbeille de Drive (rien n’est supprimé).',
+      'Liens web : un lien https collé (ou déjà présent dans une page, quand son texte est l’adresse) s’affiche comme une mention façon Notion — petit logo du site et titre de la page. Les liens vers des pages DeepWell et les liens au texte personnalisé ne changent pas. À la collage, le menu propose « Mention » (par défaut), « Lien simple », texte brut, marque-page ou intégration.',
+      'Réglages liés à votre compte : thème, taille du texte, barre latérale, dates… sont enregistrés sur le serveur avec votre compte DeepWell et vous les retrouvez sur n’importe quel appareil (PDM en fait de même).',
     ],
     ameliorations: [
       'Citations : plus d’espace entre la barre et le texte cité.',
     ],
     corrections: [
+      'Un bloc qui commence par un lien : on peut maintenant placer le curseur devant (clic sur le bord gauche du lien, ou à son extrémité droite) pour écrire avant ou après sans ouvrir le lien.',
+      'Fiches de base de données : le bouton « Placer dans la page » n’apparaît plus que dans les fiches d’une base scolaire.',
       'Encadrés : l’emoji du cadre n’est plus lu comme du texte par les correcteurs (Antidote, LanguageTool, orthographe du navigateur), qui se trompaient au début de la phrase.',
     ],
   },

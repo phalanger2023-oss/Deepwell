@@ -19,13 +19,13 @@ with sync_playwright() as p:
     assert pg.locator('.editor .txt a').count() == 0 and 'https://exemple.fr/page' in pg.inner_text('.editor .txt')
     pg.keyboard.press('End'); pg.keyboard.type(' '); paste('https://exemple.fr/autre'); pg.wait_for_timeout(300)
     pg.click('.paste-menu button:has-text("Mention")'); pg.wait_for_timeout(300)
-    assert pg.locator('.atom-link_preview').count() == 1, 'mention de lien'
+    assert pg.locator('.atom-weblink').count() == 1, 'mention de lien (par défaut)'
     pg.keyboard.press('End'); pg.keyboard.type(' '); paste('https://video.fr/v'); pg.wait_for_timeout(300)
     pg.click('.paste-menu button:has-text("Marque-page")'); pg.wait_for_timeout(600)
     assert pg.locator('.t-bookmark, .bookmark').count() >= 1, 'marque-page'
     pg.wait_for_timeout(1500)
     # 2) clic sur une date : modifier + ajouter une heure
-    pg.locator('.editor .txt').first.click(); pg.keyboard.press('End'); pg.keyboard.type(' @Maint'); pg.wait_for_timeout(800); pg.keyboard.press('Enter'); pg.wait_for_timeout(400)
+    pg.locator('.editor .txt').first.click(position={'x': 4, 'y': 6}); pg.keyboard.press('End'); pg.keyboard.type(' @Maint'); pg.wait_for_timeout(800); pg.keyboard.press('Enter'); pg.wait_for_timeout(400)
     pg.click('.atom-date'); pg.wait_for_selector('.modal'); assert pg.locator('.modal input[type=checkbox]').first.is_checked()  # Maintenant a déjà une heure
     pg.locator('.modal input[type=date]').first.fill('2026-12-25'); pg.locator('.modal input[type=time]').first.fill('14:30'); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
     txt = pg.inner_text('.atom-date'); print(txt); assert '25' in txt and '14:30' in txt

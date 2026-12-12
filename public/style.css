@@ -1074,3 +1074,9 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .bookmark.rich .bm-desc { color: var(--muted); font-size: .88em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bookmark.rich small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark.rich:hover { background: var(--hover); }
+/* Liens web façon Notion : pastille « logo + titre » */
+a.web-mention { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; vertical-align: bottom; padding: 0 6px 0 4px; border-radius: 6px; color: inherit; text-decoration: none; background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); line-height: 1.5; }
+a.web-mention:hover { background: color-mix(in srgb, var(--hover) 70%, var(--accent) 12%); }
+a.web-mention .wm-ico { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; }
+a.web-mention .wm-ph { display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: var(--muted); background: var(--bg); }
+a.web-mention .wm-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32em; font-weight: 500; }

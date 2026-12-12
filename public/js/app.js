@@ -19,6 +19,8 @@ import './sourcescheck.js';
 import { loadingText, o5Page, redactedLine, redBar } from './clins.js';
 import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
 import { setClassAuto } from './dwclasses.js';
+import { syncPrefs, stopPrefSync } from './prefsync.js';
+import { startWebMentions } from './webmention.js';
 
 /** Dernières erreurs JavaScript (jointes aux signalements de bugs). */
 const RECENT_ERRORS = [];
@@ -94,11 +96,13 @@ async function pdmHandoff() {
 
 // ================= démarrage =================
 async function boot() {
+  startWebMentions(); // liens web affichés comme des mentions (logo + titre)
   try { applySettings(await api.get('/api/settings')); } catch {}
   const me = await api.get('/api/auth/me');
   if (location.hash.startsWith('#/public/')) { S.me = me.user; return startShell(true); }
   if (!me.user) return renderAuth(me);
   S.me = me.user;
+  if (await syncPrefs()) applyTheme(); // réglages du compte (thème, tailles…) rechargés sur cet appareil
   if (await pdmHandoff()) return;
   startShell(false);
 }
@@ -115,7 +119,7 @@ function renderAuth(me) {
       e.preventDefault(); err.textContent = '';
       try {
         const r = await api.post(`/api/auth/${mode}`, { email: email.value, password: pw.value, name: name.value, remember: remember.checked });
-        S.me = r.user; if (await pdmHandoff()) return; startShell(false);
+        S.me = r.user; if (await syncPrefs()) applyTheme(); if (await pdmHandoff()) return; startShell(false);
       } catch (x) { err.textContent = x.message; }
     } },
       h('div', { class: 'logo' }, S.settings.site_name || 'Deepwell'),
@@ -369,7 +373,7 @@ function drawSidebar() {
     h('div', { class: 'sb-foot' },
       h('a', { href: '#/trash', class: 'si-btn ico', title: 'Corbeille', 'aria-label': 'Corbeille' }, vi('trash-2', 15)),
       h('a', { href: '#/settings', class: 'si-btn ico', title: 'Réglages', 'aria-label': 'Réglages' }, vi('settings', 15)),
-      h('button', { class: 'si-btn ico', title: 'Se déconnecter', 'aria-label': 'Se déconnecter', onclick: async () => { await clearOffline(); await api.post('/api/auth/logout'); S.me = null; location.hash = ''; location.reload(); } }, vi('log-out', 15)),
+      h('button', { class: 'si-btn ico', title: 'Se déconnecter', 'aria-label': 'Se déconnecter', onclick: async () => { await clearOffline(); stopPrefSync(); await api.post('/api/auth/logout'); S.me = null; location.hash = ''; location.reload(); } }, vi('log-out', 15)),
       S.settings.version ? h('a', { href: '#/releases', class: 'sb-version', title: releasesUnseen() ? 'Nouveautés : voir les notes de version' : 'Notes de version' }, (S.settings.alpha ? 'alpha ' : '') + S.settings.version, releasesUnseen() ? h('span', { class: 'sb-dot', 'aria-label': 'Nouvelle version' }) : null) : null),
   ].flat().filter(Boolean));
 }
@@ -737,11 +741,11 @@ async function showPage(id) {
   if (!S.token && S.me && page.kind !== 'database' && page.kind !== 'template' && (data.parentSchema || crumbs.slice(-5).some((c) => c.kind === 'database'))) {
     // Panneau « Fichiers » : un seul élément réutilisé (pas de rechargement à chaque rendu de l'éditeur). Sans bloc « Fichiers du chapitre » dans la page,
     // il reste en tête ; sinon il s'affiche là où le bloc a été placé (déplaçable comme n'importe quel bloc).
-    schoolPanel = h('div', { class: 'school-files-host' });
-    import('./school-files.js').then((m) => m.mountSchoolFiles(schoolPanel, page)).catch(() => {}); // chargé à la demande, seulement pour les pages d'une base
+    schoolPanel = h('div', { class: 'school-files-host' }); let moveBar = null;
+    import('./school-files.js').then((m) => m.mountSchoolFiles(schoolPanel, page)).then(() => { if (moveBar && schoolPanel.childNodes.length && schoolPanel.isConnected) schoolPanel.before(moveBar); }).catch(() => {}); // le bouton « Placer dans la page » n'existe que pour une base scolaire // chargé à la demande, seulement pour les pages d'une base
     if (!(data.blocks || []).some((b) => b.type === 'school_files')) {
       parts[1].append(schoolPanel);
-      if (editable) schoolPanel.before(h('div', { class: 'sf-move' }, h('button', { class: 'btn small', title: 'Insère le panneau dans la page : tu peux ensuite le déplacer où tu veux', onclick: () => { S.editor?.insertBlockAt('school_files', Math.min(2, S.editor.getFlat().filter((b) => !b.parent_id).length)); document.querySelector('.sf-move')?.remove(); } }, vi('move', 14), 'Placer dans la page')));
+      moveBar = editable ? (h('div', { class: 'sf-move' }, h('button', { class: 'btn small', title: 'Insère le panneau dans la page : tu peux ensuite le déplacer où tu veux', onclick: () => { S.editor?.insertBlockAt('school_files', Math.min(2, S.editor.getFlat().filter((b) => !b.parent_id).length)); document.querySelector('.sf-move')?.remove(); } }, vi('move', 14), 'Placer dans la page'))) : null;
     }
   }
   parts[1].append(body);

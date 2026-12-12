@@ -28,6 +28,26 @@ export function atomLabel(r) {
   return r.plain_text || '';
 }
 
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+/** Un lien web (http/https) dont le texte affiché est l'adresse elle-même : il s'affiche comme une mention façon Notion. Un lien au texte personnalisé reste un lien normal. */
+function isBareWebLink(r, href, raw, ann) {
+  if (!/^https?:/i.test(href) || ann.code) return false;
+  try { if (new URL(href).origin === location.origin) return false; } catch { return false; }
+  const norm = (x) => String(x).trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '').toLowerCase();
+  return !!raw && norm(raw) === norm(href);
+}
+
+/** Le dernier élément du texte est-il une pastille non éditable (mention ou lien web nu) ? Alors le curseur a besoin d'un repère après elle. */
+export function endsWithAtom(rt) { return atomAt((rt || []).at(-1)); }
+/** Idem pour le premier élément : sans repère avant lui, impossible de placer le curseur devant une pastille en début de ligne. */
+export function startsWithAtom(rt) { return atomAt((rt || [])[0]); }
+function atomAt(l) {
+  if (!l) return false;
+  if (l.type !== 'text') return true;
+  const href = safeUrl(l.text?.link?.url || l.href);
+  return !!href && isBareWebLink(l, href, l.text?.content ?? l.plain_text ?? '', { ...DEF, ...(l.annotations || {}) });
+}
+
 export function rtToHtml(rt) {
   let out = '';
   for (const r of rt || []) {
@@ -56,6 +76,7 @@ export function rtToHtml(rt) {
     if (a.font && a.font !== 'default') s = `<span data-f="${esc(a.font)}" class="f-${esc(String(a.font).replace(/[^a-z]/g, ''))}">${s}</span>`;
     if (a.color && a.color !== 'default') s = `<span data-c="${esc(a.color)}" class="${esc(colorClass(a.color))}">${s}</span>`;
     const href = safeUrl(r.text?.link?.url || r.href);
+    if (href && isBareWebLink(r, href, raw, a)) { out += `<a class="atom atom-weblink" href="${esc(href)}" target="_blank" rel="noopener noreferrer" contenteditable="false" data-rt="${data}" title="${esc(href)}">${esc(hostOf(href))}</a>`; continue; } // lien web nu : affiché comme une mention (logo + titre), la donnée reste le lien d'origine
     if (href) s = `<a href="${esc(href)}" ${/^https?:/.test(href) ? 'target="_blank" rel="noopener noreferrer"' : ''}>${s}</a>`;
     out += s;
   }
