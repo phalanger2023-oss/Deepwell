@@ -23,6 +23,7 @@ import { pingRouter, activityRouter } from './activity.js';
 import { gcalRouter, startGcalSweep } from './gcal.js';
 import { pingRouter as latencyRouter, statusRouter, timingMiddleware } from './status.js';
 import { piRouter } from './pi.js';
+import { linkmetaRouter } from './linkmeta.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
@@ -78,6 +79,7 @@ app.use('/api/admin/activity', activityRouter);
 app.use('/api/admin/status', statusRouter);
 app.use('/api/deploy', deployRouter);
 app.use('/api/pi', piRouter);
+app.use('/api/linkmeta', linkmetaRouter);
 
 // --- Réglages (personnalisation) ---
 const PUBLIC_KEYS = ['site_name', 'accent', 'font', 'radius', 'custom_css', 'default_theme', 'content_width', 'divider_color', 'text_size', 'favicon', 'dev_mode', 'dw_class_auto', 'lock_group_unlock'];

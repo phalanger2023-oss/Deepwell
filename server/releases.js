@@ -12,6 +12,7 @@ export const RELEASES = [
       'Couleur du texte et surlignage : petit menu façon Notion (grille de pastilles « A » et de carrés, rappel de la dernière couleur utilisée) au lieu d’une longue liste.',
       'Calendrier d’une base : clic droit sur un élément pour l’ouvrir, le renommer, changer sa date, le dupliquer, le déplacer ou le supprimer.',
       'Base scolaire : sur chaque fichier d’une fiche, nouveau bouton « Déplacer ou copier » vers une autre fiche (chapitre) de la même base ; le fichier est aussi déplacé ou copié dans Google Drive.',
+      'Liens web (bloc « Marque-page ») : aperçu façon Notion avec le petit logo du site, le titre de la page, sa description et le nom du site. Les informations sont récupérées une fois par le serveur puis gardées dans le bloc.',
     ],
     ameliorations: [
       'Citations : plus d’espace entre la barre et le texte cité.',

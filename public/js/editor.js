@@ -11,6 +11,7 @@ import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass } from './richtext.js'
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
 import { iconNode, vi, ICON_COLORS, kindIcon, parseIcon, pickIcon } from './icons.js';
 import { popMenu } from './menus.js';
+import { api } from './api.js';
 import { renderChart, aggregate, chartDialog } from './charts.js';
 import { buttonDialog, runButton, describe as describeAction, richFromText } from './buttons.js';
 
@@ -526,7 +527,31 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       return h('div', { class: 'media-empty', contenteditable: 'false' }, inp);
     }
     if (node.type === 'embed' && /^https:/.test(url)) return h('iframe', { src: url, class: 'embed', sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation', referrerpolicy: 'no-referrer', loading: 'lazy' });
-    return h('a', { class: 'bookmark', href: url, target: '_blank', rel: 'noopener noreferrer', contenteditable: 'false' }, h('b', {}, url), rtPlain(c.caption) ? h('small', {}, rtPlain(c.caption)) : null);
+    return bookmarkCard(node, url);
+  }
+  /** Marque-page façon Notion : petit logo du site + titre de la page (+ description et adresse). Les infos sont récupérées une fois par le serveur, puis gardées dans le bloc. */
+  function bookmarkCard(node, url) {
+    const c = node.content;
+    let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* adresse déjà validée */ }
+    const a = h('a', { class: 'bookmark rich', href: url, target: '_blank', rel: 'noopener noreferrer', contenteditable: 'false' });
+    const fill = (m) => {
+      const icon = m?.icon ? h('img', { class: 'bm-ico', src: m.icon, alt: '', width: 20, height: 20 }) : h('span', { class: 'bm-ico bm-ico-ph' }, (host[0] || '·').toUpperCase());
+      a.replaceChildren(h('div', { class: 'bm-text' },
+        h('div', { class: 'bm-line' }, icon, h('b', {}, m?.title || m?.site || host)),
+        m?.description ? h('div', { class: 'bm-desc' }, m.description) : null,
+        h('small', {}, m?.site && m?.title ? `${m.site} · ${host}` : url)),
+      rtPlain(c.caption) ? h('small', { class: 'bm-cap' }, rtPlain(c.caption)) : null);
+    };
+    fill(c.meta?.url === url ? c.meta : null);
+    if (c.meta?.url !== url) {
+      api.get(`/api/linkmeta?url=${encodeURIComponent(url)}`).then((m) => {
+        if (!m || (!m.title && !m.icon && !m.site)) return;
+        const meta = { url, title: m.title || '', site: m.site || '', description: m.description || '', icon: m.icon || '' };
+        fill(meta);
+        if (editable && c.url && safeUrl(c.url) === url) { c.meta = meta; changed(); }
+      }).catch(() => {});
+    }
+    return a;
   }
   /** Base de données placée dans la page : s'affiche directement (chargée seulement quand elle approche de l'écran). Le titre reste un lien vers la base seule. */
   function inlineDatabase(id, c) {
