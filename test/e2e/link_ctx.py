@@ -30,5 +30,5 @@ with sync_playwright() as p:
     rows = pg.locator('.lk-url').all_inner_texts(); print('rows', rows)
     pg.select_option('.lk-head select', 'clicks'); pg.wait_for_timeout(300); rows = pg.locator('.lk-url').all_inner_texts(); assert rows[0].endswith('/b'), rows
     pg.select_option('.lk-head select', 'none'); pg.wait_for_timeout(300); assert pg.locator('.lk-url').all_inner_texts()[0].endswith('/a')
-    pg.locator('.lk-row').first.click(); pg.wait_for_selector('.lk-table'); tx = pg.locator('.lk-table').inner_text(); print(tx); assert 'Quand' in tx and 'Comment' in tx
+    pg.locator('.lk-row').first.click(); pg.wait_for_selector('.lk-detail .db-table'); tx = pg.locator('.lk-detail .db-table').inner_text(); print(tx); assert 'Quand' in tx and 'Comment' in tx
     print('erreurs', errs); assert not errs; print('OK'); br.close()
