@@ -14,7 +14,7 @@ import { locate } from './geo.js';
 
 const MAX_GAP = 90_000;
 const DAYMS = 24 * 3600_000;
-const geo = (r) => ({ ...r, geo: locate(r.ip).label });
+const geo = (r) => { const l = locate(r.ip); return { ...r, geo: l.label, isp: l.isp || '', ip_kind: l.kind || '' }; };
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 /** Recherche libre (IP, compte, e-mail, page, appareil, localisation…) : tous les mots doivent se retrouver quelque part dans la ligne. */
 const matches = (q, ...fields) => { const hay = norm(fields.filter(Boolean).join(' ')); return norm(q).split(/\s+/).filter(Boolean).every((w) => hay.includes(w)); };
@@ -67,7 +67,7 @@ activityRouter.get('/log', (req, res) => {
   let rows = db.prepare(`SELECT l.at,l.kind,l.email,l.ip,l.ua,l.user_id,u.name AS user_name FROM connection_log l LEFT JOIN users u ON u.id=l.user_id
     WHERE l.at>=? ${kind ? 'AND l.kind=?' : ''} ORDER BY l.at DESC LIMIT 5000`).all(...(kind ? [now() - days * DAYMS, kind] : [now() - days * DAYMS]))
     .map((r) => ({ ...geo(r), device: deviceName(r.ua) }));
-  if (q) rows = rows.filter((r) => matches(q, r.email, r.user_name, r.ip, r.geo, r.device, KIND_FR[r.kind]));
+  if (q) rows = rows.filter((r) => matches(q, r.email, r.user_name, r.ip, r.geo, r.isp, r.device, KIND_FR[r.kind]));
   res.json(rows.slice(0, 500));
 });
 
@@ -81,7 +81,7 @@ activityRouter.get('/visits', (req, res) => {
   let rows = db.prepare(`SELECT v.id,v.actor,v.started_at,v.last_seen,v.seconds,v.ip,v.ua,v.page_id,v.user_id,p.title AS page_title,u.name AS user_name,u.email AS user_email
     FROM visits v LEFT JOIN pages p ON p.id=v.page_id LEFT JOIN users u ON u.id=v.user_id WHERE ${conds.join(' AND ')} ORDER BY v.started_at DESC LIMIT 5000`).all(...args)
     .map((r) => ({ ...geo(r), device: deviceName(r.ua) }));
-  if (q) rows = rows.filter((r) => matches(q, r.user_name, r.user_email, r.ip, r.geo, r.device, r.page_title, r.actor === 'link' ? 'lien public' : 'compte'));
+  if (q) rows = rows.filter((r) => matches(q, r.user_name, r.user_email, r.ip, r.geo, r.isp, r.device, r.page_title, r.actor === 'link' ? 'lien public' : 'compte'));
   // résumé par page, calculé sur les lignes retenues (donc cohérent avec la recherche)
   const by = new Map();
   for (const r of rows) {
@@ -148,7 +148,7 @@ activityRouter.get('/page/:id', (req, res) => {
   const days_ = []; for (let i = days - 1; i >= 0; i--) { const d = new Date(now() - i * DAYMS).toISOString().slice(0, 10); days_.push({ day: d, visits: perDay[d] || 0 }); }
   const people = new Map();
   for (const v of vis) {
-    const k = v.user_id || `ip:${v.ip}`, p = people.get(k) || { who: v.user_id ? (v.user_name || v.user_email || 'Compte') : 'Visiteur (lien public)', user_id: v.user_id, ip: v.ip, geo: v.geo, visits: 0, seconds: 0, last_seen: 0, device: v.device };
+    const k = v.user_id || `ip:${v.ip}`, p = people.get(k) || { who: v.user_id ? (v.user_name || v.user_email || 'Compte') : 'Visiteur (lien public)', user_id: v.user_id, ip: v.ip, geo: v.geo, isp: v.isp, ip_kind: v.ip_kind, visits: 0, seconds: 0, last_seen: 0, device: v.device };
     p.visits++; p.seconds += v.seconds; p.last_seen = Math.max(p.last_seen, v.last_seen); people.set(k, p);
   }
   const links = db.prepare('SELECT id,url,created_at FROM tracked_links WHERE page_id=? ORDER BY created_at').all(page.id).map((l) => {

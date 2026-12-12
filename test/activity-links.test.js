@@ -30,7 +30,7 @@ test('journal : localisation estimée par IP et recherche libre', async () => {
   ins.run('l3', now() - 3000, 'login', u.id, 'admin@test.fr', '192.168.1.20', 'Mozilla/5.0 (Android) Chrome/120');
   const get = async (q) => (await api('GET', '/api/admin/activity/log?' + q)).body;
   const all = await get('days=30'); assert.ok(all.length >= 3);
-  const a = all.find((r) => r.ip === '81.2.69.142'); assert.match(a.geo, /St Albans/); assert.match(a.geo, /Royaume-Uni/);
+  const a = all.find((r) => r.ip === '81.2.69.142'); assert.match(a.geo, /London|St Albans/); assert.match(a.geo, /Royaume-Uni/);
   assert.equal(all.find((r) => r.ip === '192.168.1.20').geo, 'Réseau local');
   assert.deepEqual((await get('q=8.8.8.8')).map((r) => r.ip), ['8.8.8.8'], 'par IP');
   assert.ok((await get('q=intrus')).every((r) => r.email === 'intrus@mal.fr'), 'par compte');

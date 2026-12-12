@@ -1150,6 +1150,8 @@ function pageMenu(anchor, page, role, editable) {
 }
 
 // ================= statistiques de page (administrateur) =================
+/** Adresse IP · lieu estimé · fournisseur d'accès (+ « serveur / VPN probable » : le lieu est alors celui du centre de données). */
+const placeOf = (r) => [r.ip, r.geo, r.isp ? `${r.isp}${r.ip_kind ? ` (${r.ip_kind})` : ''}` : r.ip_kind].filter(Boolean).join(' · ');
 /** Tableau au style des bases de données (en-têtes, lignes, survol) pour les statistiques. */
 const dbTable = (heads, rows) => h('div', { class: 'db-scroll stats-tbl' }, h('table', { class: 'db-table' }, h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))))));
 async function pageStatsDialog(page) {
@@ -1164,7 +1166,7 @@ async function pageStatsDialog(page) {
     const st = await api.get(`/api/admin/activity/page/${page.id}?days=${days}${exclSelf ? '&exclude_self=1' : ''}`);
     const linksBlock = (st) => {
       const list = [...st.links].sort(SORTS[sortKey][1]);
-      const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
+      const place = placeOf;
       const row = (l) => {
         const isOpen = open === l.id;
         const head = h('button', { class: `lk-row ${isOpen ? 'open' : ''}`, type: 'button', 'aria-expanded': String(isOpen), onclick: () => { open = isOpen ? null : l.id; draw(); } },
@@ -1191,7 +1193,7 @@ async function pageStatsDialog(page) {
     const card = (v, l) => h('div', { class: 'st-card' }, h('div', { class: 'st-v' }, v), h('div', { class: 'st-l muted small' }, l));
     const max = Math.max(1, ...st.per_day.map((d) => d.visits));
     const bars = h('div', { class: 'stats-bars', title: 'Consultations par jour' }, st.per_day.map((d) => h('span', { class: 'stats-bar', title: `${new Date(d.day).toLocaleDateString('fr-FR')} : ${d.visits}`, style: `height:${Math.max(2, Math.round((d.visits / max) * 100))}%` })));
-    const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
+    const place = placeOf;
     body.replaceChildren(...[
       h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' }, h('select', { class: 'input', onchange: (e) => { days = Number(e.target.value); safeDraw(); } }, [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: v === days }, l))),
         h('label', { class: 'check', title: 'Ne compte ni vos consultations ni vos clics sur les liens suivis (utile quand vous consultez vos propres statistiques)' }, h('input', { type: 'checkbox', checked: exclSelf, onchange: (e) => { exclSelf = e.target.checked; store.set('dw_stats_excl_self', exclSelf); safeDraw(); } }), 'Ne pas compter mes consultations')),
@@ -1203,7 +1205,7 @@ async function pageStatsDialog(page) {
       h('h4', {}, 'Interactions'),
       h('p', {}, `${st.interactions.comments} commentaire(s) dont ${st.interactions.open_threads} fil(s) ouvert(s) · ${st.interactions.versions} version(s) enregistrée(s)${st.interactions.last_edit ? `, dernière le ${fmtDT(st.interactions.last_edit)}` : ''}`),
       st.interactions.editors.length ? h('p', { class: 'muted small' }, 'Modifications par : ', st.interactions.editors.map((e) => `${e.name} (${e.n})`).join(', ')) : null,
-      h('p', { class: 'muted small' }, 'La localisation est une estimation à partir de l’adresse IP (base hors-ligne) : pays, région, parfois ville — celle de l’opérateur, pas de la personne.')].filter(Boolean)); // replaceChildren écrirait « null » pour un élément vide
+      h('p', { class: 'muted small' }, 'La localisation est une estimation à partir de l’adresse IP (base hors-ligne DB-IP.com, licence CC BY 4.0) : ville de l’opérateur, pas de la personne, et centre de données pour un VPN ou un serveur.')].filter(Boolean)); // replaceChildren écrirait « null » pour un élément vide
   };
   // en cas d'échec, l'erreur reste affichée dans la fenêtre (au lieu de la fermer sans rien dire)
   const safeDraw = async () => { try { await draw(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, 'Impossible d’afficher les statistiques de cette page.'), h('pre', { class: 'small', style: 'white-space:pre-wrap' }, String(e?.message || e)), h('button', { class: 'btn small', onclick: safeDraw }, 'Réessayer')); } };
@@ -1564,7 +1566,7 @@ const fmtDur = (sec) => { sec = Math.round(sec || 0); if (sec < 60) return `${se
 const fmtDT = (t) => new Date(t).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 async function tabActivity(p) {
   let kind = '', days = 30, q = '', lkind = '';
-  const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
+  const place = placeOf;
   const draw = async (focusSearch) => {
     const qs = `days=${days}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
     const [sessions, log, vis] = await Promise.all([api.get('/api/admin/activity/sessions'), api.get(`/api/admin/activity/log?${qs}${lkind ? `&kind=${lkind}` : ''}`), api.get(`/api/admin/activity/visits?${qs}${kind ? `&kind=${kind}` : ''}`)]);
@@ -1572,7 +1574,7 @@ async function tabActivity(p) {
     const KIND = { login: 'Connexion', login_fail: 'Échec de connexion', logout: 'Déconnexion', register: 'Création de compte' };
     const acct = (id, label) => id ? h('a', { class: 'link-who', title: 'Voir les pages consultées par ce compte', onclick: () => accountDialog(id) }, label) : label;
     const who = (v) => v.actor === 'link' ? h('span', {}, h('span', { class: 'rel-tag' }, 'Lien public'), ` ${v.ip || ''}`) : acct(v.user_id, v.user_name || v.user_email || 'Compte');
-    const search = h('input', { class: 'input', type: 'search', placeholder: 'Rechercher : IP, compte, e-mail, page, appareil, ville, pays…', value: q, oninput: (e) => { clearTimeout(search._t); search._t = setTimeout(() => { q = e.target.value.trim(); draw(true); }, 300); } });
+    const search = h('input', { class: 'input', type: 'search', placeholder: 'Rechercher : IP, compte, e-mail, page, appareil, ville, pays, fournisseur d’accès…', value: q, oninput: (e) => { clearTimeout(search._t); search._t = setTimeout(() => { q = e.target.value.trim(); draw(true); }, 300); } });
     p.replaceChildren(
       h('div', { class: 'act-search' }, search, sel([[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']], days, (v) => { days = Number(v); draw(); }),
         h('span', { class: 'muted small' }, 'La recherche s’applique au journal et aux consultations ci-dessous. Localisation estimée par IP (base hors-ligne).')),
@@ -1602,7 +1604,7 @@ async function accountDialog(userId) {
   const m = modal('Compte', body, { wide: true });
   try {
     const a = await api.get(`/api/admin/activity/account/${userId}?days=90`);
-    const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · '), KIND = { login: 'Connexion', login_fail: 'Échec', logout: 'Déconnexion', register: 'Création' };
+    const place = placeOf, KIND = { login: 'Connexion', login_fail: 'Échec', logout: 'Déconnexion', register: 'Création' };
     body.replaceChildren(
       h('h3', {}, a.user.name || a.user.email, h('span', { class: 'rel-tag' }, a.user.role === 'admin' ? 'Admin' : 'Membre')),
       h('p', { class: 'muted' }, `${a.user.email} · compte créé le ${new Date(a.user.created_at).toLocaleDateString('fr-FR')} · 90 derniers jours : ${a.visits} consultation(s), ${fmtDur(a.seconds)}`),

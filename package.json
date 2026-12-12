@@ -14,8 +14,11 @@
     "restore": "node scripts/restore.js"
   },
   "dependencies": {
+    "@ip-location-db/asn-mmdb": "^2.3.2026061719",
+    "@ip-location-db/dbip-city-mmdb": "^2.3.2026060513",
     "adm-zip": "^0.5.16",
     "express": "^5.1.0",
-    "geoip-lite": "^1.4.10"
+    "geoip-lite": "^1.4.10",
+    "maxmind": "^5.1.1"
   }
 }

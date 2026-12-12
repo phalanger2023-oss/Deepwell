@@ -21,6 +21,7 @@ export const RELEASES = [
       'Réglages liés à votre compte : thème, taille du texte, barre latérale, dates… sont enregistrés sur le serveur avec votre compte DeepWell et vous les retrouvez sur n’importe quel appareil (PDM en fait de même).',
     ],
     ameliorations: [
+      'Localisation par IP plus fine (base DB-IP, plus de villes que l’ancienne) et nouveau : fournisseur d’accès affiché (Proximus, Telenet, VOO, OVH…), avec la mention « serveur / VPN probable » quand l’adresse est celle d’un centre de données (le lieu n’est alors pas celui de la personne). Le fournisseur est aussi cherchable dans les journaux.',
       'Citations : plus d’espace entre la barre et le texte cité.',
     ],
     corrections: [
