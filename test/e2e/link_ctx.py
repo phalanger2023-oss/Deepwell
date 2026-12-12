@@ -24,7 +24,9 @@ with sync_playwright() as p:
     for x, n in ((urls[0], 1), (urls[1], 3)):
         for k in range(n): r.post(B + '/api/activity/link', headers=H, data=json.dumps({'page_id': pid, 'url': x, 'via': 'ctrl' if k else 'clic'}))
     pg.reload(); pg.wait_for_selector('.block'); pg.evaluate("()=>1")
-    pg.evaluate("""()=>{const b=[...document.querySelectorAll('button')].find(x=>x.title==='Plus');b.click()}"""); pg.get_by_text('Statistiques de la page').first.click(); pg.wait_for_selector('.lk-item')
+    pg.evaluate("""()=>{const b=[...document.querySelectorAll('button')].find(x=>x.title==='Plus');b.click()}"""); pg.get_by_text('Statistiques de la page').first.click(); pg.wait_for_selector('.stats .st-card')
+    if pg.locator('.stats .check input').is_checked(): pg.uncheck('.stats .check input')
+    pg.wait_for_selector('.lk-item')
     rows = pg.locator('.lk-url').all_inner_texts(); print('rows', rows)
     pg.select_option('.lk-head select', 'clicks'); pg.wait_for_timeout(300); rows = pg.locator('.lk-url').all_inner_texts(); assert rows[0].endswith('/b'), rows
     pg.select_option('.lk-head select', 'none'); pg.wait_for_timeout(300); assert pg.locator('.lk-url').all_inner_texts()[0].endswith('/a')

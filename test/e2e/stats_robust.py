@@ -16,7 +16,7 @@ with sync_playwright() as p:
     assert pg.locator('.stats-tbl').count() >= 2, 'tableaux au style des bases de données'
     before = pg.locator('.st-card .st-v').first.inner_text(); pg.check('.stats .check input'); pg.wait_for_timeout(800)
     after = pg.locator('.st-card .st-v').first.inner_text(); print('consultations', before, '->', after); assert before == '1' and after == '0', (before, after)
-    assert pg.locator('.lk-url').count() == 6 and 'jamais cliqué' not in pg.locator('.lk-block').inner_text() or True
+    pg.uncheck('.stats .check input'); pg.wait_for_timeout(800)  # le choix est mémorisé avec le compte : on le remet
     pg.keyboard.press('Escape')
     pg.route('**/api/admin/activity/page/*', lambda route: route.fulfill(status=500, json={'error': 'panne simulée'}))
     openStats(); pg.wait_for_selector('.stats pre'); print(pg.locator('.stats').inner_text()); assert 'panne simulée' in pg.locator('.stats').inner_text()
