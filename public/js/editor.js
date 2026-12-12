@@ -1477,10 +1477,21 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     // repère le bloc qui contient le curseur (pour n'afficher l'invite « / » que sur le paragraphe vide courant)
     host.querySelectorAll('.has-caret').forEach((x) => x.classList.remove('has-caret'));
     if (sel.rangeCount && sel.isCollapsed && host.contains(sel.anchorNode)) txtAt(sel.anchorNode)?.classList.add('has-caret');
-    if (!sel.rangeCount || sel.isCollapsed || !host.contains(sel.anchorNode) || sel.anchorNode.parentElement?.closest('.code-txt, .eq-block, .cap')) { bar.hidden = true; return; }
+    if (!sel.rangeCount || sel.isCollapsed || !host.contains(sel.anchorNode) || sel.anchorNode.parentElement?.closest('.code-txt, .eq-block, .cap')) { bar.hidden = true; barOn = false; return; }
+    barOn = true; placeBar();
+  };
+  // le menu est en position fixe : il doit suivre le texte sélectionné quand la page défile ou que la fenêtre change de taille
+  let barOn = false;
+  const placeBar = () => {
+    const sel = getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) return;
     const r = sel.getRangeAt(0).getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) { bar.hidden = true; pop.hidden = true; return; } // sélection sortie de l'écran
     bar.hidden = false; bar.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - bar.offsetWidth / 2, innerWidth - bar.offsetWidth - 8))}px`; bar.style.top = `${Math.max(8, r.top - bar.offsetHeight - 8)}px`;
   };
+  let scrollRaf = 0;
+  const onScrollBar = (ev) => { if (!barOn || ev?.target?.closest?.('.fmt-pop')) return; cancelAnimationFrame(scrollRaf); scrollRaf = requestAnimationFrame(() => { if (!pop.hidden) pop.hidden = true; placeBar(); }); };
+  document.addEventListener('scroll', onScrollBar, true); addEventListener('resize', onScrollBar);
   document.addEventListener('selectionchange', onSel);
 
   // ---------- sélection de blocs : Ctrl+clic, rectangle (clic et glisser dans les marges), actions groupées ----------
@@ -1665,6 +1676,6 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     insertBlockAt: (type, at = 0) => { if (!editable) return; const nb = newBlock(type, BLOCK_DEFAULTS[type]?.() || {}); tree.splice(Math.min(at, tree.length), 0, nb); render(); changed(); },
     // Entrée dans le titre : on se met sur un bloc de texte vide en tête de page (le premier s'il est déjà vide, sinon un nouveau bloc créé au-dessus)
     focusFirst: () => { if (!editable) return; const f = tree[0]; if (f && f.type === 'paragraph' && !rtPlain(f.content.rich_text)) focusBlock(f.id, 'end'); else { const b = newBlock('paragraph'); tree.unshift(b); render({ id: b.id }); changed(); } },
-    destroy: () => { closePasteMenu(); clearTimeout(markTimer); try { CSS.highlights?.delete('cm-hl'); } catch {} cmTip.remove(); selBar.remove(); document.removeEventListener('mousedown', onBandDown); document.removeEventListener('mousedown', onLeadDown, true); document.removeEventListener('keydown', onSelKey, true); document.removeEventListener('copy', onCopy); document.removeEventListener('cut', onCut); document.removeEventListener('paste', onPaste); document.querySelectorAll('.rubber,.sel-pop').forEach((x) => x.remove()); pop.remove(); document.removeEventListener('mousedown', onDocDown); mo.disconnect(); clearTimeout(syncTimer); document.removeEventListener('selectionchange', onSel); menu.remove(); bar.remove(); host.replaceChildren(); },
+    destroy: () => { closePasteMenu(); clearTimeout(markTimer); try { CSS.highlights?.delete('cm-hl'); } catch {} cmTip.remove(); selBar.remove(); document.removeEventListener('scroll', onScrollBar, true); removeEventListener('resize', onScrollBar); document.removeEventListener('mousedown', onBandDown); document.removeEventListener('mousedown', onLeadDown, true); document.removeEventListener('keydown', onSelKey, true); document.removeEventListener('copy', onCopy); document.removeEventListener('cut', onCut); document.removeEventListener('paste', onPaste); document.querySelectorAll('.rubber,.sel-pop').forEach((x) => x.remove()); pop.remove(); document.removeEventListener('mousedown', onDocDown); mo.disconnect(); clearTimeout(syncTimer); document.removeEventListener('selectionchange', onSel); menu.remove(); bar.remove(); host.replaceChildren(); },
   };
 }

@@ -21,6 +21,7 @@ export const RELEASES = [
       'Citations : plus d’espace entre la barre et le texte cité.',
     ],
     corrections: [
+      'Menu de mise en forme du texte sélectionné : il suit maintenant la sélection quand on fait défiler la page (et disparaît si la sélection sort de l’écran).',
       'Un bloc qui commence par un lien : on peut maintenant placer le curseur devant (clic sur le bord gauche du lien, ou à son extrémité droite) pour écrire avant ou après sans ouvrir le lien.',
       'Fiches de base de données : le bouton « Placer dans la page » n’apparaît plus que dans les fiches d’une base scolaire.',
       'Encadrés : l’emoji du cadre n’est plus lu comme du texte par les correcteurs (Antidote, LanguageTool, orthographe du navigateur), qui se trompaient au début de la phrase.',
