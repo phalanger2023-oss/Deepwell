@@ -11,11 +11,14 @@ export const RELEASES = [
       'Signalements : « Copier pour Claude » supprime maintenant automatiquement de la liste les signalements copiés (case à cocher pour désactiver).',
       'Couleur du texte et surlignage : petit menu façon Notion (grille de pastilles « A » et de carrés, rappel de la dernière couleur utilisée) au lieu d’une longue liste.',
       'Calendrier d’une base : clic droit sur un élément pour l’ouvrir, le renommer, changer sa date, le dupliquer, le déplacer ou le supprimer.',
+      'Base scolaire : sur chaque fichier d’une fiche, nouveau bouton « Déplacer ou copier » vers une autre fiche (chapitre) de la même base ; le fichier est aussi déplacé ou copié dans Google Drive.',
     ],
     ameliorations: [
       'Citations : plus d’espace entre la barre et le texte cité.',
     ],
-    corrections: [],
+    corrections: [
+      'Encadrés : l’emoji du cadre n’est plus lu comme du texte par les correcteurs (Antidote, LanguageTool, orthographe du navigateur), qui se trompaient au début de la phrase.',
+    ],
   },
   {
     version: '3.1.2', date: '2026-12-07',

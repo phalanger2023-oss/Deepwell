@@ -331,7 +331,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       case 'quote': row.append(txt(node, { ph: 'Citation' })); break;
       case 'callout': {
         const em = c.icon?.type === 'emoji' ? c.icon.emoji : c.icon?.external?.url ? '' : '💡', dw = c.icon?.type === 'dw' ? c.icon.value : null;
-        lead(h('button', { class: 'callout-icon', onclick: async () => { if (!editable) return; const v = await pickIcon(dw || em, { title: 'Icône du cadre' }); if (v === null) return; setCalloutIcon(c, v); render(); changed(); } }, dw ? iconNode(dw, 20) : em));
+        lead(h('button', { class: 'callout-icon', type: 'button', 'aria-label': 'Icône du cadre', contenteditable: 'false', spellcheck: 'false', onclick: async () => { if (!editable) return; const v = await pickIcon(dw || em, { title: 'Icône du cadre' }); if (v === null) return; setCalloutIcon(c, v); render(); changed(); } }, dw ? iconNode(dw, 20) : (em ? h('span', { class: 'glyph-em', 'data-g': em, 'aria-hidden': 'true' }) : null)));
         row.append(txt(node, { ph: 'Cadre' })); break;
       }
       case 'code': {

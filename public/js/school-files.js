@@ -3,7 +3,7 @@
  * Les fichiers vont directement du navigateur vers Google Drive avec un jeton temporaire délivré par le serveur : rien n'est conservé sur le serveur
  * hormis les informations (identifiant Drive, nom, type, taille, date).
  */
-import { h, toast, confirmBox, ask, fmtSize } from './util.js';
+import { h, toast, confirmBox, ask, fmtSize, modal } from './util.js';
 import { api } from './api.js';
 import { vi } from './icons.js';
 import { makeZip, uniqueNames } from './zip.js';
@@ -93,6 +93,7 @@ export async function mountSchoolFiles(host, page) {
       f.pdm_pending ? h('span', { class: 'muted small', title: 'Le document est déposé dans PDM en tâche de fond ; les liens apparaissent dès que c’est fait.' }, 'Envoi vers PDM…') : null,
       f.folder ? null : h('button', { class: 'icon-btn', title: 'Télécharger', 'aria-label': 'Télécharger', onclick: () => downloadOne(f) }, vi('download', 15)),
       info.editable ? h('button', { class: 'icon-btn', title: 'Renommer', 'aria-label': 'Renommer', onclick: () => rename(f) }, vi('pencil', 15)) : null,
+      info.editable && !f.folder && !f.annotates ? h('button', { class: 'icon-btn', title: 'Déplacer ou copier vers une autre fiche', 'aria-label': 'Déplacer ou copier', onclick: () => transfer(f) }, vi('arrow-right', 15)) : null,
       info.editable ? h('button', { class: 'icon-btn', title: 'Retirer', 'aria-label': 'Retirer', onclick: () => remove(f) }, vi('trash-2', 15)) : null));
 
   // PDF de référence : le dépôt dans PDM se fait en tâche de fond ; on revérifie toutes les 5 s (1 min au plus) pour afficher les liens
@@ -117,6 +118,22 @@ export async function mountSchoolFiles(host, page) {
       if (entries.length) saveBlob(makeZip(entries), `${(page.title || 'Chapitre').replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Chapitre'}.zip`);
       if (failed.length) toast(`${failed.length} fichier(s) non inclus : ${failed[0]}`, 'error');
     });
+  }
+  async function transfer(f) {
+    let pages = [];
+    try { pages = (await api.get(`/api/school/pages/${page.id}/siblings`)).pages; } catch (e) { toast(e.message, 'error'); return; }
+    if (!pages.length) { toast('Aucune autre fiche dans cette base.'); return; }
+    const sel = h('select', { class: 'input' }, pages.map((p) => h('option', { value: p.id }, `${p.title}${p.subject && p.subject !== 'Sans matière' ? ` — ${p.subject}` : ''}`)));
+    const go = async (mode) => {
+      m.close();
+      await run(mode === 'copy' ? 'Copie…' : 'Déplacement…', async () => {
+        await api.post(`/api/school/files/${f.id}/transfer`, { to_page_id: sel.value, mode });
+        if (mode === 'move') { const ids = new Set([f.id, ...info.files.filter((x) => x.annotates === f.id).map((x) => x.id)]); info.files = info.files.filter((x) => !ids.has(x.id)); info.all_files = (info.all_files || []).filter((x) => !ids.has(x.id)); if (preview && ids.has(preview.id)) preview = null; }
+        toast(mode === 'copy' ? 'Fichier copié' : 'Fichier déplacé');
+      });
+    };
+    const m = modal(`Déplacer ou copier « ${f.name} »`, h('div', {}, h('p', { class: 'muted small' }, 'Vers quelle fiche (chapitre) ?'), sel,
+      h('div', { class: 'row-end', style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: () => go('copy') }, vi('copy', 14), 'Copier'), h('button', { class: 'btn primary', onclick: () => go('move') }, vi('arrow-right', 14), 'Déplacer'))));
   }
   async function rename(f) {
     const name = (await ask('Renommer le fichier', 'Nom', f.name))?.trim();

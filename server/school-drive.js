@@ -563,6 +563,46 @@ schoolRouter.delete('/files/:fid', wrap(async (req, res) => {
   res.json({ ok: true, synced });
 }));
 
+/** Autres fiches (chapitres) de la même base scolaire vers lesquelles on peut déplacer ou copier un fichier. */
+schoolRouter.get('/pages/:id/siblings', wrap(async (req, res) => {
+  const ctx = need(req, req.params.id, 'edit');
+  const rows = db.prepare("SELECT id,title,props FROM pages WHERE parent_id=? AND kind!='template' AND archived=0 ORDER BY title COLLATE NOCASE").all(ctx.db.id);
+  res.json({ pages: rows.filter((r) => r.id !== ctx.support.id && can(accessFor(req.user, r.id), 'edit')).map((r) => ({ id: r.id, title: r.title || 'Sans titre', subject: subjectOf(ctx.db, r) })) });
+}));
+
+/** Déplace ou copie un fichier d'une fiche vers une autre (sur Drive aussi pour les fichiers envoyés ; un fichier Drive rattaché ne bouge jamais sur Drive). */
+schoolRouter.post('/files/:fid/transfer', wrap(async (req, res) => {
+  const f = db.prepare('SELECT * FROM school_files WHERE id=?').get(req.params.fid);
+  if (!f) throw err('Fichier introuvable', 404);
+  need(req, f.page_id, 'edit'); needDrive(req);
+  const to = String(req.body?.to_page_id || ''), mode = req.body?.mode === 'copy' ? 'copy' : 'move';
+  if (!to || to === f.page_id) throw err('Choisissez une autre fiche');
+  const tctx = need(req, to, 'edit'), sctx = schoolContext(f.page_id);
+  if (tctx.db.id !== sctx.db.id) throw err('La fiche doit être dans la même base.');
+  if (f.mime === FOLDER) throw err('Les dossiers ne peuvent pas être déplacés ici : déplacez leurs fichiers un par un.');
+  if (f.annotates) throw err('Déplacez ou copiez le document d’origine : sa version annotée le suit.');
+  if (db.prepare('SELECT 1 FROM school_files WHERE page_id=? AND drive_id=?').get(to, f.drive_id)) throw err('Ce fichier est déjà dans cette fiche.');
+  const token = await accessToken(req.user.id), row = await ensureSupportFolder(req.user.id, tctx, token), target = await targetFolder(token, tctx, row, to, req.user.id);
+  const twins = mode === 'move' ? db.prepare('SELECT * FROM school_files WHERE annotates=? AND page_id=?').all(f.id, f.page_id) : [];
+  if (mode === 'move') {
+    for (const x of [f, ...twins]) {
+      if (x.kind === 'upload') {
+        const cur = await dcall(token, 'GET', `${API}/files/${x.drive_id}?fields=parents`);
+        const rem = (cur.parents || []).filter((p) => p !== target).join(',');
+        await dcall(token, 'PATCH', `${API}/files/${x.drive_id}?fields=id&addParents=${target}${rem ? `&removeParents=${rem}` : ''}`, {});
+      }
+      db.prepare('UPDATE school_files SET page_id=? WHERE id=?').run(to, x.id);
+    }
+    return res.json({ ok: true, mode, moved: 1 + twins.length });
+  }
+  let created = f;
+  if (f.kind === 'upload') {
+    const c = await dcall(token, 'POST', `${API}/files/${f.drive_id}/copy?fields=id,name,mimeType,size`, { parents: [target], name: f.name });
+    created = addFile(to, c, 'upload');
+  } else created = addFile(to, { id: f.drive_id, name: f.name, mimeType: f.mime, size: f.size }, f.kind, f.src);
+  res.json({ ok: true, mode, file: fileRow(created) });
+}));
+
 // ----- rattachement des cours existants -----
 function importPlan(req, databaseId) {
   const role = accessFor(req.user, databaseId), dbp = db.prepare('SELECT id,kind,title,props,schema FROM pages WHERE id=?').get(databaseId);

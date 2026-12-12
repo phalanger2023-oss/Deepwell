@@ -1061,3 +1061,7 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 /* Citation : plus d'air entre la barre et le texte */
 .t-quote .row { padding-left: 22px; }
 #print-root .t-quote .row { padding-left: 14pt; }
+
+/* L'emoji d'un cadre est dessiné par le CSS, pas du texte réel : les correcteurs (Antidote, LanguageTool, orthographe du navigateur) ne le lisent plus comme le début de la phrase */
+.glyph-em::before { content: attr(data-g); }
+.callout-icon { user-select: none; -webkit-user-select: none; }
