@@ -1087,3 +1087,6 @@ a.web-mention .wm-txt { overflow: hidden; text-overflow: ellipsis; white-space: 
 .lk-row:hover, .lk-row.open { background: var(--hover, rgba(127,127,127,.12)); }
 .lk-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lk-n { white-space: nowrap; } .lk-last { white-space: nowrap; min-width: 170px; text-align: right; }
 .lk-detail { padding: 6px 12px 12px; border-top: 1px solid var(--border); } .lk-table th { text-align: left; font-weight: 600; font-size: .85em; color: var(--muted, #888); padding: 2px 10px 2px 0; } .lk-table td { padding: 3px 10px 3px 0; vertical-align: top; }
+
+.stats-cards { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); } .stats-cards .st-v { font-size: 18px; } .stats-cards .st-card { min-width: 0; } .stats-cards .st-l { letter-spacing: .02em; font-size: .72em; overflow-wrap: anywhere; } .stats-cards .st-v { overflow-wrap: anywhere; }
+.stats .plain td { overflow-wrap: anywhere; }

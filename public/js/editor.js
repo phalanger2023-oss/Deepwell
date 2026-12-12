@@ -298,6 +298,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const r = document.createRange(); r.selectNodeContents(cur);
     if (dir < 0) r.setEnd(s.anchorNode, s.anchorOffset); else r.setStart(s.anchorNode, s.anchorOffset);
     if (r.toString().replace(/\u200b/g, '').length) return false; // pas au bord : comportement normal
+    if (r.cloneContents().querySelector('.atom, img')) return false; // une mention / un lien-pastille (même à texte vide) avant le curseur : ce n'est pas le bord du bloc
     const all = [...host.querySelectorAll('.txt')].filter((t) => !t.closest('[contenteditable="false"]')), nx = all[all.indexOf(cur) + dir];
     if (!nx) return false;
     focusEl(nx); setCaret(nx, dir < 0 ? 1e9 : 0); return true;
@@ -1031,6 +1032,10 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       return;
     }
     // Flèche gauche / droite au bord d'un bloc : on saute directement au bloc voisin (sinon le curseur s'arrêtait plusieurs fois dans la marge vide du bloc : puce, poignée…)
+    if (e.key === 'ArrowLeft' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { // ← depuis le repère invisible qui suit une pastille : on passe directement devant elle (sans appui « à vide »)
+      const s = getSelection(), n = s.anchorNode, prev = n?.nodeType === 3 && s.isCollapsed ? n.previousSibling : null;
+      if (prev?.nodeType === 1 && prev.classList?.contains('atom') && /^\u200b*$/.test(n.data) && host.contains(n)) { e.preventDefault(); const rg = document.createRange(); rg.setStartBefore(prev); rg.collapse(true); s.removeAllRanges(); s.addRange(rg); return; }
+    }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && hopCaret(e.key === 'ArrowLeft' ? -1 : 1)) { e.preventDefault(); return; }
     if (slash && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) closeSlash();
     if (slash) {

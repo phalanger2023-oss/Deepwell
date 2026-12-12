@@ -1193,7 +1193,7 @@ async function pageStatsDialog(page) {
     const max = Math.max(1, ...st.per_day.map((d) => d.visits));
     const bars = h('div', { class: 'stats-bars', title: 'Consultations par jour' }, st.per_day.map((d) => h('span', { class: 'stats-bar', title: `${new Date(d.day).toLocaleDateString('fr-FR')} : ${d.visits}`, style: `height:${Math.max(2, Math.round((d.visits / max) * 100))}%` })));
     const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
-    body.replaceChildren(
+    body.replaceChildren(...[
       h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' }, h('select', { class: 'input', onchange: (e) => { days = Number(e.target.value); draw(); } }, [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: v === days }, l)))),
       h('div', { class: 'stats-cards' }, card(st.visits, 'consultations'), card(st.visitors, 'visiteurs distincts'), card(fmtDur(st.seconds), 'temps total'), card(fmtDur(st.avg_seconds), 'temps moyen / visite'), card(st.link_visits, 'via lien public'), card(st.last_visit ? fmtDT(st.last_visit) : '—', 'dernière consultation')),
       bars,
@@ -1203,7 +1203,7 @@ async function pageStatsDialog(page) {
       h('h4', {}, 'Interactions'),
       h('p', {}, `${st.interactions.comments} commentaire(s) dont ${st.interactions.open_threads} fil(s) ouvert(s) · ${st.interactions.versions} version(s) enregistrée(s)${st.interactions.last_edit ? `, dernière le ${fmtDT(st.interactions.last_edit)}` : ''}`),
       st.interactions.editors.length ? h('p', { class: 'muted small' }, 'Modifications par : ', st.interactions.editors.map((e) => `${e.name} (${e.n})`).join(', ')) : null,
-      h('p', { class: 'muted small' }, 'La localisation est une estimation à partir de l’adresse IP (base hors-ligne) : pays, région, parfois ville — celle de l’opérateur, pas de la personne.'));
+      h('p', { class: 'muted small' }, 'La localisation est une estimation à partir de l’adresse IP (base hors-ligne) : pays, région, parfois ville — celle de l’opérateur, pas de la personne.')].filter(Boolean)); // replaceChildren écrirait « null » pour un élément vide
   };
   try { await draw(); } catch (e) { m.close?.(); throw e; }
 }
