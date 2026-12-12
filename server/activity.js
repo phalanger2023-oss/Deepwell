@@ -140,8 +140,9 @@ activityRouter.get('/page/:id', (req, res) => {
   const page = db.prepare('SELECT id,title,icon,kind,created_at,updated_at FROM pages WHERE id=?').get(req.params.id);
   if (!page) return res.status(404).json({ error: 'Page introuvable' });
   const days = Math.max(1, Math.min(365, Number(req.query.days) || 30)), since = now() - days * DAYMS;
+  const me = req.query.exclude_self === '1' ? req.user.id : ''; // option : ne pas compter les consultations / clics de la personne qui regarde les statistiques
   const vis = db.prepare(`SELECT v.id,v.actor,v.started_at,v.last_seen,v.seconds,v.ip,v.ua,v.user_id,u.name AS user_name,u.email AS user_email
-    FROM visits v LEFT JOIN users u ON u.id=v.user_id WHERE v.page_id=? AND v.last_seen>=? ORDER BY v.started_at DESC LIMIT 5000`).all(page.id, since).map((r) => ({ ...geo(r), device: deviceName(r.ua) }));
+    FROM visits v LEFT JOIN users u ON u.id=v.user_id WHERE v.page_id=? AND v.last_seen>=? AND (?='' OR v.user_id IS NULL OR v.user_id<>?) ORDER BY v.started_at DESC LIMIT 5000`).all(page.id, since, me, me).map((r) => ({ ...geo(r), device: deviceName(r.ua) }));
   const keys = new Set(vis.map((v) => v.user_id || v.ip)), seconds = vis.reduce((s, v) => s + v.seconds, 0);
   const perDay = {}; for (const v of vis) { const d = new Date(v.started_at).toISOString().slice(0, 10); perDay[d] = (perDay[d] || 0) + 1; }
   const days_ = []; for (let i = days - 1; i >= 0; i--) { const d = new Date(now() - i * DAYMS).toISOString().slice(0, 10); days_.push({ day: d, visits: perDay[d] || 0 }); }
@@ -152,10 +153,10 @@ activityRouter.get('/page/:id', (req, res) => {
   }
   const links = db.prepare('SELECT id,url,created_at FROM tracked_links WHERE page_id=? ORDER BY created_at').all(page.id).map((l) => {
     try {
-    const clicks = db.prepare(`SELECT c.at,c.ip,c.ua,c.user_id,c.via,c.ref,u.name AS user_name,u.email AS user_email FROM link_clicks c LEFT JOIN users u ON u.id=c.user_id WHERE c.link_id=? AND c.at>=? ORDER BY c.at DESC LIMIT 200`).all(l.id, since)
+    const clicks = db.prepare(`SELECT c.at,c.ip,c.ua,c.user_id,c.via,c.ref,u.name AS user_name,u.email AS user_email FROM link_clicks c LEFT JOIN users u ON u.id=c.user_id WHERE c.link_id=? AND c.at>=? AND (?='' OR c.user_id IS NULL OR c.user_id<>?) ORDER BY c.at DESC LIMIT 200`).all(l.id, since, me, me)
       .map((c) => ({ ...geo(c), device: deviceName(c.ua), who: c.user_id ? (c.user_name || c.user_email) : 'Visiteur (lien public)' }));
-    const t = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people, MIN(at) AS first, MAX(at) AS last FROM link_clicks WHERE link_id=?').get(l.id);
-    const p = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people FROM link_clicks WHERE link_id=? AND at>=?').get(l.id, since);
+    const t = db.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people, MIN(at) AS first, MAX(at) AS last FROM link_clicks WHERE link_id=? AND (?='' OR user_id IS NULL OR user_id<>?)").get(l.id, me, me);
+    const p = db.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT actor_key) AS people FROM link_clicks WHERE link_id=? AND at>=? AND (?='' OR user_id IS NULL OR user_id<>?)").get(l.id, since, me, me);
     return { ...l, clicks_total: t.n, people_total: t.people, first_click: t.first, last_click: t.last, clicks_period: p.n, people_period: p.people, clicks };
     } catch (e) { console.error('stats lien', e.message); return { ...l, clicks_total: 0, people_total: 0, first_click: null, last_click: null, clicks_period: 0, people_period: 0, clicks: [] }; } // un lien en défaut ne doit pas empêcher d'afficher la page
   });

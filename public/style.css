@@ -1095,3 +1095,7 @@ a.web-mention .wm-txt { overflow: hidden; text-overflow: ellipsis; white-space: 
 .stats { min-width: 0; } .stats table.plain { width: 100%; table-layout: fixed; } .stats table.plain td { overflow-wrap: anywhere; word-break: break-word; }
 .lk-row { min-width: 0; } .lk-item { min-width: 0; } .lk-table { table-layout: fixed; width: 100%; }
 .modal.wide .stats { max-height: 72vh; overflow: auto; padding-right: 4px; }
+/* tableaux des statistiques : même aspect que les bases de données */
+.stats-tbl { margin: 8px 0 14px; max-height: 340px; } .stats-tbl .db-table { table-layout: auto; } .stats-tbl .db-table td { min-width: 0; padding: 7px 10px; overflow-wrap: anywhere; vertical-align: top; } .stats-tbl .db-table th { position: sticky; top: 0; background: var(--card); z-index: 1; white-space: nowrap; }
+.stats .check { display: inline-flex; align-items: center; gap: 6px; font-size: .9em; }
+.stats-tbl { max-height: none; } .stats-cards .st-l { overflow-wrap: normal; word-break: normal; font-size: .68em; letter-spacing: .01em; } .stats select.input { width: auto; min-width: 120px; }

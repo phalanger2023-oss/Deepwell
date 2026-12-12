@@ -8,6 +8,7 @@ export const RELEASES = [
   {
     version: '3.1.3', date: '2026-12-12',
     nouveautes: [
+      'Statistiques de la page : tableaux au même style que les bases de données (en-têtes, lignes, survol) et case « Ne pas compter mes consultations » pour exclure vos propres visites et clics (choix mémorisé).',
       'Clic droit sur un lien web d’une page : transformer en mention (logo + titre), lien nommé (nom du site), texte brut, texte seul, marque-page ou intégration.',
       'Statistiques de la page → Liens suivis : liste triable (plus récent, plus de clics, plus de visiteurs distincts…) avec clics, visiteurs et dernier clic ; un clic sur un lien détaille chaque passage (quand, qui, comment — clic, Ctrl+clic, molette, appareil —, d’où).',
       'Signalements : « Copier pour Claude » supprime maintenant automatiquement de la liste les signalements copiés (case à cocher pour désactiver).',

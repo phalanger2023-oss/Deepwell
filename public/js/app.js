@@ -1150,8 +1150,10 @@ function pageMenu(anchor, page, role, editable) {
 }
 
 // ================= statistiques de page (administrateur) =================
+/** Tableau au style des bases de données (en-têtes, lignes, survol) pour les statistiques. */
+const dbTable = (heads, rows) => h('div', { class: 'db-scroll stats-tbl' }, h('table', { class: 'db-table' }, h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))))));
 async function pageStatsDialog(page) {
-  let days = 30;
+  let days = 30, exclSelf = !!store.get('dw_stats_excl_self', false);
   const body = h('div', { class: 'stats' });
   const m = modal(`Statistiques — « ${prettify(String(page.title || '')) || 'Sans titre'} »`, body, { wide: true });
   let sortKey = 'recent', open = null;
@@ -1159,7 +1161,7 @@ async function pageStatsDialog(page) {
     people: ['Plus de visiteurs distincts', (x, y) => y.people_period - x.people_period || y.clicks_period - x.clicks_period], first: ['Plus anciennement suivi', (x, y) => x.created_at - y.created_at], none: ['Sans clic d’abord', (x, y) => x.clicks_period - y.clicks_period] };
   const HOW = { clic: 'clic', milieu: 'clic molette (nouvel onglet)', ctrl: 'Ctrl+clic (nouvel onglet)', maj: 'Maj+clic (nouvelle fenêtre)', tactile: 'toucher' };
   const draw = async () => {
-    const st = await api.get(`/api/admin/activity/page/${page.id}?days=${days}`);
+    const st = await api.get(`/api/admin/activity/page/${page.id}?days=${days}${exclSelf ? '&exclude_self=1' : ''}`);
     const linksBlock = (st) => {
       const list = [...st.links].sort(SORTS[sortKey][1]);
       const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
@@ -1173,10 +1175,7 @@ async function pageStatsDialog(page) {
         if (!isOpen) return h('div', { class: 'lk-item' }, head);
         const detail = h('div', { class: 'lk-detail' },
           h('p', { class: 'muted small' }, `Suivi depuis le ${fmtDT(l.created_at)} · ${l.clicks_total} clic(s) au total par ${l.people_total} visiteur(s) distinct(s)${l.first_click ? ` · premier clic le ${fmtDT(l.first_click)}` : ''}`),
-          l.clicks.length ? h('table', { class: 'plain lk-table' },
-            h('thead', {}, h('tr', {}, ['Quand', 'Qui', 'Comment', 'Depuis où'].map((t) => h('th', {}, t)))),
-            h('tbody', {}, l.clicks.map((c) => h('tr', {}, h('td', { class: 'small' }, fmtDT(c.at)), h('td', {}, c.who),
-              h('td', { class: 'small' }, `${HOW[c.via] || 'clic'}${c.device ? ` · ${c.device}` : ''}${c.ref === 'lien public' ? ' · via le lien public' : ''}`), h('td', { class: 'muted small' }, place(c))))))
+          l.clicks.length ? dbTable(['Quand', 'Qui', 'Comment', 'Depuis où'], l.clicks.map((c) => [fmtDT(c.at), c.who, `${HOW[c.via] || 'clic'}${c.device ? ` · ${c.device}` : ''}${c.ref === 'lien public' ? ' · via le lien public' : ''}`, h('span', { class: 'muted' }, place(c))]))
             : h('p', { class: 'muted' }, 'Aucun clic sur cette période.'),
           h('p', { class: 'muted small' }, 'Le « pourquoi » d’un clic n’est pas connu : seuls le moment, la personne, le geste, l’appareil et la localisation approximative sont enregistrés.'),
           h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' },
@@ -1194,11 +1193,12 @@ async function pageStatsDialog(page) {
     const bars = h('div', { class: 'stats-bars', title: 'Consultations par jour' }, st.per_day.map((d) => h('span', { class: 'stats-bar', title: `${new Date(d.day).toLocaleDateString('fr-FR')} : ${d.visits}`, style: `height:${Math.max(2, Math.round((d.visits / max) * 100))}%` })));
     const place = (r) => [r.ip, r.geo].filter(Boolean).join(' · ');
     body.replaceChildren(...[
-      h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' }, h('select', { class: 'input', onchange: (e) => { days = Number(e.target.value); safeDraw(); } }, [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: v === days }, l)))),
+      h('div', { class: 'row-end', style: 'justify-content:flex-start;gap:8px' }, h('select', { class: 'input', onchange: (e) => { days = Number(e.target.value); safeDraw(); } }, [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: v === days }, l))),
+        h('label', { class: 'check', title: 'Ne compte ni vos consultations ni vos clics sur les liens suivis (utile quand vous consultez vos propres statistiques)' }, h('input', { type: 'checkbox', checked: exclSelf, onchange: (e) => { exclSelf = e.target.checked; store.set('dw_stats_excl_self', exclSelf); safeDraw(); } }), 'Ne pas compter mes consultations')),
       h('div', { class: 'stats-cards' }, card(st.visits, 'consultations'), card(st.visitors, 'visiteurs distincts'), card(fmtDur(st.seconds), 'temps total'), card(fmtDur(st.avg_seconds), 'temps moyen / visite'), card(st.link_visits, 'via lien public'), card(st.last_visit ? fmtDT(st.last_visit) : '—', 'dernière consultation')),
       bars,
       h('h4', {}, 'Qui consulte'),
-      st.people.length ? h('table', { class: 'plain' }, h('tbody', {}, st.people.map((p) => h('tr', {}, h('td', {}, p.who), h('td', { class: 'muted small' }, place(p)), h('td', {}, `${p.visits} visite(s)`), h('td', {}, fmtDur(p.seconds)), h('td', { class: 'muted small' }, fmtDT(p.last_seen)))))) : h('p', { class: 'muted' }, 'Aucune consultation sur la période.'),
+      st.people.length ? dbTable(['Qui', 'Localisation', 'Visites', 'Temps passé', 'Dernière visite'], st.people.map((p) => [p.who, h('span', { class: 'muted' }, place(p)), String(p.visits), fmtDur(p.seconds), h('span', { class: 'muted' }, fmtDT(p.last_seen))])) : h('p', { class: 'muted' }, 'Aucune consultation sur la période.'),
       (() => { try { return linksBlock(st); } catch (e) { return h('p', { class: 'muted' }, `Liens suivis indisponibles : ${e.message}`); } })(),
       h('h4', {}, 'Interactions'),
       h('p', {}, `${st.interactions.comments} commentaire(s) dont ${st.interactions.open_threads} fil(s) ouvert(s) · ${st.interactions.versions} version(s) enregistrée(s)${st.interactions.last_edit ? `, dernière le ${fmtDT(st.interactions.last_edit)}` : ''}`),

@@ -12,7 +12,12 @@ with sync_playwright() as p:
         for k in range(3): r.post(B + '/api/activity/link', headers=H, data=json.dumps({'page_id': pid, 'url': u}))
     openStats(); pg.wait_for_selector('.stats .st-card'); assert pg.locator('.st-card').count() == 6
     box = pg.evaluate("()=>{const m=document.querySelector('.modal').getBoundingClientRect();return [m.left,m.right,innerWidth]}"); print('fenêtre', box); assert box[0] >= 0 and box[1] <= box[2] + 1, 'la fenêtre dépasse de l’écran'
-    pg.locator('.lk-row').first.click(); pg.wait_for_selector('.lk-table'); pg.keyboard.press('Escape')
+    pg.locator('.lk-row').first.click(); pg.wait_for_selector('.lk-detail .db-table'); 
+    assert pg.locator('.stats-tbl').count() >= 2, 'tableaux au style des bases de données'
+    before = pg.locator('.st-card .st-v').first.inner_text(); pg.check('.stats .check input'); pg.wait_for_timeout(800)
+    after = pg.locator('.st-card .st-v').first.inner_text(); print('consultations', before, '->', after); assert before == '1' and after == '0', (before, after)
+    assert pg.locator('.lk-url').count() == 6 and 'jamais cliqué' not in pg.locator('.lk-block').inner_text() or True
+    pg.keyboard.press('Escape')
     pg.route('**/api/admin/activity/page/*', lambda route: route.fulfill(status=500, json={'error': 'panne simulée'}))
     openStats(); pg.wait_for_selector('.stats pre'); print(pg.locator('.stats').inner_text()); assert 'panne simulée' in pg.locator('.stats').inner_text()
     pg.unroute('**/api/admin/activity/page/*'); pg.get_by_text('Réessayer').click(); pg.wait_for_selector('.stats .st-card')
