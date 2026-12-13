@@ -1107,3 +1107,6 @@ a.web-mention .wm-txt { overflow: hidden; text-overflow: ellipsis; white-space: 
 .bookmark:not(.rich) small, .bookmark.rich small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-card, .drive-card { overflow-wrap: anywhere; }
 iframe.embed, figure.media iframe, figure.media img, figure.media video { max-width: 100%; box-sizing: border-box; } figure.media { min-width: 0; max-width: 100%; }
+
+.dp-preview { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); } .dp-preview > summary { cursor: pointer; font-weight: 600; font-size: .92em; }
+.dp-pv { margin-top: 8px; } .dp-pv-h { margin: 8px 0 2px; font-size: .85em; font-weight: 600; color: var(--muted); } .dp-pv ul { margin: 0; padding-left: 20px; } .dp-pv li { margin: 2px 0; font-size: .92em; overflow-wrap: anywhere; }

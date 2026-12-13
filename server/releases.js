@@ -12,6 +12,7 @@ export const RELEASES = [
       'Bases de données : nouvelle option « Fichiers sur Google Drive » (Réglages de la base). Désactivée par défaut et réglée base par base : une fois activée, chaque entrée de la base a un panneau « Fichiers » (glisser-déposer ou bouton) dont les fichiers sont rangés sur ton Drive dans « DeepWell Fichiers ». La désactiver ne supprime rien.',
     ],
     ameliorations: [
+      'Page Mises à jour : un aperçu des notes de version de la mise à jour disponible s’affiche sous chaque appli avant de lancer la mise à jour (ce qui est nouveau par rapport à la version en ligne, lu sur GitHub).',
       'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
     ],
     corrections: [

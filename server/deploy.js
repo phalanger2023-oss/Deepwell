@@ -23,7 +23,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS deploy_jobs(
   requested_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER, log TEXT NOT NULL DEFAULT '',
   backup_name TEXT, backup_note TEXT, from_sha TEXT, to_sha TEXT, exit_code INTEGER)`);
 
-const APPS = { deepwell: { label: 'DeepWell', repo: 'phalanger2023-oss/Deepwell' }, pdm: { label: 'PDM', repo: 'phalanger2023-oss/PDM' } };
+const APPS = { deepwell: { label: 'DeepWell', repo: 'phalanger2023-oss/Deepwell', notes: 'server/releases.js', py: false }, pdm: { label: 'PDM', repo: 'phalanger2023-oss/PDM', notes: 'releases.py', py: true } };
 const ACTIONS = ['auto', 'deploy', 'rebuild', 'rollback']; // « auto » : l'application choisit entre deploy et rebuild (voir planUpdate)
 const MAX_LOG = 200_000, STALE_MS = 45 * 60_000;
 const sha256 = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -47,6 +47,46 @@ async function remoteHead(app) {
     if (r.ok) { const j = await r.json(); v = { sha: j.sha, message: String(j.commit?.message || '').split('\n')[0].slice(0, 160), date: j.commit?.committer?.date || null }; }
   } catch { /* GitHub injoignable : on affiche simplement « inconnu » */ }
   ghCache.set(app, { at: Date.now(), v }); return v;
+}
+
+/** Lecture TOLÉRANTE d'un fichier de notes de version (releases.js ou releases.py) récupéré sur GitHub : on ne l'exécute jamais, on en lit seulement les textes. */
+const SECTION_KEYS = ['nouveautes', 'ameliorations', 'corrections'];
+export function parseReleases(text, py) {
+  const q = py ? '"' : "'", vre = py ? /["']version["']\s*:\s*"([^"]+)"\s*,\s*["']date["']\s*:\s*(?:"([^"]*)"|None)/g : /version:\s*'([^']+)'\s*,\s*date:\s*(?:'([^']*)'|null)/g;
+  const starts = [...String(text).matchAll(vre)].map((m) => ({ version: m[1], date: m[2] || null, at: m.index }));
+  return starts.map((st, i) => {
+    const part = String(text).slice(st.at, i + 1 < starts.length ? starts[i + 1].at : undefined), out = { version: st.version, date: st.date };
+    for (const k of SECTION_KEYS) {
+      out[k] = [];
+      const m = new RegExp(`["']?${k}["']?\\s*:\\s*\\[`).exec(part); if (!m) continue;
+      let j = m.index + m[0].length;
+      for (; j < part.length; j++) {
+        const c = part[j];
+        if (c === ']') break;
+        if (c === q) { let raw = ''; j++; for (; j < part.length && part[j] !== q; j++) { if (part[j] === '\\') { raw += part[j] + (part[j + 1] ?? ''); j++; } else raw += part[j]; } out[k].push(py ? (() => { try { return JSON.parse(`"${raw}"`); } catch { return raw; } })() : raw.replace(/\\(['\\])/g, '$1').replace(/\\n/g, '\n')); }
+        else if (c === '#' && py) while (j < part.length && part[j] !== '\n') j++;
+        else if (c === '/' && part[j + 1] === '/' && !py) while (j < part.length && part[j] !== '\n') j++;
+      }
+    }
+    return out;
+  });
+}
+const rawCache = new Map();
+async function rawNotes(app, ref, fetchImpl = fetch) {
+  const key = `${app}@${ref}`, c = rawCache.get(key); if (c && Date.now() - c.at < 300_000) return c.v;
+  let v = null;
+  try { const r = await fetchImpl(`https://raw.githubusercontent.com/${APPS[app].repo}/${ref}/${APPS[app].notes}`, { headers: { 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(8000) }); if (r.ok) v = parseReleases(await r.text(), APPS[app].py); } catch { /* GitHub injoignable */ }
+  rawCache.set(key, { at: Date.now(), v }); return v;
+}
+/** Aperçu des notes de version de la mise à jour disponible : les entrées présentes sur GitHub (main) et pas encore dans la version en ligne. */
+export async function previewNotes(app, { fetchImpl = fetch, from: f0, to: t0 } = {}) {
+  const from = f0 ?? heads[app], to = t0 ?? (await remoteHead(app))?.sha;
+  if (!to || (from && from === to)) return null;
+  const [next, cur] = await Promise.all([rawNotes(app, to, fetchImpl), from ? rawNotes(app, from, fetchImpl) : null]);
+  if (!next?.length) return null;
+  const have = new Set((cur || []).map((r) => `${r.version}|${r.date}`));
+  const fresh = cur ? next.filter((r) => !have.has(`${r.version}|${r.date}`) || (cur.find((x) => x.version === r.version && x.date === r.date) && JSON.stringify(cur.find((x) => x.version === r.version && x.date === r.date)) !== JSON.stringify(r))) : next.slice(0, 1);
+  return fresh.length ? fresh.slice(0, 5) : null;
 }
 
 /** Fichiers dont la modification impose une reconstruction SANS cache (dépendances, image Docker, compose) ; le reste = simple déploiement. */
@@ -90,8 +130,9 @@ deployRouter.get('/status', requireAuth, requireOwner, async (_req, res) => {
   cleanStale();
   const remote = Object.fromEntries(await Promise.all(Object.keys(APPS).map(async (a) => [a, await remoteHead(a)])));
   const plans = Object.fromEntries(await Promise.all(Object.keys(APPS).map(async (a) => [a, await planUpdate(a)])));
+  const previews = Object.fromEntries(await Promise.all(Object.keys(APPS).map(async (a) => [a, await previewNotes(a).catch(() => null)])));
   res.json({
-    apps: Object.fromEntries(Object.entries(APPS).map(([k, a]) => [k, { label: a.label, deployed: heads[k] || null, remote: remote[k], up_to_date: !!(heads[k] && remote[k] && heads[k] === remote[k].sha), plan: plans[k] }])),
+    apps: Object.fromEntries(Object.entries(APPS).map(([k, a]) => [k, { label: a.label, deployed: heads[k] || null, remote: remote[k], up_to_date: !!(heads[k] && remote[k] && heads[k] === remote[k].sha), plan: plans[k], preview: previews[k] }])),
     agent: { seen_at: agentSeen || null, online: Date.now() - agentSeen < 60_000, configured: !!getSetting('deploy_agent_hash', '') },
     jobs: db.prepare('SELECT * FROM deploy_jobs ORDER BY id DESC LIMIT 12').all().map(row),
     busy: !!db.prepare("SELECT 1 FROM deploy_jobs WHERE status IN ('pending','running')").get(),

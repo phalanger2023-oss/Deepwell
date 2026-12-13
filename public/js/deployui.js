@@ -22,6 +22,14 @@ export async function tabDeploy(p, { section }) {
     if (live && !watching) watch(live.id);
   }
 
+  /** Aperçu des notes de version de la mise à jour disponible (lues sur GitHub, jamais exécutées). */
+  const PSEC = [['nouveautes', 'Nouveautés'], ['ameliorations', 'Améliorations'], ['corrections', 'Corrections']];
+  const preview = (a) => h('details', { class: 'dp-preview', open: true },
+    h('summary', {}, `Ce que contient la mise à jour : ${a.preview.map((r) => `${a.label === 'PDM' ? 'Alpha ' : ''}${r.version}`).join(', ')}`),
+    ...a.preview.map((r) => h('div', { class: 'dp-pv' },
+      h('b', {}, `${a.label === 'PDM' ? 'Alpha' : 'Version'} ${r.version}`), r.date ? h('span', { class: 'muted small' }, ` · ${new Date(`${r.date}T12:00:00`).toLocaleDateString('fr-FR', { dateStyle: 'long' })}`) : null,
+      ...PSEC.filter(([k]) => r[k]?.length).map(([k, l]) => h('div', {}, h('div', { class: 'dp-pv-h' }, l), h('ul', {}, r[k].map((t) => h('li', {}, t))))))));
+
   function card(key, a, st) {
     const state = !a.deployed || !a.remote ? ['inconnu', 'muted'] : a.up_to_date ? ['à jour', 'ok'] : ['mise à jour disponible', 'warn'];
     const can = st.agent.online && !st.busy;
@@ -36,6 +44,7 @@ export async function tabDeploy(p, { section }) {
       h('div', { class: 'dp-head' }, h('b', {}, a.label), h('span', { class: `dp-badge ${state[1]}` }, state[0])),
       h('div', { class: 'muted small' }, `En ligne : ${short(a.deployed)} · Sur GitHub : ${short(a.remote?.sha)}`),
       !a.up_to_date && a.plan && a.deployed && a.remote ? h('div', { class: 'small muted' }, `Mise à jour prévue : ${a.plan.action === 'rebuild' ? 'reconstruction sans cache' : 'déploiement simple'} — ${a.plan.reason}`) : null,
+      !a.up_to_date && a.preview?.length ? preview(a) : null,
       a.remote?.message ? h('div', { class: 'small dp-msg' }, `Dernière modification : ${a.remote.message}`) : null,
       h('div', { class: 'dp-actions' },
         h('button', { class: 'btn primary', disabled: !can || a.up_to_date, title: a.up_to_date ? 'Déjà à jour' : 'DeepWell choisit tout seul entre un déploiement simple et une reconstruction sans cache', onclick: () => run('auto', `Mettre à jour ${a.label} ?`,
