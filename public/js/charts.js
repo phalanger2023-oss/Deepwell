@@ -19,10 +19,11 @@ const fmt = (n) => (Math.abs(n) >= 1000 ? new Intl.NumberFormat(navigator.langua
 const trunc = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
 
 /** Graduations « rondes » : { max, step }. */
-export function niceScale(maxValue, ticks = 5) {
-  if (!(maxValue > 0)) return { max: 1, step: 0.2 };
+export function niceScale(maxValue, ticks = 5, integer = false) {
+  if (!(maxValue > 0)) return integer ? { max: 1, step: 1 } : { max: 1, step: 0.2 };
   const raw = maxValue / ticks, mag = 10 ** Math.floor(Math.log10(raw)), norm = raw / mag;
   const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+  if (integer && step < 1) return { max: Math.ceil(maxValue), step: 1 }; // comptages : graduations entières
   return { max: Math.ceil(maxValue / step) * step, step };
 }
 
@@ -61,7 +62,7 @@ export function renderChart(cfg) {
     const horizontal = type === 'hbar';
     const m = { l: horizontal ? 96 : 46, r: 16, t: 14, b: horizontal ? 28 : 44 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
     const all = series.flatMap((s) => s.values.map((v) => +v || 0));
-    const { max, step } = niceScale(Math.max(0, ...all));
+    const { max, step } = niceScale(Math.max(0, ...all), 5, !!cfg.integer);
     const n = labels.length, vx = (v) => (v / max) * (horizontal ? iw : ih);
     for (let v = 0; v <= max + 1e-9; v += step) {
       const p = horizontal ? m.l + vx(v) : m.t + ih - vx(v);
