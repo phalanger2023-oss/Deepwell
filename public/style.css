@@ -1145,3 +1145,7 @@ iframe.embed, figure.media iframe, figure.media img, figure.media video { max-wi
 .st-coef .plain td, .st-coef .plain th { padding: 4px 8px; font-weight: normal; } .st-coef .plain th { color: var(--muted); font-size: .85em; text-align: left; } .st-coef-row { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0; } .st-coef-row label { display: inline-flex; align-items: center; gap: 6px; }
 
 .rel-search { width: 100%; max-width: 420px; margin: 0 0 8px; } .rel-found { margin: 2px 0 8px; } .rel mark, .rel-list mark { background: #ffd54a66; color: inherit; border-radius: 3px; padding: 0 1px; }
+
+.st-h3 { margin: 18px 0 4px; } .st-how-to { margin: 0 0 10px; color: var(--muted); }
+.st-clair { margin: 0 0 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--hover); }
+.st-note.always { display: block; color: inherit; opacity: .8; }
