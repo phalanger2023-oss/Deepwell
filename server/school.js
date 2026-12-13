@@ -17,7 +17,12 @@ export function cleanSchool(v) {
 
 /** Normalise les props d'une page avant enregistrement (seul `dw_school` est contrôlé, le reste est inchangé). */
 export function cleanProps(props) {
-  if (!props || typeof props !== 'object' || !('dw_school' in props)) return props;
+  if (!props || typeof props !== 'object') return props;
+  if ('dw_files' in props) { // option « Fichiers » d'une base : un simple interrupteur (absent = désactivé)
+    const { dw_files, ...r } = props;
+    props = dw_files && typeof dw_files === 'object' && dw_files.enabled === true ? { ...r, dw_files: { enabled: true } } : r;
+  }
+  if (!('dw_school' in props)) return props;
   const { dw_school, ...rest } = props;
   const s = cleanSchool(dw_school);
   return s ? { ...rest, dw_school: s } : rest;

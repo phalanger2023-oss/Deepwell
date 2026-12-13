@@ -1363,10 +1363,13 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   });
   host.addEventListener('dragend', () => { dragId = null; dropLine.hidden = true; $$('.dragging', host).forEach((x) => x.classList.remove('dragging')); });
   host.addEventListener('dragover', (e) => {
-    const target = e.target.closest?.('.block'); if (!target) return;
-    if (!dragId && ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    const isFile = [...(e.dataTransfer?.types || [])].includes('Files');
+    let target = e.target.closest?.('.block');
+    if (!target && isFile && editable) target = [...host.children].filter((x) => x.classList?.contains('block')).pop() || null; // fichier lâché hors d'un bloc (marge, bas de page) : après le dernier bloc
+    if (!target) return;
+    if (!dragId && !isFile) return;
     e.preventDefault();
-    const r = target.querySelector(':scope > .row').getBoundingClientRect(), low = e.clientY > r.top + r.height / 2;
+    const r = target.querySelector(':scope > .row').getBoundingClientRect(), low = !e.target.closest?.('.block') || e.clientY > r.top + r.height / 2;
     const inside = low && !!dragId && target.classList.contains('t-callout') && dragId !== target.dataset.id && !blockEl(dragId)?.contains(target), after = low && !inside; // moitié basse d'un cadre = dedans
     const hr = host.getBoundingClientRect(), pad = inside ? 28 : 0;
     dropLine.hidden = false; dropLine.style.top = `${(after || inside ? r.bottom : r.top) - hr.top + host.scrollTop}px`; dropLine.style.left = `${r.left - hr.left + pad}px`; dropLine.style.width = `${r.width - pad}px`;

@@ -17,10 +17,10 @@ async function driveToken(force = false) {
   return r.token;
 }
 const isNative = (f) => /^application\/vnd\.google-apps\./.test(f.mime) && !f.folder; // Docs, Sheets… : exportés en PDF
-const driveUrl = (f) => (f.folder ? `https://drive.google.com/drive/folders/${f.drive_id}` : `https://drive.google.com/file/d/${f.drive_id}/view`);
+export const driveUrl = (f) => (f.folder ? `https://drive.google.com/drive/folders/${f.drive_id}` : `https://drive.google.com/file/d/${f.drive_id}/view`);
 
 /** Contenu d'un fichier Drive. Un jeton expiré est renouvelé une fois. */
-async function fetchFile(f) {
+export async function fetchFile(f) {
   const url = isNative(f) ? `${GAPI}/drive/v3/files/${f.drive_id}/export?mimeType=application%2Fpdf` : `${GAPI}/drive/v3/files/${f.drive_id}?alt=media`;
   let r = await fetch(url, { headers: { Authorization: `Bearer ${await driveToken()}` } });
   if (r.status === 401) r = await fetch(url, { headers: { Authorization: `Bearer ${await driveToken(true)}` } });
@@ -28,14 +28,14 @@ async function fetchFile(f) {
   return new Uint8Array(await r.arrayBuffer());
 }
 const fileName = (f) => (isNative(f) && !/\.pdf$/i.test(f.name) ? `${f.name}.pdf` : f.name);
-function saveBlob(blob, name) {
+export function saveBlob(blob, name) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
 
 /** Envoi direct navigateur → Drive (reprenable), avec progression. */
-async function uploadToDrive(file, folderId, token, onProgress) {
+export async function uploadToDrive(file, folderId, token, onProgress) {
   const init = await fetch(`${GAPI}/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': file.type || 'application/octet-stream', 'X-Upload-Content-Length': String(file.size) },
@@ -54,7 +54,7 @@ async function uploadToDrive(file, folderId, token, onProgress) {
   });
 }
 
-const iconFor = (f) => (f.folder ? 'folder' : /^image\//.test(f.mime) ? 'image' : 'file-text');
+export const iconFor = (f) => (f.folder ? 'folder' : /^image\//.test(f.mime) ? 'image' : 'file-text');
 
 export async function mountSchoolFiles(host, page) {
   let info;

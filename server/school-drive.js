@@ -39,15 +39,15 @@ CREATE TABLE IF NOT EXISTS school_files(
   created_at INTEGER NOT NULL, UNIQUE(page_id, drive_id));
 `);
 
-const API = 'https://www.googleapis.com/drive/v3';
-const FOLDER = 'application/vnd.google-apps.folder';
+export const API = 'https://www.googleapis.com/drive/v3';
+export const FOLDER = 'application/vnd.google-apps.folder';
 export const ROOT_NAME = 'DeepWell Cours';
 const MAX_SERVER_UPLOAD = 25 * 1024 * 1024; // migration depuis le serveur : au-delà, à envoyer à la main
 
 const err = (msg, status = 400, extra = {}) => Object.assign(new Error(msg), { status, ...extra });
 export const cleanName = (s, fallback) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) || fallback;
 
-async function dcall(token, method, url, body) {
+export async function dcall(token, method, url, body) {
   const r = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 204) return {};
   const j = await r.json().catch(() => ({}));
@@ -56,17 +56,17 @@ async function dcall(token, method, url, body) {
 }
 /** Une seule opération à la fois par clé : deux requêtes simultanées (dossier + envoi, tâche de fond…) ne créent plus deux dossiers Drive identiques. */
 const chains = new Map();
-const once = (key, fn) => {
+export const once = (key, fn) => {
   const run = (chains.get(key) || Promise.resolve()).catch(() => {}).then(fn);
   chains.set(key, run); run.finally(() => { if (chains.get(key) === run) chains.delete(key); }).catch(() => {});
   return run;
 };
 const qs = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-const createFolder = async (token, name, parent) =>
+export const createFolder = async (token, name, parent) =>
   (await dcall(token, 'POST', `${API}/files?fields=id`, { name, mimeType: FOLDER, ...(parent ? { parents: [parent] } : {}) })).id;
 
 /** Dossier « partagé » (racine, année, matière, Addenda) : retrouvé par son nom ou créé, puis mémorisé. */
-async function sharedFolder(token, userId, key, name, parent) { return once(`shared:${userId}:${key}`, () => sharedFolder0(token, userId, key, name, parent)); }
+export async function sharedFolder(token, userId, key, name, parent) { return once(`shared:${userId}:${key}`, () => sharedFolder0(token, userId, key, name, parent)); }
 async function sharedFolder0(token, userId, key, name, parent) {
   const cached = db.prepare('SELECT drive_id FROM school_dirs WHERE user_id=? AND key=?').get(userId, key);
   if (cached) return cached.drive_id;
@@ -222,7 +222,7 @@ const addFile = (pageId, f, kind, src = null) => {
 const fileRow = (f) => ({ id: f.id, page_id: f.page_id, drive_id: f.drive_id, name: f.name, mime: f.mime, size: f.size, kind: f.kind, annotates: f.annotates || null, created_at: f.created_at, folder: f.mime === FOLDER });
 
 // ---------- opérations répercutées vers Drive : tentées tout de suite, sinon rejouées par la file ----------
-async function attempt(type, payload) {
+export async function attempt(type, payload) {
   try { await RUN[type](payload); return true; }
   catch (e) { enqueueJob(type, payload, { delayMs: 30_000, dedupeKey: `${type}:${payload.drive_id || payload.page_id}` }); return false; }
 }

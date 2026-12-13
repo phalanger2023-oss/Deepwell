@@ -755,6 +755,11 @@ async function showPage(id) {
       moveBar = editable ? (h('div', { class: 'sf-move' }, h('button', { class: 'btn small', title: 'Insère le panneau dans la page : tu peux ensuite le déplacer où tu veux', onclick: () => { S.editor?.insertBlockAt('school_files', Math.min(2, S.editor.getFlat().filter((b) => !b.parent_id).length)); document.querySelector('.sf-move')?.remove(); } }, vi('move', 14), 'Placer dans la page'))) : null;
     }
   }
+  if (!S.token && S.me && page.kind !== 'database' && page.kind !== 'template' && (data.parentSchema || crumbs.slice(-5).some((c) => c.kind === 'database'))) {
+    const pfPanel = h('div', { class: 'pf-host' }); // option « Fichiers » de la base (Drive) : le panneau reste vide si l'option n'est pas activée pour cette base
+    import('./page-files.js').then((m) => m.mountPageFiles(pfPanel, page)).catch(() => {});
+    parts[1].append(pfPanel);
+  }
   parts[1].append(body);
   const topRight = [h('span', { id: 'save-status', class: 'muted small' }, '')];
   if (S.token) topRight.push(h('span', { class: 'muted small' }, 'Page publique'), S.me ? h('a', { class: 'btn small', href: '#/' }, 'Ouvrir Deepwell') : null);

@@ -184,8 +184,19 @@ export function openDatabaseSettings(page, { onSaved } = {}) {
   const sw = h('input', { type: 'checkbox', checked: state.enabled });
   sw.addEventListener('change', () => change(() => { state.enabled = sw.checked; }));
   drawList();
+  // Option « Fichiers » (indépendante du mode scolaire, désactivée par défaut) : chaque ligne peut recevoir des fichiers rangés sur Google Drive
+  const fsw = h('input', { type: 'checkbox', checked: page.props?.dw_files?.enabled === true });
+  fsw.addEventListener('change', async () => {
+    const props = { ...(page.props || {}) };
+    if (fsw.checked) props.dw_files = { enabled: true }; else delete props.dw_files;
+    try { await api.patch(`/api/pages/${page.id}`, { props }); page.props = props; onSaved?.(); }
+    catch (e) { fsw.checked = !fsw.checked; toast(e.message, 'error'); }
+  });
   modal('Réglages de la base', h('div', { class: 'school' },
     gcalSection(page), h('hr'),
+    h('label', { class: 'school-main' }, fsw, h('span', { class: 'school-txt' },
+      h('b', {}, vi('folder', 16), 'Fichiers sur Google Drive'),
+      h('small', { class: 'muted' }, 'Chaque entrée de cette base peut recevoir des fichiers (glisser-déposer ou bouton), rangés sur ton Google Drive dans « DeepWell Fichiers ». Désactivé par défaut ; le désactiver ne supprime rien.'))), h('hr'),
     h('label', { class: 'school-main' }, sw, h('span', { class: 'school-txt' },
       h('b', {}, vi('graduation-cap', 16), 'Mode scolaire'),
       h('small', { class: 'muted' }, 'Regroupe les fonctions pour les cours. Désactivé, la base se comporte comme une base ordinaire.'))),

@@ -6,6 +6,16 @@
  */
 export const RELEASES = [
   {
+    version: '3.1.4', date: '2026-12-13',
+    nouveautes: [
+      'Bases de données : nouvelle option « Fichiers sur Google Drive » (Réglages de la base). Désactivée par défaut et réglée base par base : une fois activée, chaque entrée de la base a un panneau « Fichiers » (glisser-déposer ou bouton) dont les fichiers sont rangés sur ton Drive dans « DeepWell Fichiers ». La désactiver ne supprime rien.',
+    ],
+    ameliorations: [
+      'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
+    ],
+    corrections: [],
+  },
+  {
     version: '3.1.3', date: '2026-12-12',
     nouveautes: [
       'Statistiques de la page : tableaux au même style que les bases de données (en-têtes, lignes, survol) et case « Ne pas compter mes consultations » pour exclure vos propres visites et clics (choix mémorisé).',

@@ -12,6 +12,7 @@ import { accessFor, can, isDescendant } from './access.js';
 import { gcalTouch } from './gcal.js';
 import { lockRouter, lockGuard, lockedIds, closedIds, lockFor } from './locks.js';
 import { cleanProps } from './school.js';
+import { pageFilesDeleting } from './page-files.js';
 import { isLegacyRow } from './templates.js';
 import { schoolAutoTitle } from './school-naming.js';
 import { sortAddenda } from './school-naming.js';
@@ -296,6 +297,7 @@ pagesRouter.delete('/:id', requireAuth, (req, res) => {
   if (isTpl) db.prepare('DELETE FROM pages WHERE id=?').run(req.params.id); // modèle : suppression définitive, sans corbeille
   else if (req.query.permanent === '1') {
     if (role !== 'owner') return res.status(403).json({ error: 'Seul le propriétaire peut supprimer définitivement' });
+    pageFilesDeleting(req.params.id);
     schoolPagesDeleting(req.params.id); // mode scolaire : dossiers Drive concernés → corbeille de Drive (récupérable)
     db.prepare('DELETE FROM pages WHERE id=?').run(req.params.id);
   } else db.prepare('UPDATE pages SET archived=1, updated_at=? WHERE id=?').run(now(), req.params.id);
