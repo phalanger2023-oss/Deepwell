@@ -40,6 +40,14 @@ const HOW = {
   links: 'Liens publics créés ; « suivis » = liens dont les clics sont comptés.',
   backups: 'Nombre et poids total des sauvegardes conservées.',
   uptime: 'Temps écoulé depuis le dernier démarrage du serveur.',
+  saved: 'Pour chaque entrée des notes de version (DeepWell + PDM) : temps qu’un développeur seul y aurait passé − temps réellement passé avec l’IA ; on y ajoute le temps d’un déploiement à la main pour chaque mise à jour lancée depuis DeepWell. Les valeurs de départ sont des hypothèses modifiables en bas de page.',
+  savedDays: 'Heures économisées ÷ 8 h (une journée de travail).',
+  perDayAi: 'Heures économisées cumulées ÷ nombre de jours écoulés depuis la création du site (première page ou première version) : elle évolue chaque jour.',
+  perItem: 'Heures économisées ÷ nombre d’entrées réalisées.',
+  energy: 'Énergie estimée de l’IA : entrées × énergie par type d’entrée (hypothèse), exprimée en kWh.',
+  co2: 'Énergie (kWh) × grammes de CO₂ par kWh (hypothèse du réseau électrique). Équivalent voiture : 120 g de CO₂ par km.',
+  water: 'Énergie (kWh) × litres d’eau par kWh (refroidissement des centres de données et production d’électricité). Une bouteille = 50 cl.',
+  ratio: 'Heures économisées ÷ kWh consommés : ce que rapporte chaque kWh de l’IA.',
   disk: 'Place libre sur le disque qui contient les données.',
 };
 const kpi = (icon, value, label, sub, how) => h('div', { class: 'st-kpi', title: how ? `Comment c’est calculé : ${how}` : null }, h('div', { class: 'st-ico' }, vi(icon, 18)), h('div', { class: 'st-val' }, value), h('div', { class: 'st-lab' }, label), sub ? h('div', { class: 'st-sub muted small' }, sub) : null, how ? h('div', { class: 'st-how small' }, how) : null);
@@ -115,6 +123,40 @@ const THEMES = [
         h('div', { class: 'st-two' }, cardN('Documents annotés par jour', 'Nombre de documents différents enregistrés avec au moins une annotation ce jour-là.', chart('bar', lab(d.labels), [{ name: 'Documents annotés', values: d.annotated }])), cardN('Documents les plus annotés', 'Nombre d’éléments annotés par document (leur nom n’est jamais transmis : ils sont numérotés).', rank(d.top.map((x) => [x.label, `${x.n} annotations`])))),
       ].filter(Boolean);
     } },
+  { key: 'ai', icon: 'sparkles', title: 'Impact de l’IA', blurb: 'Temps économisé, énergie, CO₂, eau (estimations)',
+    tile: (d) => `≈ ${hrs(d.totals.hoursSaved)} économisées · ${nf(d.totals.energyKwh, 1)} kWh`,
+    page(d, days, ctx) {
+      const t = d.totals, co2km = (t.co2kg * 1000) / 120, bottles = t.waterL / 0.5, TN = { nouveautes: 'Nouveautés', ameliorations: 'Améliorations', corrections: 'Corrections' };
+      const inp = (g, k, w = 70) => h('input', { class: 'input st-in', type: 'number', min: '0', step: 'any', value: String(g == null ? d.coeffs[k] : d.coeffs[g][k]), 'data-g': g || '', 'data-k': k, style: `width:${w}px` });
+      const form = h('form', { class: 'st-coef', onsubmit: async (e) => {
+        e.preventDefault(); const body = { humanH: {}, aiH: {}, energyWh: {} };
+        e.target.querySelectorAll('input').forEach((i) => { const v = Number(i.value); if (i.dataset.g) body[i.dataset.g][i.dataset.k] = v; else body[i.dataset.k] = v; });
+        try { await api.put('/api/stats/ai/coeffs', body); toast('Hypothèses enregistrées'); ctx.reload(); } catch (er) { toast(er.message, 'error'); }
+      } },
+      h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, h('th', {}, 'Par entrée des notes de version'), h('th', {}, 'Heures d’un développeur seul'), h('th', {}, 'Heures avec l’IA'), h('th', {}, 'Énergie de l’IA (Wh)'))),
+        h('tbody', {}, Object.keys(TN).map((k) => h('tr', {}, h('td', {}, TN[k]), h('td', {}, inp('humanH', k)), h('td', {}, inp('aiH', k)), h('td', {}, inp('energyWh', k)))))),
+      h('div', { class: 'st-coef-row' }, h('label', {}, 'CO₂ (g par kWh) ', inp(null, 'gridGPerKwh', 80)), h('label', {}, 'Eau (L par kWh) ', inp(null, 'waterLPerKwh', 80)), h('label', {}, 'Minutes gagnées par mise à jour ', inp(null, 'deployMin', 80))),
+      h('div', { class: 'dp-actions' }, h('button', { class: 'btn primary', type: 'submit' }, 'Enregistrer les hypothèses'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api.put('/api/stats/ai/coeffs', {}); toast('Valeurs par défaut rétablies'); ctx.reload(); } catch (er) { toast(er.message, 'error'); } } }, 'Valeurs par défaut')));
+      return [
+        h('p', { class: 'st-warn small' }, 'Ce sont des ESTIMATIONS, pas des mesures : DeepWell ne peut pas savoir ce que l’IA consomme réellement. Les chiffres viennent des notes de version (une entrée = un travail fait avec l’IA) et des hypothèses modifiables en bas de page ; change-les pour coller à ta réalité.'),
+        h('div', { class: 'st-kpis' }, kpi('sparkles', hrs(t.hoursSaved), 'de travail économisées', `≈ ${nf(t.hoursSaved / 8, 1)} journées de 8 h`, HOW.saved), kpi('trending-up', `${nf(t.perDay, 2)} h`, 'économisées par jour en moyenne', `depuis la création (${d.daysSinceStart} jours)`, HOW.perDayAi),
+          kpi('gauge', `${nf(t.perItem, 1)} h`, 'économisées par entrée', `${nf(t.items)} entrées · ${nf(t.deploys)} mises à jour`, HOW.perItem), kpi('zap', `${nf(t.energyKwh, 2)} kWh`, 'consommés par l’IA (estim.)', `${nf(t.energyKwh * 1000)} Wh`, HOW.energy),
+          kpi('cloud', `${nf(t.co2kg, 2)} kg`, 'de CO₂ (estim.)', `≈ ${nf(co2km, 1)} km en voiture`, HOW.co2), kpi('droplet', `${nf(t.waterL, 1)} L`, 'd’eau (estim.)', `≈ ${nf(bottles, 0)} bouteilles de 50 cl`, HOW.water),
+          kpi('leaf', t.hoursPerKwh == null ? '—' : `${nf(t.hoursPerKwh)} h`, 'économisées par kWh', 'rendement de l’IA', HOW.ratio)),
+        cardN('Temps économisé cumulé', 'Courbe : total des heures économisées depuis la création du site, jour après jour (axe vertical = heures cumulées).', chart('area', lab(d.labels), [{ name: 'Heures économisées (cumul)', values: d.cumHours }])),
+        cardN('Moyennes évolutives', 'Trois moyennes qui se recalculent chaque jour : par jour depuis la création (heures cumulées ÷ jours écoulés), par entrée (heures cumulées ÷ entrées cumulées) et glissante sur 7 jours.',
+          chart('line', lab(d.labels), [{ name: 'Heures par jour depuis la création', values: d.avgPerDay }, { name: 'Heures par entrée (cumul)', values: d.avgPerItem }, { name: 'Heures par jour, sur 7 jours glissants', values: d.rolling7 }])),
+        h('div', { class: 'st-two' }, cardN('Temps économisé par jour', 'Heures économisées le jour même (entrées publiées ce jour-là et mises à jour lancées).', chart('bar', lab(d.labels), [{ name: 'Heures économisées', values: d.hours }])),
+          cardN('Entrées réalisées par jour', 'Nombre d’entrées des notes de version (nouveautés, améliorations, corrections) datées de ce jour.', chart('bar', lab(d.labels), [{ name: 'Entrées', values: d.items }]))),
+        h('div', { class: 'st-two' }, cardN('Énergie estimée par jour', 'Wh consommés par l’IA le jour même (entrées × énergie par entrée).', chart('bar', lab(d.labels), [{ name: 'Énergie (Wh)', values: d.energyWh }])),
+          cardN('CO₂ estimé par jour', 'Grammes de CO₂ : énergie du jour × facteur du réseau électrique.', chart('bar', lab(d.labels), [{ name: 'CO₂ (g)', values: d.co2g }]))),
+        cardN('Eau estimée par jour', 'Litres d’eau : énergie du jour × litres par kWh.', chart('bar', lab(d.labels), [{ name: 'Eau (L)', values: d.waterL }])),
+        h('div', { class: 'st-two' }, cardN('Type d’entrées', 'Répartition de toutes les entrées depuis le début.', chart('donut', d.byType.map((x) => TN[x[0]]), [{ name: 'Entrées', values: d.byType.map((x) => x[1]) }])),
+          cardN('Quelle appli ?', d.pdmIncluded ? 'Entrées par application, depuis le début.' : 'PDM n’a pas pu être lu sur GitHub : seules les entrées de DeepWell sont comptées pour l’instant.', chart('donut', d.byApp.map((x) => x[0]), [{ name: 'Entrées', values: d.byApp.map((x) => x[1]) }]))),
+        cardN('Hypothèses de calcul (modifiables)', 'Tout part de ces valeurs : change-les puis enregistre, les chiffres se recalculent.', form),
+      ];
+    } },
   { key: 'system', icon: 'server', title: 'Système', blurb: 'Espace, sauvegardes, comptes',
     tile: (d) => `${bytes(d.sizes.reduce((a, s) => a + s[1], 0))} utilisés · ${d.counts.users} compte${d.counts.users > 1 ? 's' : ''}`,
     page(d) {
@@ -137,6 +179,7 @@ function highlights(all) {
   const bestPage = c.created.indexOf(Math.max(...c.created)); if (Math.max(...c.created) > 1) out.push(['file-plus', 'Plus gros jour de création', `${longDay(c.labels[bestPage])} : ${Math.max(...c.created)} pages`]);
   if (c.edited[0]) out.push(['pencil', 'Page la plus retravaillée', `« ${c.edited[0].title} » : ${c.edited[0].n} versions`]);
   if (all.updates.kpis.total) out.push(['rocket', 'Mises à jour', `${all.updates.kpis.total} ce mois-ci${all.updates.kpis.avgSeconds ? `, ${dur(all.updates.kpis.avgSeconds)} en moyenne` : ''}`]);
+  if (all.ai?.totals.hoursSaved) out.push(['sparkles', 'Avec l’IA', `≈ ${hrs(all.ai.totals.hoursSaved)} de travail économisées pour ${nf(all.ai.totals.energyKwh, 1)} kWh (estimation)`]);
   if (all.pdm.totals.annotated) out.push(['highlighter', 'Côté PDM', `${nf(all.pdm.totals.annotated)} documents annotés, ${nf(all.pdm.totals.annotations)} annotations`]);
   return out;
 }
@@ -165,7 +208,7 @@ export async function tabStats(p, { section }) {
       key === 'system' ? null : h('span', { class: 'st-periods' }, PERIODS.map(([n, l]) => h('button', { class: `rel-chip ${n === days ? 'on' : ''}`, onclick: () => { days = n; open(key); } }, l))));
     root.replaceChildren(bar, h('p', { class: 'muted' }, 'Chargement…'));
     const d = await get(key); if (gone() || theme?.key !== key) return;
-    try { root.replaceChildren(bar, ...(d ? [key === 'system' ? null : period(d), ...theme.page(d, PERIODS.find((x) => x[0] === days)?.[1] || `${days} jours`)].filter(Boolean) : [h('p', { class: 'form-err' }, 'Statistiques indisponibles pour le moment.')])); }
+    try { root.replaceChildren(bar, ...(d ? [key === 'system' ? null : period(d), ...theme.page(d, PERIODS.find((x) => x[0] === days)?.[1] || `${days} jours`, { reload: () => { cache = {}; open(key); } })].filter(Boolean) : [h('p', { class: 'form-err' }, 'Statistiques indisponibles pour le moment.')])); }
     catch (e) { root.replaceChildren(bar, h('p', { class: 'form-err' }, `Affichage impossible : ${e.message}`)); }
   }
   home();

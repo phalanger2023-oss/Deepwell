@@ -72,7 +72,7 @@ export function parseReleases(text, py) {
   });
 }
 const rawCache = new Map();
-async function rawNotes(app, ref, fetchImpl = fetch) {
+export async function rawNotes(app, ref, fetchImpl = fetch) {
   const key = `${app}@${ref}`, c = rawCache.get(key); if (c && Date.now() - c.at < 300_000) return c.v;
   let v = null;
   try { const r = await fetchImpl(`https://raw.githubusercontent.com/${APPS[app].repo}/${ref}/${APPS[app].notes}`, { headers: { 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(8000) }); if (r.ok) v = parseReleases(await r.text(), APPS[app].py); } catch { /* GitHub injoignable */ }

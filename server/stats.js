@@ -6,11 +6,12 @@
  */
 import crypto from 'node:crypto';
 import express from 'express';
-import { db, now, uid } from './db.js';
+import { db, now, uid, getSetting, setSetting } from './db.js';
+import { RELEASES } from './releases.js';
 import { requireAuth, requireAdmin } from './auth.js';
 import { deviceName } from './connlog.js';
 import { pdmConfig } from './pdm.js';
-import { spaceInfo } from './deploy.js';
+import { spaceInfo, rawNotes } from './deploy.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS pdm_events(id TEXT PRIMARY KEY, at INTEGER NOT NULL, user_id TEXT, kind TEXT NOT NULL, doc TEXT NOT NULL DEFAULT '', n INTEGER NOT NULL DEFAULT 0);
@@ -49,6 +50,65 @@ export function streaks(days, today) {
   let cur = 0, t = toD(today); if (!set.has(today)) t -= DAY; // aujourd'hui pas encore compté : la série d'hier compte
   while (set.has(new Date(t).toISOString().slice(0, 10))) { cur++; t -= DAY; }
   return { best, current: cur };
+}
+
+/**
+ * « Impact de l'IA » : ESTIMATIONS, pas des mesures. Chaque entrée des notes de version (DeepWell et PDM) est un travail réalisé avec l'IA ;
+ * on lui applique des hypothèses modifiables : temps qu'un développeur seul y aurait passé, temps réellement passé avec l'IA, énergie
+ * consommée par l'IA, puis facteurs de conversion (CO₂ par kWh, eau par kWh). Les mises à jour lancées depuis DeepWell font gagner
+ * le temps d'un déploiement à la main.
+ */
+export const AI_DEFAULTS = {
+  humanH: { nouveautes: 6, ameliorations: 2, corrections: 0.75 }, // heures d'un développeur seul, par entrée
+  aiH: { nouveautes: 0.4, ameliorations: 0.15, corrections: 0.05 }, // heures réellement passées avec l'IA, par entrée
+  energyWh: { nouveautes: 40, ameliorations: 15, corrections: 5 }, // énergie de l'IA, par entrée (Wh)
+  gridGPerKwh: 250, // g de CO₂ par kWh d'électricité
+  waterLPerKwh: 1.8, // litres d'eau par kWh (refroidissement + production d'électricité)
+  deployMin: 10, // minutes économisées par mise à jour lancée depuis DeepWell
+};
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+export function aiCoeffs() {
+  let saved = {}; try { saved = JSON.parse(getSetting('ai_impact', '') || '{}'); } catch { /* réglages invalides : valeurs par défaut */ }
+  const out = JSON.parse(JSON.stringify(AI_DEFAULTS));
+  for (const g of ['humanH', 'aiH', 'energyWh']) for (const k of Object.keys(out[g])) out[g][k] = num(saved[g]?.[k], 0, 1000, out[g][k]);
+  out.gridGPerKwh = num(saved.gridGPerKwh, 0, 2000, out.gridGPerKwh); out.waterLPerKwh = num(saved.waterLPerKwh, 0, 50, out.waterLPerKwh); out.deployMin = num(saved.deployMin, 0, 600, out.deployMin);
+  return out;
+}
+const TYPES = ['nouveautes', 'ameliorations', 'corrections'];
+/** Calcul pur (testable) : entrées = [{date:'AAAA-MM-JJ', app, nouveautes:n, ameliorations:n, corrections:n}], déploiements = ['AAAA-MM-JJ'…]. */
+export function aiImpact(entries, deploys, c, labels, startDay) {
+  const perDay = new Map(), add = (d, o) => { const x = perDay.get(d) || { items: 0, human: 0, ai: 0, wh: 0, dep: 0 }; for (const k of Object.keys(o)) x[k] += o[k]; perDay.set(d, x); };
+  for (const e of entries) { let o = { items: 0, human: 0, ai: 0, wh: 0, dep: 0 }; for (const t of TYPES) { const n = e[t] || 0; o.items += n; o.human += n * c.humanH[t]; o.ai += n * c.aiH[t]; o.wh += n * c.energyWh[t]; } add(e.date, o); }
+  for (const d of deploys) add(d, { items: 0, human: 0, ai: 0, wh: 0, dep: 1 });
+  const saved = (x) => x.human - x.ai + (x.dep * c.deployMin) / 60;
+  const days = [...perDay.keys()].sort(), first = startDay && startDay < (days[0] || '9999') ? startDay : days[0] || labels[0];
+  const day0 = Date.parse(`${first}T12:00:00Z`), DAYMS = 86400_000;
+  // cumuls depuis le début jusqu'à chaque jour de la période
+  let cumSaved = 0, cumItems = 0, cumWh = 0, cumHuman = 0, cumAi = 0, cumDep = 0, di = 0;
+  const out = { hours: [], cumHours: [], avgPerDay: [], avgPerItem: [], rolling7: [], energyWh: [], co2g: [], waterL: [], items: [] };
+  const sorted = days;
+  const dayKeys = labels, perDaySaved = [];
+  for (const L of labels) {
+    while (di < sorted.length && sorted[di] < L) { const x = perDay.get(sorted[di]); cumSaved += saved(x); cumItems += x.items; cumWh += x.wh; cumHuman += x.human; cumAi += x.ai; cumDep += x.dep; di++; }
+    const x = perDay.get(L) || { items: 0, human: 0, ai: 0, wh: 0, dep: 0 }, s = saved(x);
+    cumSaved += 0; // le jour courant est ajouté ci-dessous
+    const cs = cumSaved + s, ci = cumItems + x.items, nDays = Math.max(1, Math.round((Date.parse(`${L}T12:00:00Z`) - day0) / DAYMS) + 1);
+    perDaySaved.push(s);
+    out.hours.push(Math.round(s * 100) / 100); out.cumHours.push(Math.round(cs * 10) / 10);
+    out.avgPerDay.push(Math.round((cs / nDays) * 100) / 100); out.avgPerItem.push(ci ? Math.round((cs / ci) * 100) / 100 : 0);
+    const w = perDaySaved.slice(-7); out.rolling7.push(Math.round((w.reduce((a, b) => a + b, 0) / 7) * 100) / 100);
+    out.items.push(x.items); out.energyWh.push(Math.round(x.wh * 10) / 10);
+    out.co2g.push(Math.round(((x.wh / 1000) * c.gridGPerKwh) * 10) / 10); out.waterL.push(Math.round(((x.wh / 1000) * c.waterLPerKwh) * 100) / 100);
+    if (L === labels[labels.length - 1]) { /* les cumuls à la fin servent aux totaux ci-dessous */ }
+  }
+  // totaux depuis le début
+  const T = { items: 0, human: 0, ai: 0, wh: 0, dep: 0 }; for (const x of perDay.values()) for (const k of Object.keys(T)) T[k] += x[k];
+  const nTot = Math.max(1, Math.round((Date.parse(`${labels[labels.length - 1]}T12:00:00Z`) - day0) / DAYMS) + 1), hoursSaved = saved(T), kwh = T.wh / 1000;
+  const byType = TYPES.map((t) => [t, entries.reduce((a, e) => a + (e[t] || 0), 0)]);
+  return { ...out, start: first, daysSinceStart: nTot,
+    totals: { items: T.items, deploys: T.dep, humanHours: Math.round(T.human * 10) / 10, aiHours: Math.round(T.ai * 10) / 10, deployHours: Math.round((T.dep * c.deployMin) / 6) / 10, hoursSaved: Math.round(hoursSaved * 10) / 10,
+      perDay: Math.round((hoursSaved / nTot) * 100) / 100, perItem: T.items ? Math.round((hoursSaved / T.items) * 100) / 100 : 0, energyKwh: Math.round(kwh * 100) / 100, co2kg: Math.round(((kwh * c.gridGPerKwh) / 1000) * 100) / 100, waterL: Math.round(kwh * c.waterLPerKwh * 10) / 10,
+      hoursPerKwh: kwh ? Math.round((hoursSaved / kwh) * 10) / 10 : null }, byType };
 }
 
 const CATS = {
@@ -114,6 +174,17 @@ const CATS = {
       kpis: { annotatedPeriod: one(`SELECT COUNT(DISTINCT doc) n ${ev} AND kind='save' AND n>0`, c.since).n || 0, opens: sum(per('open')), adds: sum(per('add')), downloads: sum(per('download')) },
       totals: { annotated: t.annotated || 0, docs: t.docs || 0, annotations: t.annotations || 0, downloads: t.downloads || 0, texts: t.texts || 0, since: t.since || null } };
   },
+  async ai(c) {
+    const co = aiCoeffs(), cnt = (r) => ({ nouveautes: r.nouveautes?.length || 0, ameliorations: r.ameliorations?.length || 0, corrections: r.corrections?.length || 0 });
+    const entries = RELEASES.filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date || '')).map((r) => ({ date: r.date, app: 'deepwell', ...cnt(r) }));
+    let pdm = null; try { pdm = await rawNotes('pdm', 'main'); } catch { /* GitHub injoignable : DeepWell seul */ }
+    for (const r of pdm || []) if (/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) entries.push({ date: r.date, app: 'pdm', ...cnt(r) });
+    const tz = c.tz * 60_000, dayOf = (ms) => new Date(ms + tz).toISOString().slice(0, 10);
+    const deploys = db.prepare(`SELECT requested_at t FROM deploy_jobs WHERE status='done'`).all().map((r) => dayOf(r.t));
+    const firstPage = db.prepare('SELECT MIN(created_at) m FROM pages').get()?.m;
+    const r = aiImpact(entries, deploys, co, c.labels, firstPage ? dayOf(firstPage) : null);
+    return { labels: c.labels, ...r, coeffs: co, defaults: AI_DEFAULTS, pdmIncluded: !!pdm, byApp: [['DeepWell', entries.filter((e) => e.app === 'deepwell').reduce((a, e) => a + TYPES.reduce((b, t) => b + e[t], 0), 0)], ['PDM', entries.filter((e) => e.app === 'pdm').reduce((a, e) => a + TYPES.reduce((b, t) => b + e[t], 0), 0)]] };
+  },
   system() {
     const sp = spaceInfo(), u = one(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM sessions WHERE expires_at>?) sessions, (SELECT COUNT(*) FROM shares WHERE public_token IS NOT NULL) links, (SELECT COUNT(*) FROM tracked_links) tracked, (SELECT COUNT(*) FROM link_clicks) clicks`, now());
     return { sizes: [['Base de données', sp.db], ['Fichiers envoyés', sp.uploads], ['Sauvegardes', sp.backups.size], ['Copie des fichiers', sp.mirror]], disk: sp.disk, backups: sp.backups, counts: u,
@@ -124,7 +195,16 @@ const CATS = {
 export const statsRouter = express.Router();
 statsRouter.get('/:cat', requireAuth, requireAdmin, (req, res) => {
   const f = CATS[req.params.cat]; if (!f) return res.status(404).json({ error: 'Catégorie inconnue' });
-  try { res.json(f(ctx(req.query))); } catch (e) { console.error('[stats]', e.message); res.status(500).json({ error: 'Calcul impossible pour le moment' }); }
+  Promise.resolve().then(() => f(ctx(req.query))).then((d) => res.json(d)).catch((e) => { console.error('[stats]', e.message); res.status(500).json({ error: 'Calcul impossible pour le moment' }); });
+});
+/** Hypothèses de l'onglet « Impact de l'IA » (modifiables par un administrateur ; {} = retour aux valeurs par défaut). */
+statsRouter.put('/ai/coeffs', requireAuth, requireAdmin, (req, res) => {
+  const b = req.body && typeof req.body === 'object' ? req.body : {}, out = {};
+  for (const g of ['humanH', 'aiH', 'energyWh']) if (b[g] && typeof b[g] === 'object') out[g] = Object.fromEntries(TYPES.map((k) => [k, num(b[g][k], 0, 1000, AI_DEFAULTS[g][k])]));
+  if ('gridGPerKwh' in b) out.gridGPerKwh = num(b.gridGPerKwh, 0, 2000, AI_DEFAULTS.gridGPerKwh);
+  if ('waterLPerKwh' in b) out.waterLPerKwh = num(b.waterLPerKwh, 0, 50, AI_DEFAULTS.waterLPerKwh);
+  if ('deployMin' in b) out.deployMin = num(b.deployMin, 0, 600, AI_DEFAULTS.deployMin);
+  setSetting('ai_impact', JSON.stringify(out)); res.json(aiCoeffs());
 });
 
 /** PDM (serveur à serveur, clé d'intégration) : petits compteurs, jamais de nom ni de contenu. Au plus 50 événements par appel. */

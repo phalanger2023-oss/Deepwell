@@ -9,8 +9,8 @@ with sync_playwright() as pw:
     pg.goto(B + '/#/settings/stats'); pg.wait_for_timeout(500)
     pg.evaluate("""()=>{const b=[...document.querySelectorAll('button,.row,a,li')].find(x=>x.textContent.trim()==='Statistiques'); b&&b.click();}""")
     pg.wait_for_selector('.st-tile', timeout=8000)
-    n = pg.locator('.st-tile').count(); assert n == 5, n
-    for key in ['Utilisation', 'Contenu', 'Mises à jour', 'PDM', 'Système']:
+    n = pg.locator('.st-tile').count(); assert n == 6, n
+    for key in ['Utilisation', 'Contenu', 'Mises à jour', 'PDM', 'Impact de l’IA', 'Système']:
         pg.locator('.st-tile', has_text=key).first.click()
         pg.wait_for_selector('.st-kpis', timeout=8000)
         assert pg.locator('.st-card').count() >= 1, key

@@ -27,10 +27,13 @@ test('statistiques : réservé aux administrateurs, toutes les catégories répo
   const t = Date.now() - 3600_000;
   const pid = (await api('POST', '/api/pages', { title: 'Stat' })).body.id;
   db.prepare('INSERT INTO visits(id,actor,actor_key,user_id,page_id,started_at,last_seen,seconds,ua) VALUES(?,?,?,?,?,?,?,?,?)').run('v1', 'account', 'k', uid0, pid, t, t, 7200, 'Mozilla/5.0 (X11; CrOS x86_64) Chrome/120');
-  for (const cat of ['usage', 'content', 'updates', 'pdm', 'system']) {
+  for (const cat of ['usage', 'content', 'updates', 'pdm', 'ai', 'system']) {
     const r = await api('GET', `/api/stats/${cat}?days=14&tz=60`); assert.equal(r.status, 200, `${cat} ${JSON.stringify(r.body)}`);
     if (cat !== 'system') assert.equal(r.body.labels.length, 14, cat);
   }
+  const ai = (await api('GET', '/api/stats/ai?days=14&tz=60')).body; assert.ok(ai.totals.hoursSaved >= 0 && ai.cumHours.length === 14 && ai.coeffs.gridGPerKwh === 250);
+  const put = await api('PUT', '/api/stats/ai/coeffs', { gridGPerKwh: 100, humanH: { nouveautes: 10, ameliorations: 'x', corrections: -5 } }); assert.equal(put.body.gridGPerKwh, 100); assert.equal(put.body.humanH.nouveautes, 10); assert.equal(put.body.humanH.ameliorations, 2); assert.equal(put.body.humanH.corrections, 0);
+  await api('PUT', '/api/stats/ai/coeffs', {});
   const u = (await api('GET', '/api/stats/usage?days=14&tz=60')).body;
   assert.equal(u.hours.length, 14); assert.ok(Math.abs(u.kpis.hours - 2) < 0.01, `heures ${u.kpis.hours}`); assert.equal(u.kpis.visits, 1); assert.equal(u.users[0].name, 'Owner'); assert.deepEqual(u.devices[0], ['Chrome · ChromeOS', 1]);
   assert.equal(u.byHour.length, 24); assert.equal(u.byDow.length, 7); assert.ok(u.kpis.streak.best >= 1);
