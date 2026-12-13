@@ -8,10 +8,10 @@ export const RELEASES = [
   {
     version: '3.2.0', date: '2026-12-13',
     nouveautes: [
+      'Nouveau système de mise à jour à distance : un seul bouton « Mettre à jour » (Réglages → Administration → Mises à jour). DeepWell compare la version en ligne et celle de GitHub et choisit tout seul entre un déploiement simple et une reconstruction sans cache (dépendances, Dockerfile ou compose modifiés) ; dans le doute il reconstruit. Le choix et sa raison s’affichent avant et dans le journal. « Forcer une reconstruction » reste disponible.',
       'Bases de données : nouvelle option « Fichiers sur Google Drive » (Réglages de la base). Désactivée par défaut et réglée base par base : une fois activée, chaque entrée de la base a un panneau « Fichiers » (glisser-déposer ou bouton) dont les fichiers sont rangés sur ton Drive dans « DeepWell Fichiers ». La désactiver ne supprime rien.',
     ],
     ameliorations: [
-      'Mises à jour à distance : un seul bouton « Mettre à jour ». DeepWell compare la version en ligne et celle de GitHub et choisit tout seul entre un déploiement simple et une reconstruction sans cache (dépendances, Dockerfile ou compose modifiés) ; dans le doute il reconstruit. Le choix et sa raison s’affichent avant et dans le journal. « Forcer une reconstruction » reste disponible.',
       'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
     ],
     corrections: [
