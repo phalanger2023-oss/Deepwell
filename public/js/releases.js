@@ -8,6 +8,23 @@ const SECTIONS = [['nouveautes', 'Nouveautés', 'sparkles'], ['ameliorations', '
 const fmt = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { dateStyle: 'long' }) : '');
 const seenVersion = () => { try { return localStorage.getItem('dw_seen_version'); } catch { return null; } };
 
+/** Recherche : sans accent ni majuscule, tous les mots saisis doivent être présents dans l'entrée. */
+const strip = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const termsOf = (q) => strip(q).split(/\s+/).filter(Boolean);
+const matches = (text, terms) => { const n = strip(text); return terms.every((t) => n.includes(t)); };
+/** Texte avec les mots cherchés surlignés (<mark>), sans innerHTML ; l'index se fait lettre par lettre pour tolérer les accents. */
+function highlight(text, terms) {
+  if (!terms.length) return [text];
+  let norm = '', map = [];
+  [...text].forEach((ch, i) => { const n = strip(ch); for (let k = 0; k < n.length; k++) { norm += n[k]; map.push(i); } });
+  const chars = [...text], hit = new Array(chars.length).fill(false);
+  for (const t of terms) for (let at = norm.indexOf(t); at !== -1; at = norm.indexOf(t, at + 1)) for (let k = at; k < at + t.length; k++) hit[map[k]] = true;
+  const out = []; let cur = '', on = false;
+  chars.forEach((ch, i) => { if (hit[i] !== on) { if (cur) out.push(on ? h('mark', {}, cur) : cur); cur = ''; on = hit[i]; } cur += ch; });
+  if (cur) out.push(on ? h('mark', {}, cur) : cur);
+  return out;
+}
+
 /** Fenêtre « Crédits » : lecture pour tous, formulaire libre (lignes « titre : texte » + citation) pour l'administrateur. */
 async function openCredits() {
   let c; try { c = await api.get('/api/credits'); } catch (e) { return toast(e.message, 'error'); }
@@ -39,8 +56,9 @@ export async function renderReleases(panel, currentVersion) {
   const list = await api.get('/api/releases');
   const seen = seenVersion(), seenIdx = list.findIndex((r) => r.version === seen);
   const isNew = (i) => i === 0 || (seenIdx > 0 && i < seenIdx); // dernière version + tout ce qui est plus récent que la dernière visite
-  let filter = ''; // '' = tout
-  const wrap = h('div', { class: 'rel-list' }), bar = h('div', { class: 'rel-filters' });
+  let filter = '', terms = []; // filter '' = tout
+  const wrap = h('div', { class: 'rel-list' }), bar = h('div', { class: 'rel-filters' }), info = h('div', { class: 'rel-found muted small', 'aria-live': 'polite' });
+  const search = h('input', { class: 'input rel-search', type: 'search', placeholder: 'Rechercher un mot dans les notes de version…', 'aria-label': 'Rechercher dans les notes de version', oninput: (e) => { terms = termsOf(e.target.value); draw(); }, onkeydown: (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; terms = []; draw(); e.stopPropagation(); } } });
   const detailsOf = [];
 
   const draw = () => {
@@ -50,20 +68,25 @@ export async function renderReleases(panel, currentVersion) {
       h('button', { class: 'btn small', onclick: openCredits }, vi('heart', 14), ' Crédits'),
       h('button', { class: 'btn small', onclick: () => { const open = detailsOf.some((d) => !d.open); detailsOf.forEach((d) => { d.open = open; }); } }, 'Tout déplier / replier'));
     detailsOf.length = 0;
+    let found = 0;
     const rows = list.map((r, i) => {
-      const secs = SECTIONS.filter(([k]) => r[k]?.length && (!filter || filter === k));
+      const head = `${r.alpha ? 'Alpha' : 'Version'} ${r.version} ${fmt(r.date)}`, headHit = terms.length && matches(head, terms);
+      const items = (k) => (r[k] || []).filter((t) => !terms.length || headHit || matches(t, terms)); // la version ou la date cherchée montre toute l'entrée
+      const secs = SECTIONS.filter(([k]) => items(k).length && (!filter || filter === k));
       if (!secs.length) return null;
+      found += secs.reduce((n, [k]) => n + items(k).length, 0);
       const d = h('details', { class: 'rel' },
-        h('summary', { class: 'rel-head' }, h('h2', {}, `${r.alpha ? 'Alpha' : 'Version'} ${r.version}`),
+        h('summary', { class: 'rel-head' }, h('h2', {}, ...highlight(`${r.alpha ? 'Alpha' : 'Version'} ${r.version}`, terms)),
           i === 0 ? h('span', { class: 'rel-tag' }, 'Dernière version') : null,
           r.date ? h('span', { class: 'muted small' }, fmt(r.date)) : null,
           h('span', { class: 'rel-counts muted small' }, SECTIONS.filter(([k]) => r[k]?.length).map(([k, l]) => `${r[k].length} ${l.toLowerCase()}`).join(' · '))),
-        secs.map(([k, label, ico]) => h('div', { class: 'rel-block' }, h('h4', {}, vi(ico, 15), label), h('ul', {}, r[k].map((t) => h('li', {}, t))))));
-      d.open = isNew(i) || !!filter; detailsOf.push(d); return d;
+        secs.map(([k, label, ico]) => h('div', { class: 'rel-block' }, h('h4', {}, vi(ico, 15), label), h('ul', {}, items(k).map((t) => h('li', {}, ...highlight(t, terms)))))));
+      d.open = isNew(i) || !!filter || terms.length > 0; detailsOf.push(d); return d;
     }).filter(Boolean);
-    wrap.replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted pad' }, 'Aucune entrée de ce type.')]));
+    info.textContent = terms.length ? (found ? `${found} entrée${found > 1 ? 's' : ''} trouvée${found > 1 ? 's' : ''} dans ${rows.length} version${rows.length > 1 ? 's' : ''}` : '') : '';
+    wrap.replaceChildren(...(rows.length ? rows : [h('div', { class: 'muted pad' }, terms.length ? 'Aucune entrée ne contient ces mots.' : 'Aucune entrée de ce type.')]));
   };
   draw();
-  panel.replaceChildren(bar, wrap);
+  panel.replaceChildren(search, bar, info, wrap);
   return currentVersion;
 }

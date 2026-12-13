@@ -15,6 +15,7 @@ export const RELEASES = [
     ameliorations: [
       'Mode hors ligne renforcé : toute l’application est gardée sur l’appareil (plus de module qui manque hors connexion) et les entrées d’une base sont préchargées dès que la base est ouverte, ainsi que tes pages récentes et favorites : elles restent lisibles même si tu ne les as jamais ouvertes. Modifier le titre, l’icône, la couverture ou les propriétés d’une entrée hors ligne est gardé sur l’appareil et envoyé tout seul au retour du réseau.',
       'Réseau lent ou instable : si DeepWell ne répond pas en 5 secondes, la copie gardée sur l’appareil s’affiche au lieu d’attendre. Une pastille « Hors ligne » indique l’état et le nombre de modifications en attente. La création d’une nouvelle entrée exige encore le réseau.',
+      'Notes de version : champ de recherche (sans accent ni majuscule, plusieurs mots possibles) qui ne garde que les lignes concernées, surligne les mots trouvés et indique le nombre de résultats (Échap pour effacer).',
       'Page Mises à jour : un aperçu des notes de version de la mise à jour disponible s’affiche sous chaque appli avant de lancer la mise à jour (ce qui est nouveau par rapport à la version en ligne, lu sur GitHub).',
       'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
     ],
