@@ -1149,3 +1149,6 @@ iframe.embed, figure.media iframe, figure.media img, figure.media video { max-wi
 .st-h3 { margin: 18px 0 4px; } .st-how-to { margin: 0 0 10px; color: var(--muted); }
 .st-clair { margin: 0 0 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--hover); }
 .st-note.always { display: block; color: inherit; opacity: .8; }
+
+.st-src .plain td, .st-src .plain th { vertical-align: top; padding: 8px 8px; text-align: left; } .st-src .plain th { color: var(--muted); font-size: .85em; font-weight: normal; } .st-links a { overflow-wrap: anywhere; }
+.st-tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--border); } .st-tag.ok { color: #2f9e5b; box-shadow: inset 0 0 0 1px #2f9e5b66; } .st-tag.mid { color: #cb912f; box-shadow: inset 0 0 0 1px #cb912f66; } .st-tag.warn { color: #d98a00; box-shadow: inset 0 0 0 1px #d98a0066; } .st-tag.bad { color: #d44c47; box-shadow: inset 0 0 0 1px #d44c4766; }

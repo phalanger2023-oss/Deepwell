@@ -62,7 +62,7 @@ export const AI_DEFAULTS = {
   humanH: { nouveautes: 6, ameliorations: 2, corrections: 0.75 }, // heures d'un développeur seul, par entrée
   aiH: { nouveautes: 0.4, ameliorations: 0.15, corrections: 0.05 }, // heures réellement passées avec l'IA, par entrée
   energyWh: { nouveautes: 40, ameliorations: 15, corrections: 5 }, // énergie de l'IA, par entrée (Wh)
-  gridGPerKwh: 250, // g de CO₂ par kWh d'électricité
+  gridGPerKwh: 150, // g de CO₂ par kWh (Belgique : 153 g en 2024 selon Electricity Maps, 138 g en 2023 selon Ember)
   waterLPerKwh: 1.8, // litres d'eau par kWh (refroidissement + production d'électricité)
   deployMin: 10, // minutes économisées par mise à jour lancée depuis DeepWell
 };

@@ -10,7 +10,7 @@ test('impact IA : temps économisé, cumuls et moyennes évolutives', () => {
   assert.equal(r.avgPerDay[0], 5.6); assert.equal(r.avgPerDay[1], 2.8); assert.equal(r.avgPerDay[2], 2.39); // cumul ÷ jours depuis le début : la moyenne évolue
   assert.equal(r.totals.items, 3); assert.equal(r.totals.deploys, 1);
   assert.equal(r.totals.energyKwh, 0.05); // 40 Wh + 2×5 Wh
-  assert.equal(r.totals.co2kg, Math.round(0.05 * 250 / 1000 * 100) / 100);
+  assert.equal(r.totals.co2kg, Math.round(0.05 * AI_DEFAULTS.gridGPerKwh / 1000 * 100) / 100);
   assert.equal(r.totals.waterL, Math.round(0.05 * 1.8 * 10) / 10);
   assert.equal(r.totals.hoursSaved, 7.2);
 });

@@ -45,7 +45,7 @@ const HOW = {
   perDayAi: 'Heures économisées cumulées ÷ nombre de jours écoulés depuis la création du site (première page ou première version) : elle évolue chaque jour.',
   perItem: 'Heures économisées ÷ nombre d’entrées réalisées.',
   energy: 'Énergie estimée de l’IA : entrées × énergie par type d’entrée (hypothèse), exprimée en kWh.',
-  co2: 'Énergie (kWh) × grammes de CO₂ par kWh (hypothèse du réseau électrique). Équivalent voiture : 120 g de CO₂ par km.',
+  co2: 'Énergie (kWh) × grammes de CO₂ par kWh (hypothèse du réseau électrique). Équivalent voiture : 107 g de CO₂ par km (moyenne des voitures neuves en Europe, EEA 2023-2024).',
   water: 'Énergie (kWh) × litres d’eau par kWh (refroidissement des centres de données et production d’électricité). Une bouteille = 50 cl.',
   ratio: 'Heures économisées ÷ kWh consommés : ce que rapporte chaque kWh de l’IA.',
   disk: 'Place libre sur le disque qui contient les données.',
@@ -66,6 +66,23 @@ const tipValue = (v, si, name) => (/^Heures/.test(name) ? (v >= 1 ? `${Math.floo
 const chart = (type, labels, series, extra = {}) => renderChart({ tip: { title: extra.titleOf || (labels.dates ? (i) => fullDay(labels.dates[i]) : null), value: (v, si) => tipValue(v, si, series[si]?.name || '') }, type: labels.length > 31 && type === 'bar' ? 'area' : type, labels, series, showLegend: true, integer: extra.integer ?? series.every((x) => x.values.every(Number.isInteger)), ...extra });
 
 /** Définition des thèmes : tuile (icône, titre, résumé calculé) + page de détail. */
+
+const LINK = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+/** Tableau des sources : chaque estimation, ce qu'en disent les sources publiées, et ce qui reste une hypothèse. */
+function sourcesTable() {
+  const row = (what, value, status, cls, srcs, note) => h('tr', {}, h('td', {}, h('b', {}, what), h('div', { class: 'muted small' }, value)), h('td', {}, h('span', { class: `st-tag ${cls}` }, status)), h('td', {}, h('div', { class: 'small' }, note), h('div', { class: 'small st-links' }, ...srcs.flatMap((x, i) => (i ? [' · ', LINK(...x)] : [LINK(...x)])))));
+  return h('div', { class: 'st-src' }, h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, h('th', {}, 'Estimation'), h('th', {}, 'Fiabilité'), h('th', {}, 'Ce que disent les sources'))), h('tbody', {},
+    row('Énergie d’une requête IA', '≈ 0,24 à 0,34 Wh pour une requête médiane', 'Publié (requête courte)', 'ok', [['https://cloud.google.com/blog/products/infrastructure/measuring-the-environmental-impact-of-ai-inference', 'Google (Gemini, mai 2025)'], ['https://arxiv.org/abs/2508.15734', 'rapport technique'], ['https://www.cbsnews.com/news/ai-environment-impact-study-energy-usage-google-gemini-prompt', 'ChatGPT ≈ 0,34 Wh (Sam Altman)']], 'Google mesure 0,24 Wh pour la requête médiane de Gemini ; OpenAI avance environ 0,34 Wh pour ChatGPT. Ce sont des chiffres des fournisseurs eux-mêmes, pour une requête courte.'),
+    row('Énergie par entrée (40 / 15 / 5 Wh)', 'nouveauté / amélioration / correction', 'Mon hypothèse', 'warn', [], 'Aucune source directe : j’ai supposé qu’une entrée demande des dizaines à des centaines de requêtes, bien plus longues que la requête médiane (≈ 160 requêtes médianes pour 40 Wh). Le vrai chiffre peut être très différent, dans les deux sens.'),
+    row('CO₂ par kWh en Belgique', '150 g par kWh (valeur par défaut)', 'Publié', 'ok', [['https://www.electricitymaps.com/grid-in-review-2025/belgium', 'Electricity Maps : 153 g (2024), 182 g (2025)'], ['https://statista.com/statistics/1290132/carbon-intensity-power-sector-belgium', 'Ember : 138 g (2023)']], 'Les centres de données de ton fournisseur d’IA ne sont pas forcément en Belgique : ce facteur est un ordre de grandeur, pas la réalité exacte. Google annonce 0,03 g de CO₂ par requête médiane avec son propre mix.'),
+    row('Eau par kWh', '1,8 L par kWh (valeur par défaut)', 'Fourchette publiée', 'mid', [['https://www.datacenterdynamics.com/en/opinions/three-water-numbers-none-of-them-comparable/', 'Analyse des 3 chiffres (LBNL, Green Grid)'], ['https://www.deeplearning.ai/the-batch/google-study-directly-measures-electricity-water-use-and-greenhouse-emissions-of-its-models', 'Google : ≈ 1,15 L/kWh']], 'Selon ce qu’on compte : 0,36 L/kWh d’eau consommée sur le site (LBNL, 2023), ≈ 4,5 L/kWh avec l’eau des centrales électriques (LBNL), 1,8 à 1,9 L/kWh souvent cité, ≈ 1,1 L/kWh chez Google. 1,8 est au milieu de la fourchette.'),
+    row('Temps gagné par l’IA', 'défaut : environ −93 % du temps', 'Mon hypothèse (plus optimiste que les études)', 'bad', [['https://arxiv.org/abs/2302.06590', 'Étude GitHub Copilot : −55,8 % (IC 21 à 89 %)'], ['https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/', 'Étude METR (2025) : +19 % de temps']], 'L’étude contrôlée Copilot (tâche simple, 2022) mesure 55,8 % de temps en moins ; l’étude METR (développeurs expérimentaux sur leurs propres projets, début 2025) mesure au contraire 19 % de temps en plus. Mes valeurs par défaut (6 h → 0,4 h par nouveauté) sont bien plus optimistes que ces deux mesures : utilise « Hypothèse prudente » pour un calcul plus sobre.'),
+    row('Heures d’un développeur seul', '6 h / 2 h / 0,75 h par entrée', 'Mon hypothèse', 'warn', [], 'Estimation personnelle du travail d’un développeur sans IA ; aucune source. À ajuster selon ce que tu juges réaliste.'),
+    row('Temps d’une mise à jour à la main', '10 min', 'Mon hypothèse', 'warn', [], 'Connexion au serveur, commande, vérification : estimation personnelle.'),
+    row('Équivalent en voiture', '107 g de CO₂ par km', 'Publié', 'ok', [['https://www.eea.europa.eu/en/newsroom/news/average-co2-emissions-from-new-cars-and-new-vans', 'Agence européenne de l’environnement (2024)']], 'Moyenne des voitures neuves en Europe : 106,8 g/km en 2024 (mesure en laboratoire).'),
+    row('Journée de travail, bouteille', '8 h ; 50 cl', 'Convention', 'ok', [], 'Simples unités de comparaison.'))));
+}
+
 const THEMES = [
   { key: 'usage', icon: 'clock', title: 'Utilisation', blurb: 'Heures passées, connexions, habitudes',
     tile: (d) => `${hrs(d.kpis.hours)} sur 30 jours · ${d.kpis.activeDays} jours actifs`,
@@ -128,7 +145,7 @@ const THEMES = [
   { key: 'ai', icon: 'sparkles', title: 'Impact de l’IA', blurb: 'Temps économisé, énergie, CO₂, eau (estimations)',
     tile: (d) => `≈ ${hrs(d.totals.hoursSaved)} économisées · ${nf(d.totals.energyKwh, 1)} kWh`,
     page(d, days, ctx) {
-      const t = d.totals, co2km = (t.co2kg * 1000) / 120, bottles = t.waterL / 0.5, TN = { nouveautes: 'Nouveautés', ameliorations: 'Améliorations', corrections: 'Corrections' };
+      const t = d.totals, co2km = (t.co2kg * 1000) / 107, bottles = t.waterL / 0.5, TN = { nouveautes: 'Nouveautés', ameliorations: 'Améliorations', corrections: 'Corrections' };
       const inp = (g, k, w = 70) => h('input', { class: 'input st-in', type: 'number', min: '0', step: 'any', value: String(g == null ? d.coeffs[k] : d.coeffs[g][k]), 'data-g': g || '', 'data-k': k, style: `width:${w}px` });
       const form = h('form', { class: 'st-coef', onsubmit: async (e) => {
         e.preventDefault(); const body = { humanH: {}, aiH: {}, energyWh: {} };
@@ -139,6 +156,7 @@ const THEMES = [
         h('tbody', {}, Object.keys(TN).map((k) => h('tr', {}, h('td', {}, TN[k]), h('td', {}, inp('humanH', k)), h('td', {}, inp('aiH', k)), h('td', {}, inp('energyWh', k)))))),
       h('div', { class: 'st-coef-row' }, h('label', {}, 'CO₂ (g par kWh) ', inp(null, 'gridGPerKwh', 80)), h('label', {}, 'Eau (L par kWh) ', inp(null, 'waterLPerKwh', 80)), h('label', {}, 'Minutes gagnées par mise à jour ', inp(null, 'deployMin', 80))),
       h('div', { class: 'dp-actions' }, h('button', { class: 'btn primary', type: 'submit' }, 'Enregistrer les hypothèses'),
+        h('button', { class: 'btn', type: 'button', title: 'Remplit « Heures avec l’IA » pour que l’IA fasse gagner 56 % du temps (étude contrôlée GitHub Copilot), au lieu de ~93 % par défaut. Tu dois ensuite enregistrer.', onclick: (e) => { const f = e.target.closest('form'); for (const k of Object.keys(TN)) { const hh = f.querySelector(`input[data-g="humanH"][data-k="${k}"]`), ai = f.querySelector(`input[data-g="aiH"][data-k="${k}"]`); ai.value = String(Math.round(Number(hh.value) * 0.442 * 100) / 100); } toast('Valeurs prudentes remplies : clique sur « Enregistrer les hypothèses »'); } }, 'Hypothèse prudente (−56 %)'),
         h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api.put('/api/stats/ai/coeffs', {}); toast('Valeurs par défaut rétablies'); ctx.reload(); } catch (er) { toast(er.message, 'error'); } } }, 'Valeurs par défaut')));
       return [
         h('div', { class: 'st-clair' }, h('b', {}, 'En clair : '), `depuis la création du site (il y a ${d.daysSinceStart} jours), l’IA t’a fait gagner environ ${hrs(t.hoursSaved)} de travail (≈ ${nf(t.hoursSaved / 8, 0)} journées de 8 h), soit ${nf(t.perDay, 1)} h par jour en moyenne. Pour cela elle aurait consommé environ ${nf(t.energyKwh, 1)} kWh, ${nf(t.co2kg, 1)} kg de CO₂ et ${nf(t.waterL, 0)} L d’eau.`),
@@ -160,6 +178,7 @@ const THEMES = [
         cardN('Eau estimée par jour', 'Litres d’eau : énergie du jour × litres par kWh.', chart('bar', lab(d.labels), [{ name: 'Eau (L)', values: d.waterL }])),
         h('div', { class: 'st-two' }, cardN('Type d’entrées', 'Répartition de toutes les entrées depuis le début.', chart('donut', d.byType.map((x) => TN[x[0]]), [{ name: 'Entrées', values: d.byType.map((x) => x[1]) }])),
           cardN('Quelle appli ?', d.pdmIncluded ? 'Entrées par application, depuis le début.' : 'PDM n’a pas pu être lu sur GitHub : seules les entrées de DeepWell sont comptées pour l’instant.', chart('donut', d.byApp.map((x) => x[0]), [{ name: 'Entrées', values: d.byApp.map((x) => x[1]) }]))),
+        cardA('Sources et fiabilité de chaque estimation', 'Ce qui est publié par des sources externes et ce qui est mon hypothèse. Plus la mention est « hypothèse », moins le chiffre est solide.', sourcesTable()),
         cardN('Hypothèses de calcul (modifiables)', 'Tout part de ces valeurs : change-les puis enregistre, les chiffres se recalculent.', form),
       ];
     } },

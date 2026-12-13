@@ -31,7 +31,7 @@ test('statistiques : réservé aux administrateurs, toutes les catégories répo
     const r = await api('GET', `/api/stats/${cat}?days=14&tz=60`); assert.equal(r.status, 200, `${cat} ${JSON.stringify(r.body)}`);
     if (cat !== 'system') assert.equal(r.body.labels.length, 14, cat);
   }
-  const ai = (await api('GET', '/api/stats/ai?days=14&tz=60')).body; assert.ok(ai.totals.hoursSaved >= 0 && ai.cumHours.length === 14 && ai.coeffs.gridGPerKwh === 250);
+  const ai = (await api('GET', '/api/stats/ai?days=14&tz=60')).body; assert.ok(ai.totals.hoursSaved >= 0 && ai.cumHours.length === 14 && ai.coeffs.gridGPerKwh === 150);
   const put = await api('PUT', '/api/stats/ai/coeffs', { gridGPerKwh: 100, humanH: { nouveautes: 10, ameliorations: 'x', corrections: -5 } }); assert.equal(put.body.gridGPerKwh, 100); assert.equal(put.body.humanH.nouveautes, 10); assert.equal(put.body.humanH.ameliorations, 2); assert.equal(put.body.humanH.corrections, 0);
   await api('PUT', '/api/stats/ai/coeffs', {});
   const u = (await api('GET', '/api/stats/usage?days=14&tz=60')).body;
