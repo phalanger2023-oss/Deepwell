@@ -1,0 +1,133 @@
+/** Réglages → Administration → Statistiques : menu en gaufrier (une tuile par thème), puis le détail avec graphiques. Chargé à la demande. */
+import { h, toast } from './util.js';
+import { api } from './api.js';
+import { vi } from './icons.js';
+import { renderChart } from './charts.js';
+
+const PERIODS = [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']];
+const tz = () => -new Date().getTimezoneOffset();
+const nf = (n, d = 0) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: d }).format(n);
+const hrs = (x) => (x >= 100 ? `${nf(x)} h` : x >= 1 ? `${nf(x, 1)} h` : `${nf(Math.round(x * 60))} min`);
+const dur = (s) => (s == null ? '—' : s >= 3600 ? `${nf(s / 3600, 1)} h` : s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s` : `${Math.round(s)} s`);
+const bytes = (b) => (b >= 1073741824 ? `${nf(b / 1073741824, 1)} Go` : b >= 1048576 ? `${nf(b / 1048576, 1)} Mo` : `${nf(b / 1024)} Ko`);
+const shortDay = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
+const longDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const kpi = (icon, value, label, sub) => h('div', { class: 'st-kpi' }, h('div', { class: 'st-ico' }, vi(icon, 18)), h('div', { class: 'st-val' }, value), h('div', { class: 'st-lab' }, label), sub ? h('div', { class: 'st-sub muted small' }, sub) : null);
+const card = (title, ...kids) => h('section', { class: 'st-card' }, title ? h('h4', {}, title) : null, ...kids);
+const rank = (rows) => h('ol', { class: 'st-rank' }, rows.length ? rows.map(([name, val]) => h('li', {}, h('span', { class: 'st-rn' }, name), h('b', {}, val))) : h('li', { class: 'muted' }, 'Rien pour l’instant'));
+const lab = (labels) => { const st = Math.ceil(labels.length / 12); return labels.map((d, i) => (i % st === 0 || i === labels.length - 1 ? shortDay(d) : '')); };
+const chart = (type, labels, series, extra = {}) => renderChart({ type: labels.length > 31 && type === 'bar' ? 'area' : type, labels, series, showLegend: series.length > 1, ...extra });
+
+/** Définition des thèmes : tuile (icône, titre, résumé calculé) + page de détail. */
+const THEMES = [
+  { key: 'usage', icon: 'clock', title: 'Utilisation', blurb: 'Heures passées, connexions, habitudes',
+    tile: (d) => `${hrs(d.kpis.hours)} sur 30 jours · ${d.kpis.activeDays} jours actifs`,
+    page(d, days) {
+      const k = d.kpis, peak = d.byHour.indexOf(Math.max(...d.byHour)), dow = d.byDow.indexOf(Math.max(...d.byDow));
+      return [
+        h('div', { class: 'st-kpis' }, kpi('clock', hrs(k.hours), 'passées sur DeepWell', `${nf(k.avgPerActiveDay, 1)} h par jour actif`), kpi('calendar', nf(k.activeDays), 'jours actifs', `sur ${days}`),
+          kpi('flame', `${k.streak.current} j`, 'série en cours', `record : ${k.streak.best} j`), kpi('key-round', nf(k.logins), 'connexions', `${nf(k.visits)} pages ouvertes`),
+          kpi('moon', `${k.nightShare} %`, 'du temps entre 0 h et 5 h', k.nightShare > 20 ? 'oiseau de nuit 🦉' : 'plutôt du matin au soir'), kpi('shield', nf(k.failedLogins), 'échecs de connexion', k.failedLogins ? 'à surveiller' : 'rien à signaler')),
+        card('Heures passées par jour', chart('bar', lab(d.labels), [{ name: 'Heures', values: d.hours }])),
+        h('div', { class: 'st-two' }, card('Pages ouvertes et connexions', chart('line', lab(d.labels), [{ name: 'Pages ouvertes', values: d.visits }, { name: 'Connexions', values: d.logins }])),
+          card('Personnes actives par jour', chart('bar', lab(d.labels), [{ name: 'Personnes', values: d.people }]))),
+        h('div', { class: 'st-two' }, card(`À quelle heure ? (pic : ${peak} h)`, chart('bar', d.byHour.map((_, i) => `${i}h`), [{ name: 'Heures', values: d.byHour }])),
+          card(`Quel jour ? (préféré : ${d.weekdays[dow]})`, chart('bar', d.weekdays, [{ name: 'Heures', values: d.byDow }]))),
+        h('div', { class: 'st-two' }, card('Qui passe du temps', rank(d.users.map((u) => [u.name, `${nf(u.hours, 1)} h · ${u.visits} visites`]))),
+          card('Appareils', d.devices.length ? chart('donut', d.devices.map((x) => x[0]), [{ name: 'Visites', values: d.devices.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune visite sur la période.'))),
+        card('Pages où tu passes le plus de temps', rank(d.pages.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${nf(p.hours, 1)} h · ${p.visits} visites`]))),
+      ];
+    } },
+  { key: 'content', icon: 'file-text', title: 'Contenu', blurb: 'Pages, modifications, commentaires, fichiers',
+    tile: (d) => `${nf(d.totals.pages)} pages · ≈ ${nf(d.totals.words)} mots`,
+    page(d, days) {
+      const k = d.kpis, t = d.totals;
+      return [
+        h('div', { class: 'st-kpis' }, kpi('file-plus', nf(k.pagesCreated), 'pages créées', `${nf(t.pages)} au total`), kpi('database', nf(k.databasesCreated), 'bases créées', `${nf(t.databases)} au total`), kpi('pencil', nf(k.edits), 'versions enregistrées', 'chaque modification compte'),
+          kpi('message-square', nf(k.comments), 'commentaires', `${nf(t.comments)} au total`), kpi('paperclip', nf(k.files), 'fichiers envoyés', `${nf(k.mb, 1)} Mo sur la période`), kpi('type', nf(t.words), 'mots écrits (≈)', `${nf(t.blocks)} blocs · ≈ ${nf(t.words / 80000, 1)} roman${t.words >= 160000 ? 's' : ''}`)),
+        card('Pages créées par jour', chart('bar', lab(d.labels), [{ name: 'Pages', values: d.created }, { name: 'Bases', values: d.databases }])),
+        h('div', { class: 'st-two' }, card('Ton espace grandit', chart('area', lab(d.labels), [{ name: 'Pages', values: d.growth }])), card('Modifications par jour', chart('bar', lab(d.labels), [{ name: 'Versions', values: d.edits }]))),
+        h('div', { class: 'st-two' }, card('Commentaires par jour', chart('bar', lab(d.labels), [{ name: 'Commentaires', values: d.comments }])), card('Fichiers envoyés (Mo)', chart('bar', lab(d.labels), [{ name: 'Mo', values: d.mb }]))),
+        h('div', { class: 'st-two' }, card('Types de blocs les plus utilisés', d.blocks.length ? chart('hbar', d.blocks.map((b) => b[0]), [{ name: 'Blocs', values: d.blocks.map((b) => b[1]) }]) : h('p', { class: 'muted' }, 'Aucun bloc.')),
+          card('Pages les plus retravaillées', rank(d.edited.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${p.n} versions`])))),
+      ];
+    } },
+  { key: 'updates', icon: 'refresh-cw', title: 'Mises à jour', blurb: 'Déploiements, réussite, durée',
+    tile: (d) => `${d.kpis.total} mise${d.kpis.total > 1 ? 's' : ''} à jour sur 30 jours${d.kpis.successRate != null ? ` · ${d.kpis.successRate} % réussies` : ''}`,
+    page(d) {
+      const k = d.kpis;
+      return [
+        h('div', { class: 'st-kpis' }, kpi('refresh-cw', nf(k.total), 'mises à jour', `${nf(k.allTime)} depuis le début`), kpi('check', k.successRate == null ? '—' : `${k.successRate} %`, 'réussies', `${k.ok} réussies · ${k.failed} échecs`),
+          kpi('timer', dur(k.avgSeconds), 'durée moyenne', `de ${dur(k.fastest)} à ${dur(k.slowest)}`), kpi('hourglass', dur(k.totalSeconds), 'passées à mettre à jour', 'cumulé sur la période'),
+          kpi('rocket', k.last ? new Date(k.last.requested_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—', 'dernière mise à jour', k.last ? `${k.last.app === 'pdm' ? 'PDM' : 'DeepWell'} · ${k.last.status === 'done' ? 'réussie' : k.last.status === 'failed' ? 'échec' : k.last.status}` : 'aucune pour l’instant')),
+        card('Mises à jour par jour', chart('bar', lab(d.labels), [{ name: 'Réussies', values: d.ok }, { name: 'Échecs', values: d.ko }])),
+        h('div', { class: 'st-two' }, card('Type de mise à jour', k.total ? chart('donut', d.byAction.map((x) => x[0]), [{ name: 'Mises à jour', values: d.byAction.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune mise à jour sur la période.')),
+          card('Quelle appli ?', k.total ? chart('donut', d.byApp.map((x) => x[0]), [{ name: 'Mises à jour', values: d.byApp.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune mise à jour sur la période.'))),
+      ];
+    } },
+  { key: 'pdm', icon: 'pen-line', title: 'PDM', blurb: 'Documents ouverts et annotés',
+    tile: (d) => (d.linked ? `${nf(d.totals.annotated)} document${d.totals.annotated > 1 ? 's' : ''} annoté${d.totals.annotated > 1 ? 's' : ''} · ${nf(d.totals.annotations)} annotations` : 'PDM pas encore relié'),
+    page(d) {
+      const k = d.kpis, t = d.totals;
+      return [
+        d.linked ? null : h('p', { class: 'form-err' }, 'PDM n’est pas relié à DeepWell (Réglages → Google Drive → PDM) : aucune statistique ne peut arriver.'),
+        t.since ? null : h('p', { class: 'muted' }, 'Les compteurs arrivent dès que PDM, mis à jour, enregistre un document : rien de plus à faire. PDM n’envoie jamais le nom ni le contenu d’un document, seulement un code court, le type d’action et un nombre.'),
+        h('div', { class: 'st-kpis' }, kpi('check-check', nf(t.annotated), 'documents annotés', `${nf(k.annotatedPeriod)} sur la période`), kpi('highlighter', nf(t.annotations), 'annotations posées', 'surlignages, notes, textes, formes'), kpi('folder-open', nf(k.opens), 'ouvertures', `${nf(t.docs)} documents différents`),
+          kpi('file-plus', nf(k.adds), 'documents ajoutés'), kpi('download', nf(k.downloads), 'téléchargements', `${nf(t.downloads)} depuis le début`)),
+        card('Activité par jour', chart('bar', lab(d.labels), [{ name: 'Ouvertures', values: d.opens }, { name: 'Enregistrements', values: d.saves }])),
+        h('div', { class: 'st-two' }, card('Documents annotés par jour', chart('bar', lab(d.labels), [{ name: 'Documents', values: d.annotated }])), card('Documents les plus annotés', rank(d.top.map((x) => [x.label, `${x.n} annotations`])))),
+      ].filter(Boolean);
+    } },
+  { key: 'system', icon: 'server', title: 'Système', blurb: 'Espace, sauvegardes, comptes',
+    tile: (d) => `${bytes(d.sizes.reduce((a, s) => a + s[1], 0))} utilisés · ${d.counts.users} compte${d.counts.users > 1 ? 's' : ''}`,
+    page(d) {
+      return [
+        h('div', { class: 'st-kpis' }, kpi('users', nf(d.counts.users), 'comptes'), kpi('key-round', nf(d.counts.sessions), 'sessions ouvertes'), kpi('link', nf(d.counts.links), 'liens publics', `${nf(d.counts.tracked)} liens suivis · ${nf(d.counts.clicks)} clics`),
+          kpi('hard-drive', nf(d.backups.count), 'sauvegardes', `${bytes(d.backups.size)} · ${d.backups.not_on_drive} pas sur Drive`), kpi('power', `${nf(d.uptimeSeconds / 3600, 1)} h`, 'serveur démarré depuis', d.node), d.disk ? kpi('hard-drive', bytes(d.disk.free), 'libres sur le disque', `sur ${bytes(d.disk.total)}`) : null),
+        card('Où part la place', chart('donut', d.sizes.map((s) => s[0]), [{ name: 'Octets', values: d.sizes.map((s) => s[1]) }])),
+      ];
+    } },
+];
+
+/** Moments forts : records et petites phrases, calculés à partir des autres thèmes (30 derniers jours). */
+function highlights(all) {
+  const u = all.usage, c = all.content, out = [];
+  if (u.kpis.record) out.push(['trophy', 'Jour record', `${longDay(u.kpis.record.day)} : ${hrs(u.kpis.record.hours)} sur DeepWell`]);
+  if (u.kpis.streak.best) out.push(['flame', 'Plus longue série', `${u.kpis.streak.best} jour${u.kpis.streak.best > 1 ? 's' : ''} de suite (en cours : ${u.kpis.streak.current})`]);
+  const peak = u.byHour.indexOf(Math.max(...u.byHour)); if (u.kpis.hours > 0) out.push(['sun', 'Heure de pointe', `${peak} h — ${peak < 5 ? 'oiseau de nuit' : peak < 9 ? 'lève-tôt' : peak < 18 ? 'plutôt en journée' : 'plutôt en soirée'}`]);
+  if (u.kpis.hours > 0) out.push(['film', 'En équivalent', `${nf(u.kpis.hours / 2, 1)} film${u.kpis.hours >= 4 ? 's' : ''} de 2 h passés sur DeepWell ce mois-ci`]);
+  if (c.totals.words) out.push(['book-open', 'Tu as écrit', `≈ ${nf(c.totals.words)} mots, soit ${nf(c.totals.words / 80000, 1)} roman${c.totals.words >= 160000 ? 's' : ''}`]);
+  const bestPage = c.created.indexOf(Math.max(...c.created)); if (Math.max(...c.created) > 1) out.push(['file-plus', 'Plus gros jour de création', `${longDay(c.labels[bestPage])} : ${Math.max(...c.created)} pages`]);
+  if (c.edited[0]) out.push(['pencil', 'Page la plus retravaillée', `« ${c.edited[0].title} » : ${c.edited[0].n} versions`]);
+  if (all.updates.kpis.total) out.push(['rocket', 'Mises à jour', `${all.updates.kpis.total} ce mois-ci${all.updates.kpis.avgSeconds ? `, ${dur(all.updates.kpis.avgSeconds)} en moyenne` : ''}`]);
+  if (all.pdm.totals.annotated) out.push(['highlighter', 'Côté PDM', `${nf(all.pdm.totals.annotated)} documents annotés, ${nf(all.pdm.totals.annotations)} annotations`]);
+  return out;
+}
+
+export async function tabStats(p, { section }) {
+  const root = h('div', { class: 'stats-root' }); p.append(root);
+  const gone = () => !root.isConnected;
+  let days = 30, theme = null, cache = {};
+  const get = async (key) => { try { return (cache[`${key}:${days}`] ||= await api.get(`/api/stats/${key}?days=${key === 'system' ? 1 : days}&tz=${tz()}`)); } catch (e) { toast(e.message, 'error'); return null; } };
+
+  async function home() {
+    theme = null; root.replaceChildren(section('Statistiques', 'Choisis un thème. Tout est calculé à partir de ce que DeepWell enregistre déjà ; rien de plus n’est collecté sur les personnes.', h('p', { class: 'muted' }, 'Chargement…')));
+    days = 30; const data = await Promise.all(THEMES.map((t) => get(t.key))); if (gone()) return;
+    const all = Object.fromEntries(THEMES.map((t, i) => [t.key, data[i]]));
+    const grid = h('div', { class: 'st-grid', role: 'list' }, THEMES.map((t, i) => h('button', { class: 'st-tile', role: 'listitem', onclick: () => open(t.key) },
+      h('span', { class: 'st-tile-ico' }, vi(t.icon, 26)), h('b', {}, t.title), h('span', { class: 'muted small' }, t.blurb), h('span', { class: 'st-tile-sum' }, data[i] ? t.tile(data[i]) : '—'))));
+    const hl = all.usage && all.content && all.updates && all.pdm ? highlights(all) : [];
+    root.replaceChildren(section('Statistiques', 'Choisis un thème. Tout est calculé à partir de ce que DeepWell enregistre déjà ; rien de plus n’est collecté sur les personnes.', grid),
+      hl.length ? section('Moments forts', 'Tes records et quelques chiffres amusants (30 derniers jours).', h('div', { class: 'st-hl' }, hl.map(([ic, t, v]) => h('div', { class: 'st-hl-item' }, vi(ic, 18), h('div', {}, h('b', {}, t), h('div', { class: 'muted small' }, v)))))) : null);
+  }
+  async function open(key) {
+    theme = THEMES.find((t) => t.key === key);
+    const bar = h('div', { class: 'st-bar' }, h('button', { class: 'btn small', onclick: home }, vi('layout-grid', 14), ' Tous les thèmes'), h('b', { class: 'st-title' }, vi(theme.icon, 16), ` ${theme.title}`),
+      key === 'system' ? null : h('span', { class: 'st-periods' }, PERIODS.map(([n, l]) => h('button', { class: `rel-chip ${n === days ? 'on' : ''}`, onclick: () => { days = n; open(key); } }, l))));
+    root.replaceChildren(bar, h('p', { class: 'muted' }, 'Chargement…'));
+    const d = await get(key); if (gone() || theme?.key !== key) return;
+    try { root.replaceChildren(bar, ...(d ? theme.page(d, PERIODS.find((x) => x[0] === days)?.[1] || `${days} jours`) : [h('p', { class: 'form-err' }, 'Statistiques indisponibles pour le moment.')])); }
+    catch (e) { root.replaceChildren(bar, h('p', { class: 'form-err' }, `Affichage impossible : ${e.message}`)); }
+  }
+  home();
+}
