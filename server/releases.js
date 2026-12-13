@@ -6,7 +6,7 @@
  */
 export const RELEASES = [
   {
-    version: '3.1.4', date: '2026-12-13',
+    version: '3.2.0', date: '2026-12-13',
     nouveautes: [
       'Bases de données : nouvelle option « Fichiers sur Google Drive » (Réglages de la base). Désactivée par défaut et réglée base par base : une fois activée, chaque entrée de la base a un panneau « Fichiers » (glisser-déposer ou bouton) dont les fichiers sont rangés sur ton Drive dans « DeepWell Fichiers ». La désactiver ne supprime rien.',
     ],
