@@ -12,8 +12,41 @@ const dur = (s) => (s == null ? '—' : s >= 3600 ? `${nf(s / 3600, 1)} h` : s >
 const bytes = (b) => (b >= 1073741824 ? `${nf(b / 1073741824, 1)} Go` : b >= 1048576 ? `${nf(b / 1048576, 1)} Mo` : `${nf(b / 1024)} Ko`);
 const shortDay = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
 const longDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-const kpi = (icon, value, label, sub) => h('div', { class: 'st-kpi' }, h('div', { class: 'st-ico' }, vi(icon, 18)), h('div', { class: 'st-val' }, value), h('div', { class: 'st-lab' }, label), sub ? h('div', { class: 'st-sub muted small' }, sub) : null);
+const HOW = {
+  hours: 'Temps passé sur les pages, visiteurs par lien inclus. Une pause de plus de 90 s n’est pas comptée.',
+  avg: 'Heures passées ÷ nombre de jours où il y a eu au moins une visite (les jours sans visite ne comptent pas).',
+  days: 'Jours de la période avec au moins une visite.',
+  streak: 'Jours consécutifs avec au moins une visite d’un compte connecté, jusqu’à aujourd’hui (ou hier si aujourd’hui est vide). Le record porte sur tout l’historique.',
+  logins: 'Connexions réussies sur la période. « Pages ouvertes » = nombre de visites de pages (une visite = une page ouverte).',
+  night: 'Part du temps passé entre 0 h et 5 h (heure de ton appareil) sur le temps total de la période.',
+  fails: 'Tentatives de connexion refusées (mauvais mot de passe) sur la période.',
+  created: 'Pages créées sur la période (sans les modèles). Le total compte toutes les pages non archivées.',
+  dbs: 'Bases de données créées sur la période.',
+  edits: 'Une « version » est un enregistrement conservé dans l’historique d’une page : plus il y en a, plus tu as retravaillé tes pages.',
+  comments: 'Commentaires déposés sur les pages pendant la période.',
+  files: 'Fichiers envoyés pendant la période et leur poids cumulé.',
+  words: 'Estimation : nombre de caractères de tous les blocs ÷ 6. Un roman moyen compte environ 80 000 mots.',
+  upd: 'Demandes de mise à jour lancées depuis DeepWell sur la période (réussies, échouées ou en cours).',
+  rate: 'Mises à jour réussies ÷ mises à jour terminées (les demandes encore en cours ne comptent pas).',
+  avgdur: 'Moyenne des durées (fin − début) des mises à jour réussies ; le plus rapide et le plus long sont donnés en dessous.',
+  totdur: 'Somme des durées des mises à jour réussies de la période.',
+  last: 'Dernière demande de mise à jour, tout historique confondu.',
+  annotated: 'Documents PDM pour lesquels au moins un élément (surlignage, note, texte, forme…) a été enregistré. Chaque document est reconnu par un code anonyme.',
+  annotations: 'Pour chaque document : le plus grand nombre d’éléments annotés vu lors d’un enregistrement ; on additionne ces maximums (supprimer des annotations ne fait pas baisser le total).',
+  opens: 'Nombre d’ouvertures de documents dans PDM ; en dessous, le nombre de documents différents vus depuis le début.',
+  adds: 'Documents PDF ajoutés à PDM pendant la période.',
+  dl: 'Téléchargements de documents (avec leurs annotations) depuis PDM.',
+  users: 'Comptes DeepWell actifs. Les sessions comptent les connexions encore valides.',
+  links: 'Liens publics créés ; « suivis » = liens dont les clics sont comptés.',
+  backups: 'Nombre et poids total des sauvegardes conservées.',
+  uptime: 'Temps écoulé depuis le dernier démarrage du serveur.',
+  disk: 'Place libre sur le disque qui contient les données.',
+};
+const kpi = (icon, value, label, sub, how) => h('div', { class: 'st-kpi', title: how ? `Comment c’est calculé : ${how}` : null }, h('div', { class: 'st-ico' }, vi(icon, 18)), h('div', { class: 'st-val' }, value), h('div', { class: 'st-lab' }, label), sub ? h('div', { class: 'st-sub muted small' }, sub) : null, how ? h('div', { class: 'st-how small' }, how) : null);
+/** Carte de graphique : titre, légende (ce que mesurent les axes, l’unité, la règle de calcul), puis le contenu. */
 const card = (title, ...kids) => h('section', { class: 'st-card' }, title ? h('h4', {}, title) : null, ...kids);
+const cardN = (title, note, ...kids) => h('section', { class: 'st-card' }, h('h4', {}, title), note ? h('p', { class: 'st-note small' }, note) : null, ...kids);
+const period = (d, days) => h('p', { class: 'st-period muted small' }, `Période : du ${new Date(`${d.labels[0]}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} au ${new Date(`${d.labels[d.labels.length - 1]}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} (${d.labels.length} jours, heure de ton appareil). Le bouton « Explications » affiche ou masque le détail des calculs.`);
 const rank = (rows) => h('ol', { class: 'st-rank' }, rows.length ? rows.map(([name, val]) => h('li', {}, h('span', { class: 'st-rn' }, name), h('b', {}, val))) : h('li', { class: 'muted' }, 'Rien pour l’instant'));
 const lab = (labels) => { const st = Math.ceil(labels.length / 12); return labels.map((d, i) => (i % st === 0 || i === labels.length - 1 ? shortDay(d) : '')); };
 const chart = (type, labels, series, extra = {}) => renderChart({ type: labels.length > 31 && type === 'bar' ? 'area' : type, labels, series, showLegend: series.length > 1, ...extra });
@@ -25,17 +58,17 @@ const THEMES = [
     page(d, days) {
       const k = d.kpis, peak = d.byHour.indexOf(Math.max(...d.byHour)), dow = d.byDow.indexOf(Math.max(...d.byDow));
       return [
-        h('div', { class: 'st-kpis' }, kpi('clock', hrs(k.hours), 'passées sur DeepWell', `${nf(k.avgPerActiveDay, 1)} h par jour actif`), kpi('calendar', nf(k.activeDays), 'jours actifs', `sur ${days}`),
-          kpi('flame', `${k.streak.current} j`, 'série en cours', `record : ${k.streak.best} j`), kpi('key-round', nf(k.logins), 'connexions', `${nf(k.visits)} pages ouvertes`),
-          kpi('moon', `${k.nightShare} %`, 'du temps entre 0 h et 5 h', k.nightShare > 20 ? 'oiseau de nuit 🦉' : 'plutôt du matin au soir'), kpi('shield', nf(k.failedLogins), 'échecs de connexion', k.failedLogins ? 'à surveiller' : 'rien à signaler')),
-        card('Heures passées par jour', chart('bar', lab(d.labels), [{ name: 'Heures', values: d.hours }])),
-        h('div', { class: 'st-two' }, card('Pages ouvertes et connexions', chart('line', lab(d.labels), [{ name: 'Pages ouvertes', values: d.visits }, { name: 'Connexions', values: d.logins }])),
-          card('Personnes actives par jour', chart('bar', lab(d.labels), [{ name: 'Personnes', values: d.people }]))),
-        h('div', { class: 'st-two' }, card(`À quelle heure ? (pic : ${peak} h)`, chart('bar', d.byHour.map((_, i) => `${i}h`), [{ name: 'Heures', values: d.byHour }])),
-          card(`Quel jour ? (préféré : ${d.weekdays[dow]})`, chart('bar', d.weekdays, [{ name: 'Heures', values: d.byDow }]))),
-        h('div', { class: 'st-two' }, card('Qui passe du temps', rank(d.users.map((u) => [u.name, `${nf(u.hours, 1)} h · ${u.visits} visites`]))),
-          card('Appareils', d.devices.length ? chart('donut', d.devices.map((x) => x[0]), [{ name: 'Visites', values: d.devices.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune visite sur la période.'))),
-        card('Pages où tu passes le plus de temps', rank(d.pages.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${nf(p.hours, 1)} h · ${p.visits} visites`]))),
+        h('div', { class: 'st-kpis' }, kpi('clock', hrs(k.hours), 'passées sur DeepWell', `moyenne : ${nf(k.avgPerActiveDay, 1)} h par jour actif`, HOW.hours + ' Moyenne = heures ÷ jours actifs.'), kpi('calendar', nf(k.activeDays), 'jours actifs', `sur ${d.labels.length} jours`, HOW.days),
+          kpi('flame', `${k.streak.current} j`, 'série en cours', `record : ${k.streak.best} j`, HOW.streak), kpi('key-round', nf(k.logins), 'connexions', `${nf(k.visits)} pages ouvertes`, HOW.logins),
+          kpi('moon', `${k.nightShare} %`, 'du temps entre 0 h et 5 h', k.nightShare > 20 ? 'oiseau de nuit 🦉' : 'plutôt du matin au soir', HOW.night), kpi('shield', nf(k.failedLogins), 'échecs de connexion', k.failedLogins ? 'à surveiller' : 'rien à signaler', HOW.fails)),
+        cardN('Heures passées par jour', 'Barres : une par jour. Axe vertical = heures passées ce jour-là (somme des visites, tous visiteurs). Axe horizontal = jours (jour/mois).', chart('bar', lab(d.labels), [{ name: 'Heures', values: d.hours }])),
+        h('div', { class: 'st-two' }, cardN('Pages ouvertes et connexions', 'Deux courbes par jour : nombre de pages ouvertes (visites) et nombre de connexions réussies.', chart('line', lab(d.labels), [{ name: 'Pages ouvertes', values: d.visits }, { name: 'Connexions', values: d.logins }])),
+          cardN('Personnes actives par jour', 'Nombre de personnes différentes (comptes ou visiteurs de lien) ayant ouvert au moins une page ce jour-là.', chart('bar', lab(d.labels), [{ name: 'Personnes', values: d.people }]))),
+        h('div', { class: 'st-two' }, cardN(`À quelle heure ? (pic : ${peak} h)`, 'Total des heures passées sur toute la période, regroupées par heure de la journée (0 h à 23 h, heure de ton appareil).', chart('bar', d.byHour.map((_, i) => `${i}h`), [{ name: 'Heures', values: d.byHour }])),
+          cardN(`Quel jour ? (préféré : ${d.weekdays[dow]})`, 'Total des heures passées sur toute la période, regroupées par jour de la semaine.', chart('bar', d.weekdays, [{ name: 'Heures', values: d.byDow }]))),
+        h('div', { class: 'st-two' }, cardN('Qui passe du temps', 'Classement par heures passées sur la période ; les visites = pages ouvertes par cette personne.', rank(d.users.map((u) => [u.name, `${nf(u.hours, 1)} h · ${u.visits} visites`]))),
+          cardN('Appareils', 'Répartition des visites (pages ouvertes) selon l’appareil et le navigateur détectés.', d.devices.length ? chart('donut', d.devices.map((x) => x[0]), [{ name: 'Visites', values: d.devices.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune visite sur la période.'))),
+        cardN('Pages où tu passes le plus de temps', 'Les 8 pages avec le plus d’heures passées sur la période, et leur nombre de visites.', rank(d.pages.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${nf(p.hours, 1)} h · ${p.visits} visites`]))),
       ];
     } },
   { key: 'content', icon: 'file-text', title: 'Contenu', blurb: 'Pages, modifications, commentaires, fichiers',
@@ -43,13 +76,13 @@ const THEMES = [
     page(d, days) {
       const k = d.kpis, t = d.totals;
       return [
-        h('div', { class: 'st-kpis' }, kpi('file-plus', nf(k.pagesCreated), 'pages créées', `${nf(t.pages)} au total`), kpi('database', nf(k.databasesCreated), 'bases créées', `${nf(t.databases)} au total`), kpi('pencil', nf(k.edits), 'versions enregistrées', 'chaque modification compte'),
-          kpi('message-square', nf(k.comments), 'commentaires', `${nf(t.comments)} au total`), kpi('paperclip', nf(k.files), 'fichiers envoyés', `${nf(k.mb, 1)} Mo sur la période`), kpi('type', nf(t.words), 'mots écrits (≈)', `${nf(t.blocks)} blocs · ≈ ${nf(t.words / 80000, 1)} roman${t.words >= 160000 ? 's' : ''}`)),
-        card('Pages créées par jour', chart('bar', lab(d.labels), [{ name: 'Pages', values: d.created }, { name: 'Bases', values: d.databases }])),
-        h('div', { class: 'st-two' }, card('Ton espace grandit', chart('area', lab(d.labels), [{ name: 'Pages', values: d.growth }])), card('Modifications par jour', chart('bar', lab(d.labels), [{ name: 'Versions', values: d.edits }]))),
-        h('div', { class: 'st-two' }, card('Commentaires par jour', chart('bar', lab(d.labels), [{ name: 'Commentaires', values: d.comments }])), card('Fichiers envoyés (Mo)', chart('bar', lab(d.labels), [{ name: 'Mo', values: d.mb }]))),
-        h('div', { class: 'st-two' }, card('Types de blocs les plus utilisés', d.blocks.length ? chart('hbar', d.blocks.map((b) => b[0]), [{ name: 'Blocs', values: d.blocks.map((b) => b[1]) }]) : h('p', { class: 'muted' }, 'Aucun bloc.')),
-          card('Pages les plus retravaillées', rank(d.edited.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${p.n} versions`])))),
+        h('div', { class: 'st-kpis' }, kpi('file-plus', nf(k.pagesCreated), 'pages créées', `${nf(t.pages)} au total`, HOW.created), kpi('database', nf(k.databasesCreated), 'bases créées', `${nf(t.databases)} au total`, HOW.dbs), kpi('pencil', nf(k.edits), 'versions enregistrées', 'historique des pages', HOW.edits),
+          kpi('message-square', nf(k.comments), 'commentaires', `${nf(t.comments)} au total`, HOW.comments), kpi('paperclip', nf(k.files), 'fichiers envoyés', `${nf(k.mb, 1)} Mo sur la période`, HOW.files), kpi('type', nf(t.words), 'mots écrits (≈)', `${nf(t.blocks)} blocs · ≈ ${nf(t.words / 80000, 1)} roman${t.words >= 160000 ? 's' : ''}`, HOW.words)),
+        cardN('Pages créées par jour', 'Barres : pages (bleu) et bases de données (rouge) créées chaque jour. Axe vertical = nombre.', chart('bar', lab(d.labels), [{ name: 'Pages', values: d.created }, { name: 'Bases', values: d.databases }])),
+        h('div', { class: 'st-two' }, cardN('Ton espace grandit', 'Nombre total de pages à la fin de chaque jour : total au début de la période + pages créées jusque-là.', chart('area', lab(d.labels), [{ name: 'Pages', values: d.growth }])), cardN('Modifications par jour', 'Nombre de versions enregistrées dans l’historique des pages chaque jour.', chart('bar', lab(d.labels), [{ name: 'Versions', values: d.edits }]))),
+        h('div', { class: 'st-two' }, cardN('Commentaires par jour', 'Nombre de commentaires déposés chaque jour.', chart('bar', lab(d.labels), [{ name: 'Commentaires', values: d.comments }])), cardN('Fichiers envoyés (Mo)', 'Poids des fichiers envoyés chaque jour, en mégaoctets (Mo).', chart('bar', lab(d.labels), [{ name: 'Mo', values: d.mb }]))),
+        h('div', { class: 'st-two' }, cardN('Types de blocs les plus utilisés', 'Nombre de blocs de chaque type dans tout l’espace (texte, titre, liste, tableau…).', d.blocks.length ? chart('hbar', d.blocks.map((b) => b[0]), [{ name: 'Blocs', values: d.blocks.map((b) => b[1]) }]) : h('p', { class: 'muted' }, 'Aucun bloc.')),
+          cardN('Pages les plus retravaillées', 'Pages avec le plus de versions enregistrées sur la période.', rank(d.edited.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${p.n} versions`])))),
       ];
     } },
   { key: 'updates', icon: 'refresh-cw', title: 'Mises à jour', blurb: 'Déploiements, réussite, durée',
@@ -57,12 +90,12 @@ const THEMES = [
     page(d) {
       const k = d.kpis;
       return [
-        h('div', { class: 'st-kpis' }, kpi('refresh-cw', nf(k.total), 'mises à jour', `${nf(k.allTime)} depuis le début`), kpi('check', k.successRate == null ? '—' : `${k.successRate} %`, 'réussies', `${k.ok} réussies · ${k.failed} échecs`),
-          kpi('timer', dur(k.avgSeconds), 'durée moyenne', `de ${dur(k.fastest)} à ${dur(k.slowest)}`), kpi('hourglass', dur(k.totalSeconds), 'passées à mettre à jour', 'cumulé sur la période'),
-          kpi('rocket', k.last ? new Date(k.last.requested_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—', 'dernière mise à jour', k.last ? `${k.last.app === 'pdm' ? 'PDM' : 'DeepWell'} · ${k.last.status === 'done' ? 'réussie' : k.last.status === 'failed' ? 'échec' : k.last.status}` : 'aucune pour l’instant')),
-        card('Mises à jour par jour', chart('bar', lab(d.labels), [{ name: 'Réussies', values: d.ok }, { name: 'Échecs', values: d.ko }])),
-        h('div', { class: 'st-two' }, card('Type de mise à jour', k.total ? chart('donut', d.byAction.map((x) => x[0]), [{ name: 'Mises à jour', values: d.byAction.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune mise à jour sur la période.')),
-          card('Quelle appli ?', k.total ? chart('donut', d.byApp.map((x) => x[0]), [{ name: 'Mises à jour', values: d.byApp.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune mise à jour sur la période.'))),
+        h('div', { class: 'st-kpis' }, kpi('refresh-cw', nf(k.total), 'mises à jour', `${nf(k.allTime)} depuis le début`, HOW.upd), kpi('check', k.successRate == null ? '—' : `${k.successRate} %`, 'réussies', `${k.ok} réussies · ${k.failed} échecs`, HOW.rate),
+          kpi('timer', dur(k.avgSeconds), 'durée moyenne', `de ${dur(k.fastest)} à ${dur(k.slowest)}`, HOW.avgdur), kpi('hourglass', dur(k.totalSeconds), 'passées à mettre à jour', 'cumulé sur la période', HOW.totdur),
+          kpi('rocket', k.last ? new Date(k.last.requested_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—', 'dernière mise à jour', k.last ? `${k.last.app === 'pdm' ? 'PDM' : 'DeepWell'} · ${k.last.status === 'done' ? 'réussie' : k.last.status === 'failed' ? 'échec' : k.last.status}` : 'aucune pour l’instant', HOW.last)),
+        cardN('Mises à jour par jour', 'Barres : mises à jour réussies (bleu) et échouées (rouge) chaque jour, DeepWell et PDM confondus.', chart('bar', lab(d.labels), [{ name: 'Réussies', values: d.ok }, { name: 'Échecs', values: d.ko }])),
+        h('div', { class: 'st-two' }, cardN('Type de mise à jour', 'Répartition des mises à jour de la période : déploiement simple, reconstruction ou retour arrière.', k.total ? chart('donut', d.byAction.map((x) => x[0]), [{ name: 'Mises à jour', values: d.byAction.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune mise à jour sur la période.')),
+          cardN('Quelle appli ?', 'Répartition des mises à jour de la période entre DeepWell et PDM.', k.total ? chart('donut', d.byApp.map((x) => x[0]), [{ name: 'Mises à jour', values: d.byApp.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune mise à jour sur la période.'))),
       ];
     } },
   { key: 'pdm', icon: 'pen-line', title: 'PDM', blurb: 'Documents ouverts et annotés',
@@ -72,19 +105,19 @@ const THEMES = [
       return [
         d.linked ? null : h('p', { class: 'form-err' }, 'PDM n’est pas relié à DeepWell (Réglages → Google Drive → PDM) : aucune statistique ne peut arriver.'),
         t.since ? null : h('p', { class: 'muted' }, 'Les compteurs arrivent dès que PDM, mis à jour, enregistre un document : rien de plus à faire. PDM n’envoie jamais le nom ni le contenu d’un document, seulement un code court, le type d’action et un nombre.'),
-        h('div', { class: 'st-kpis' }, kpi('check-check', nf(t.annotated), 'documents annotés', `${nf(k.annotatedPeriod)} sur la période`), kpi('highlighter', nf(t.annotations), 'annotations posées', 'surlignages, notes, textes, formes'), kpi('folder-open', nf(k.opens), 'ouvertures', `${nf(t.docs)} documents différents`),
-          kpi('file-plus', nf(k.adds), 'documents ajoutés'), kpi('download', nf(k.downloads), 'téléchargements', `${nf(t.downloads)} depuis le début`)),
-        card('Activité par jour', chart('bar', lab(d.labels), [{ name: 'Ouvertures', values: d.opens }, { name: 'Enregistrements', values: d.saves }])),
-        h('div', { class: 'st-two' }, card('Documents annotés par jour', chart('bar', lab(d.labels), [{ name: 'Documents', values: d.annotated }])), card('Documents les plus annotés', rank(d.top.map((x) => [x.label, `${x.n} annotations`])))),
+        h('div', { class: 'st-kpis' }, kpi('check-check', nf(t.annotated), 'documents annotés', `${nf(k.annotatedPeriod)} sur la période`, HOW.annotated), kpi('highlighter', nf(t.annotations), 'annotations posées', 'surlignages, notes, textes, formes', HOW.annotations), kpi('folder-open', nf(k.opens), 'ouvertures', `${nf(t.docs)} documents différents`, HOW.opens),
+          kpi('file-plus', nf(k.adds), 'documents ajoutés', null, HOW.adds), kpi('download', nf(k.downloads), 'téléchargements', `${nf(t.downloads)} depuis le début`, HOW.dl)),
+        cardN('Activité par jour', 'Ouvertures de documents (bleu) et enregistrements (rouge) reçus de PDM chaque jour. Les enregistrements sont regroupés : au plus un toutes les 2 minutes par document.', chart('bar', lab(d.labels), [{ name: 'Ouvertures', values: d.opens }, { name: 'Enregistrements', values: d.saves }])),
+        h('div', { class: 'st-two' }, cardN('Documents annotés par jour', 'Nombre de documents différents enregistrés avec au moins une annotation ce jour-là.', chart('bar', lab(d.labels), [{ name: 'Documents', values: d.annotated }])), cardN('Documents les plus annotés', 'Nombre d’éléments annotés par document (leur nom n’est jamais transmis : ils sont numérotés).', rank(d.top.map((x) => [x.label, `${x.n} annotations`])))),
       ].filter(Boolean);
     } },
   { key: 'system', icon: 'server', title: 'Système', blurb: 'Espace, sauvegardes, comptes',
     tile: (d) => `${bytes(d.sizes.reduce((a, s) => a + s[1], 0))} utilisés · ${d.counts.users} compte${d.counts.users > 1 ? 's' : ''}`,
     page(d) {
       return [
-        h('div', { class: 'st-kpis' }, kpi('users', nf(d.counts.users), 'comptes'), kpi('key-round', nf(d.counts.sessions), 'sessions ouvertes'), kpi('link', nf(d.counts.links), 'liens publics', `${nf(d.counts.tracked)} liens suivis · ${nf(d.counts.clicks)} clics`),
-          kpi('hard-drive', nf(d.backups.count), 'sauvegardes', `${bytes(d.backups.size)} · ${d.backups.not_on_drive} pas sur Drive`), kpi('power', `${nf(d.uptimeSeconds / 3600, 1)} h`, 'serveur démarré depuis', d.node), d.disk ? kpi('hard-drive', bytes(d.disk.free), 'libres sur le disque', `sur ${bytes(d.disk.total)}`) : null),
-        card('Où part la place', chart('donut', d.sizes.map((s) => s[0]), [{ name: 'Octets', values: d.sizes.map((s) => s[1]) }])),
+        h('div', { class: 'st-kpis' }, kpi('users', nf(d.counts.users), 'comptes', null, HOW.users), kpi('key-round', nf(d.counts.sessions), 'sessions ouvertes', null, HOW.users), kpi('link', nf(d.counts.links), 'liens publics', `${nf(d.counts.tracked)} liens suivis · ${nf(d.counts.clicks)} clics`, HOW.links),
+          kpi('hard-drive', nf(d.backups.count), 'sauvegardes', `${bytes(d.backups.size)} · ${d.backups.not_on_drive} pas sur Drive`, HOW.backups), kpi('power', `${nf(d.uptimeSeconds / 3600, 1)} h`, 'serveur démarré depuis', d.node, HOW.uptime), d.disk ? kpi('hard-drive', bytes(d.disk.free), 'libres sur le disque', `sur ${bytes(d.disk.total)}`, HOW.disk) : null),
+        cardN('Où part la place', 'Poids de chaque élément sur le disque (base de données, fichiers, sauvegardes…).', chart('donut', d.sizes.map((s) => s[0]), [{ name: 'Octets', values: d.sizes.map((s) => s[1]) }])),
       ];
     } },
 ];
@@ -107,7 +140,8 @@ function highlights(all) {
 export async function tabStats(p, { section }) {
   const root = h('div', { class: 'stats-root' }); p.append(root);
   const gone = () => !root.isConnected;
-  let days = 30, theme = null, cache = {};
+  let days = 30, theme = null, cache = {}, explain = (() => { try { return localStorage.getItem('dw_st_explain') !== '0'; } catch { return true; } })();
+  root.classList.toggle('st-explain', explain);
   const get = async (key) => { try { return (cache[`${key}:${days}`] ||= await api.get(`/api/stats/${key}?days=${key === 'system' ? 1 : days}&tz=${tz()}`)); } catch (e) { toast(e.message, 'error'); return null; } };
 
   async function home() {
@@ -123,10 +157,11 @@ export async function tabStats(p, { section }) {
   async function open(key) {
     theme = THEMES.find((t) => t.key === key);
     const bar = h('div', { class: 'st-bar' }, h('button', { class: 'btn small', onclick: home }, vi('layout-grid', 14), ' Tous les thèmes'), h('b', { class: 'st-title' }, vi(theme.icon, 16), ` ${theme.title}`),
+      h('button', { class: 'btn small', 'aria-pressed': String(explain), onclick: (e) => { explain = !explain; try { localStorage.setItem('dw_st_explain', explain ? '1' : '0'); } catch {} root.classList.toggle('st-explain', explain); e.currentTarget.setAttribute('aria-pressed', String(explain)); } }, vi('info', 14), ' Explications'),
       key === 'system' ? null : h('span', { class: 'st-periods' }, PERIODS.map(([n, l]) => h('button', { class: `rel-chip ${n === days ? 'on' : ''}`, onclick: () => { days = n; open(key); } }, l))));
     root.replaceChildren(bar, h('p', { class: 'muted' }, 'Chargement…'));
     const d = await get(key); if (gone() || theme?.key !== key) return;
-    try { root.replaceChildren(bar, ...(d ? theme.page(d, PERIODS.find((x) => x[0] === days)?.[1] || `${days} jours`) : [h('p', { class: 'form-err' }, 'Statistiques indisponibles pour le moment.')])); }
+    try { root.replaceChildren(bar, ...(d ? [key === 'system' ? null : period(d), ...theme.page(d, PERIODS.find((x) => x[0] === days)?.[1] || `${days} jours`)].filter(Boolean) : [h('p', { class: 'form-err' }, 'Statistiques indisponibles pour le moment.')])); }
     catch (e) { root.replaceChildren(bar, h('p', { class: 'form-err' }, `Affichage impossible : ${e.message}`)); }
   }
   home();

@@ -1118,7 +1118,7 @@ iframe.embed, figure.media iframe, figure.media img, figure.media video { max-wi
 .st-tile-ico { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; margin-bottom: 6px; border-radius: 14px; background: var(--hover); color: var(--accent, #2383e2); }
 .st-tile-sum { margin-top: 6px; font-size: .85em; overflow-wrap: anywhere; }
 .st-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 12px; } .st-title { display: inline-flex; align-items: center; gap: 4px; } .st-periods { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
-.st-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 0 14px; }
+.st-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; gap: 10px; margin: 8px 0 14px; }
 .st-kpi { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); min-width: 0; } .st-ico { color: var(--muted); } .st-val { font-size: 1.55em; font-weight: 650; line-height: 1.2; } .st-lab { font-size: .88em; } .st-sub { overflow-wrap: anywhere; }
 .st-card { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); min-width: 0; } .st-card h4 { margin: 0 0 8px; font-size: .95em; }
 .st-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; } .st-two > .st-card { margin: 0; }
@@ -1129,3 +1129,6 @@ iframe.embed, figure.media iframe, figure.media img, figure.media video { max-wi
 /* Mode hors ligne : pastille d'état */
 .net-badge { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 90; max-width: calc(100vw - 24px); padding: 6px 14px; border-radius: 999px; background: #37352f; color: #fff; font-size: .85em; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
 .net-badge.pending { background: #cb912f; }
+
+.st-how { display: none; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); color: var(--muted); font-size: .75em; line-height: 1.35; }
+.st-note { display: none; margin: -4px 0 8px; color: var(--muted); } .st-explain .st-how, .st-explain .st-note { display: block; } .btn[aria-pressed=true] { background: var(--hover); } .st-period { margin: 0 0 8px; }
