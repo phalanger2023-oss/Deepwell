@@ -24,7 +24,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS deploy_jobs(
   backup_name TEXT, backup_note TEXT, from_sha TEXT, to_sha TEXT, exit_code INTEGER)`);
 
 const APPS = { deepwell: { label: 'DeepWell', repo: 'phalanger2023-oss/Deepwell' }, pdm: { label: 'PDM', repo: 'phalanger2023-oss/PDM' } };
-const ACTIONS = ['deploy', 'rebuild', 'rollback'];
+const ACTIONS = ['auto', 'deploy', 'rebuild', 'rollback']; // « auto » : l'application choisit entre deploy et rebuild (voir planUpdate)
 const MAX_LOG = 200_000, STALE_MS = 45 * 60_000;
 const sha256 = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
@@ -49,6 +49,26 @@ async function remoteHead(app) {
   ghCache.set(app, { at: Date.now(), v }); return v;
 }
 
+/** Fichiers dont la modification impose une reconstruction SANS cache (dépendances, image Docker, compose) ; le reste = simple déploiement. */
+const REBUILD_RE = /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|requirements[\w.-]*\.txt|Pipfile(\.lock)?|pyproject\.toml|poetry\.lock|Dockerfile(\.[\w-]+)?|\.dockerignore|docker-compose[\w.-]*\.ya?ml|compose[\w.-]*\.ya?ml)$/i;
+export const rebuildFiles = (files) => files.filter((f) => REBUILD_RE.test(f));
+
+/** Choisit tout seul « deploy » (simple) ou « rebuild » (sans cache) en comparant la version en ligne et la dernière sur GitHub.
+ *  Dans le doute (version en ligne inconnue, GitHub injoignable, comparaison trop grande) : rebuild, qui est toujours sûr (juste plus long). */
+export async function planUpdate(app, { fetchImpl = fetch, from: f0, to: t0 } = {}) { // from/to : seulement pour les tests
+  const from = f0 ?? heads[app], to = t0 ?? (await remoteHead(app))?.sha;
+  if (!from || !to) return { action: 'rebuild', reason: 'version en ligne ou GitHub inconnus : reconstruction par prudence' };
+  if (from === to) return { action: 'deploy', reason: 'déjà à jour', same: true };
+  try {
+    const r = await fetchImpl(`https://api.github.com/repos/${APPS[app].repo}/compare/${from}...${to}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return { action: 'rebuild', reason: `comparaison GitHub impossible (HTTP ${r.status}) : reconstruction par prudence` };
+    const j = await r.json(), files = (j.files || []).map((f) => String(f.filename)).concat((j.files || []).map((f) => String(f.previous_filename || '')).filter(Boolean));
+    if ((j.files || []).length >= 300 || j.status === 'diverged' || j.status === 'behind') return { action: 'rebuild', reason: 'trop de changements ou historique différent : reconstruction par prudence' };
+    const hit = [...new Set(rebuildFiles(files))];
+    return hit.length ? { action: 'rebuild', reason: `modifié : ${hit.join(', ')}`, files: (j.files || []).length } : { action: 'deploy', reason: `${(j.files || []).length} fichier(s) modifié(s), aucune dépendance ni Dockerfile`, files: (j.files || []).length };
+  } catch { return { action: 'rebuild', reason: 'comparaison GitHub injoignable : reconstruction par prudence' }; }
+}
+
 /** Espace : tailles utiles pour décider quoi alléger (aucune suppression ici). */
 function dirSize(p) { let n = 0; try { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); n += e.isDirectory() ? dirSize(f) : fs.statSync(f).size; } } catch { /* absent */ } return n; }
 export function spaceInfo() {
@@ -69,8 +89,9 @@ export const deployRouter = express.Router();
 deployRouter.get('/status', requireAuth, requireOwner, async (_req, res) => {
   cleanStale();
   const remote = Object.fromEntries(await Promise.all(Object.keys(APPS).map(async (a) => [a, await remoteHead(a)])));
+  const plans = Object.fromEntries(await Promise.all(Object.keys(APPS).map(async (a) => [a, await planUpdate(a)])));
   res.json({
-    apps: Object.fromEntries(Object.entries(APPS).map(([k, a]) => [k, { label: a.label, deployed: heads[k] || null, remote: remote[k], up_to_date: !!(heads[k] && remote[k] && heads[k] === remote[k].sha) }])),
+    apps: Object.fromEntries(Object.entries(APPS).map(([k, a]) => [k, { label: a.label, deployed: heads[k] || null, remote: remote[k], up_to_date: !!(heads[k] && remote[k] && heads[k] === remote[k].sha), plan: plans[k] }])),
     agent: { seen_at: agentSeen || null, online: Date.now() - agentSeen < 60_000, configured: !!getSetting('deploy_agent_hash', '') },
     jobs: db.prepare('SELECT * FROM deploy_jobs ORDER BY id DESC LIMIT 12').all().map(row),
     busy: !!db.prepare("SELECT 1 FROM deploy_jobs WHERE status IN ('pending','running')").get(),
@@ -94,9 +115,11 @@ deployRouter.post('/token', requireAuth, requireOwner, (_req, res) => {
 });
 
 deployRouter.post('/request', requireAuth, requireOwner, async (req, res) => {
-  const app = String(req.body?.app || ''), action = String(req.body?.action || 'deploy');
+  const app = String(req.body?.app || ''); let action = String(req.body?.action || 'auto');
   if (!APPS[app] || !ACTIONS.includes(action)) return res.status(400).json({ error: 'Demande invalide' });
   cleanStale();
+  let plan = null;
+  if (action === 'auto') { ghCache.delete(app); plan = await planUpdate(app); action = plan.action; } // décision prise ici, au moment du clic
   if (db.prepare("SELECT 1 FROM deploy_jobs WHERE status IN ('pending','running')").get()) return res.status(409).json({ error: 'Un déploiement est déjà en cours' });
   if (Date.now() - agentSeen > 60_000) return res.status(503).json({ error: 'Le script du serveur ne répond pas (voir la procédure d’installation) : rien n’a été lancé' });
   if (action === 'rollback' && !db.prepare("SELECT 1 FROM deploy_jobs WHERE app=? AND status='done' AND from_sha IS NOT NULL AND from_sha<>to_sha LIMIT 1").get(app))
@@ -118,9 +141,10 @@ deployRouter.post('/request', requireAuth, requireOwner, async (req, res) => {
     else note += ' Drive non connecté : copie locale seulement.';
   } catch (e) { note += ` Envoi Drive impossible (${e.message}) : copie locale seulement.`; }
   if (app === 'pdm') note += ' Les documents de PDM ne sont pas inclus dans cette sauvegarde (volume séparé).';
+  if (plan) note += ` Choix automatique : ${action === 'rebuild' ? 'reconstruction sans cache' : 'déploiement simple'} (${plan.reason}).`;
 
   const info = db.prepare('INSERT INTO deploy_jobs(app,action,requested_at,backup_name,backup_note) VALUES(?,?,?,?,?)').run(app, action, Date.now(), backup.name, note);
-  res.json({ id: Number(info.lastInsertRowid), backup: backup.name, note });
+  res.json({ id: Number(info.lastInsertRowid), backup: backup.name, note, action });
 });
 deployRouter.post('/jobs/:id/cancel', requireAuth, requireOwner, (req, res) => {
   const r = db.prepare("UPDATE deploy_jobs SET status='cancelled', finished_at=? WHERE id=? AND status='pending'").run(Date.now(), Number(req.params.id));
