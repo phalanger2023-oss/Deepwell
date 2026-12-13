@@ -13,7 +13,9 @@ export const RELEASES = [
     ameliorations: [
       'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
     ],
-    corrections: [],
+    corrections: [
+      'Marque-pages, aperçus de lien, intégrations et cartes de fichier : une adresse ou un nom très long ne dépasse plus du cadre de la page (la ligne est coupée avec « … »).',
+    ],
   },
   {
     version: '3.1.3', date: '2026-12-12',
