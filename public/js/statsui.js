@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { vi } from './icons.js';
 import { renderChart } from './charts.js';
 
-const PERIODS = [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an']];
+const PERIODS = [[7, '7 jours'], [30, '30 jours'], [90, '90 jours'], [365, '1 an'], ['all', 'Depuis le début']];
 const tz = () => -new Date().getTimezoneOffset();
 const nf = (n, d = 0) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: d }).format(n);
 const hrs = (x) => (x >= 100 ? `${nf(x)} h` : x >= 1 ? `${nf(x, 1)} h` : `${nf(Math.round(x * 60))} min`);
@@ -48,8 +48,12 @@ const card = (title, ...kids) => h('section', { class: 'st-card' }, title ? h('h
 const cardN = (title, note, ...kids) => h('section', { class: 'st-card' }, h('h4', {}, title), note ? h('p', { class: 'st-note small' }, note) : null, ...kids);
 const period = (d, days) => h('p', { class: 'st-period muted small' }, `Période : du ${new Date(`${d.labels[0]}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} au ${new Date(`${d.labels[d.labels.length - 1]}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} (${d.labels.length} jours, heure de ton appareil). Le bouton « Explications » affiche ou masque le détail des calculs.`);
 const rank = (rows) => h('ol', { class: 'st-rank' }, rows.length ? rows.map(([name, val]) => h('li', {}, h('span', { class: 'st-rn' }, name), h('b', {}, val))) : h('li', { class: 'muted' }, 'Rien pour l’instant'));
-const lab = (labels) => { const st = Math.ceil(labels.length / 12); return labels.map((d, i) => (i % st === 0 || i === labels.length - 1 ? shortDay(d) : '')); };
-const chart = (type, labels, series, extra = {}) => renderChart({ type: labels.length > 31 && type === 'bar' ? 'area' : type, labels, series, showLegend: true, integer: extra.integer ?? series.every((x) => x.values.every(Number.isInteger)), ...extra });
+const fullDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+/** Étiquettes de l'axe (une sur ~12 quand il y a beaucoup de jours) ; les dates complètes restent dans `.dates` pour l'infobulle. */
+const lab = (labels) => { const st = Math.ceil(labels.length / 12), out = labels.map((d, i) => (i % st === 0 || i === labels.length - 1 ? (labels.length > 400 ? `${d.slice(5, 7)}/${d.slice(2, 4)}` : shortDay(d)) : '')); out.dates = labels; return out; };
+/** Valeur détaillée de l'infobulle selon l'unité déduite du nom de la série. */
+const tipValue = (v, si, name) => (/^Heures/.test(name) ? (v >= 1 ? `${Math.floor(v)} h ${String(Math.round((v % 1) * 60)).padStart(2, '0')} min (${nf(v, 2)} h)` : `${Math.round(v * 60)} min`) : /^Mo/.test(name) ? `${nf(v, 2)} Mo` : /^Octets/.test(name) ? bytes(v) : `${nf(v, 2)}`);
+const chart = (type, labels, series, extra = {}) => renderChart({ tip: { title: extra.titleOf || (labels.dates ? (i) => fullDay(labels.dates[i]) : null), value: (v, si) => tipValue(v, si, series[si]?.name || '') }, type: labels.length > 31 && type === 'bar' ? 'area' : type, labels, series, showLegend: true, integer: extra.integer ?? series.every((x) => x.values.every(Number.isInteger)), ...extra });
 
 /** Définition des thèmes : tuile (icône, titre, résumé calculé) + page de détail. */
 const THEMES = [
@@ -64,8 +68,8 @@ const THEMES = [
         cardN('Heures passées par jour', 'Barres : une par jour. Axe vertical = heures passées ce jour-là (somme des visites, tous visiteurs). Axe horizontal = jours (jour/mois).', chart('bar', lab(d.labels), [{ name: 'Heures passées par jour', values: d.hours }])),
         h('div', { class: 'st-two' }, cardN('Pages ouvertes et connexions', 'Deux courbes par jour : nombre de pages ouvertes (visites) et nombre de connexions réussies.', chart('line', lab(d.labels), [{ name: 'Pages ouvertes', values: d.visits }, { name: 'Connexions', values: d.logins }])),
           cardN('Personnes actives par jour', 'Nombre de personnes différentes (comptes ou visiteurs de lien) ayant ouvert au moins une page ce jour-là.', chart('bar', lab(d.labels), [{ name: 'Personnes actives', values: d.people }]))),
-        h('div', { class: 'st-two' }, cardN(`À quelle heure ? (pic : ${peak} h)`, 'Total des heures passées sur toute la période, regroupées par heure de la journée (0 h à 23 h, heure de ton appareil).', chart('bar', d.byHour.map((_, i) => `${i}h`), [{ name: 'Heures passées (total de la période)', values: d.byHour }])),
-          cardN(`Quel jour ? (préféré : ${d.weekdays[dow]})`, 'Total des heures passées sur toute la période, regroupées par jour de la semaine.', chart('bar', d.weekdays, [{ name: 'Heures passées (total de la période)', values: d.byDow }]))),
+        h('div', { class: 'st-two' }, cardN(`À quelle heure ? (pic : ${peak} h)`, 'Total des heures passées sur toute la période, regroupées par heure de la journée (0 h à 23 h, heure de ton appareil).', chart('bar', d.byHour.map((_, i) => `${i}h`), [{ name: 'Heures passées (total de la période)', values: d.byHour }], { titleOf: (i) => `Entre ${i} h et ${i + 1} h` })),
+          cardN(`Quel jour ? (préféré : ${d.weekdays[dow]})`, 'Total des heures passées sur toute la période, regroupées par jour de la semaine.', chart('bar', d.weekdays, [{ name: 'Heures passées (total de la période)', values: d.byDow }], { titleOf: (i) => ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'][i] + ' (tous les jours de ce nom)' }))),
         h('div', { class: 'st-two' }, cardN('Qui passe du temps', 'Classement par heures passées sur la période ; les visites = pages ouvertes par cette personne.', rank(d.users.map((u) => [u.name, `${nf(u.hours, 1)} h · ${u.visits} visites`]))),
           cardN('Appareils', 'Répartition des visites (pages ouvertes) selon l’appareil et le navigateur détectés.', d.devices.length ? chart('donut', d.devices.map((x) => x[0]), [{ name: 'Visites', values: d.devices.map((x) => x[1]) }]) : h('p', { class: 'muted' }, 'Aucune visite sur la période.'))),
         cardN('Pages où tu passes le plus de temps', 'Les 8 pages avec le plus d’heures passées sur la période, et leur nombre de visites.', rank(d.pages.map((p) => [`${p.icon && p.icon.length < 6 ? `${p.icon} ` : ''}${p.title}`, `${nf(p.hours, 1)} h · ${p.visits} visites`]))),

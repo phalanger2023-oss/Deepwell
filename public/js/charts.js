@@ -39,7 +39,7 @@ export function renderChart(cfg) {
   if (!labels.length || !series.length) { box.append(h('div', { class: 'chart-empty' }, 'Aucune donnée à afficher')); return box; }
   const W = 640, H = 300;
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart-svg', role: 'img', 'aria-label': cfg.title || 'Graphique' });
-  const legendItems = [];
+  const legendItems = [], geom = {}, slices = [];
 
   if (type === 'pie' || type === 'donut') {
     const s = series[0], total = s.values.reduce((a, b) => a + Math.max(0, +b || 0), 0) || 1;
@@ -52,7 +52,7 @@ export function renderChart(cfg) {
       const [x1, y1] = P(R, ang), [x2, y2] = P(R, a2), [x3, y3] = P(r, a2), [x4, y4] = P(r, ang);
       const d = v / total >= 0.9999 ? `M ${cx - R} ${cy} a ${R} ${R} 0 1 0 ${2 * R} 0 a ${R} ${R} 0 1 0 ${-2 * R} 0 ${r ? `M ${cx - r} ${cy} a ${r} ${r} 0 1 1 ${2 * r} 0 a ${r} ${r} 0 1 1 ${-2 * r} 0` : ''} Z`
         : `M ${x1} ${y1} A ${R} ${R} 0 ${big} 1 ${x2} ${y2} ${r ? `L ${x3} ${y3} A ${r} ${r} 0 ${big} 0 ${x4} ${y4}` : `L ${cx} ${cy}`} Z`;
-      svg.append(el('path', { d, fill: color(i), 'fill-rule': 'evenodd', stroke: 'var(--bg)', 'stroke-width': 2 }, el('title', {}, `${labels[i]} : ${fmt(v)} (${Math.round((v / total) * 100)} %)`)));
+      const sl = el('path', { d, fill: color(i), 'fill-rule': 'evenodd', stroke: 'var(--bg)', 'stroke-width': 2, class: 'chart-hit' }); svg.append(sl); slices.push([sl, i, v / total]);
       if (cfg.showValues && v / total > 0.05) { const [tx, ty] = P(r ? (R + r) / 2 : R * 0.65, (ang + a2) / 2); svg.append(el('text', { x: tx, y: ty, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#fff', 'font-size': 13, 'font-weight': 600 }, `${Math.round((v / total) * 100)}%`)); }
       ang = a2;
     });
@@ -69,7 +69,7 @@ export function renderChart(cfg) {
       svg.append(horizontal ? el('line', { x1: p, x2: p, y1: m.t, y2: m.t + ih, stroke: 'currentColor', opacity: v ? 0.08 : 0.25 }) : el('line', { x1: m.l, x2: m.l + iw, y1: p, y2: p, stroke: 'currentColor', opacity: v ? 0.08 : 0.25 }),
         horizontal ? el('text', { x: p, y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor', opacity: 0.55 }, fmt(v)) : el('text', { x: m.l - 8, y: p + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor', opacity: 0.55 }, fmt(v)));
     }
-    const band = (horizontal ? ih : iw) / n;
+    const band = (horizontal ? ih : iw) / n; Object.assign(geom, { m, iw, ih, band, horizontal, n });
     labels.forEach((l, i) => {
       const c = (horizontal ? m.t + band * (i + 0.5) : m.l + band * (i + 0.5));
       svg.append(el('text', horizontal ? { x: m.l - 8, y: c + 4, 'text-anchor': 'end', 'font-size': 12, fill: 'currentColor', opacity: 0.7 } : { x: c, y: H - m.b + 18, 'text-anchor': 'middle', 'font-size': 12, fill: 'currentColor', opacity: 0.7 }, trunc(l, horizontal ? 14 : Math.max(6, Math.floor(band / 7))), el('title', {}, l)));
@@ -94,6 +94,8 @@ export function renderChart(cfg) {
     if (series.length > 1 || cfg.showLegend) series.forEach((s, i) => legendItems.push([color(i), s.name || `Série ${i + 1}`]));
   }
   box.append(svg);
+  geom.slices = slices;
+  addTip(box, svg, cfg, { type, labels, series, color, W, H, geom });
   if (cfg.showLegend !== false && legendItems.length > (type === 'pie' || type === 'donut' ? 0 : 0)) box.append(h('div', { class: 'chart-legend' }, legendItems.map(([c, t]) => h('span', {}, h('i', { style: `background:${c}` }), t))));
   return box;
 }
@@ -191,4 +193,38 @@ export function chartDialog(content, hooks) {
     m.el.querySelector('.modal-body').append(h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: () => finish(null) }, 'Annuler'), h('button', { class: 'btn primary', onclick: () => finish(c) }, 'Enregistrer')));
     drawSource(); redraw();
   });
+}
+
+/**
+ * Infobulle détaillée au survol (souris) ou au toucher : titre (cfg.tip.title(i), sinon l'étiquette) puis, pour chaque série,
+ * sa pastille de couleur, son nom et sa valeur (cfg.tip.value(v, serie, i), sinon le nombre). Une bande est ajoutée par catégorie.
+ */
+function addTip(box, svg, cfg, { type, labels, series, color, W, H, geom }) {
+  const tip = cfg.tip || {}, tipEl = h('div', { class: 'chart-tip', hidden: true, role: 'status' });
+  const fmtV = (v, si, i) => (tip.value ? tip.value(v, si, i) : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(v));
+  const show = (ev, title, rows) => {
+    tipEl.replaceChildren(h('div', { class: 'chart-tip-t' }, title), ...rows.map(([c, name, val]) => h('div', { class: 'chart-tip-r' }, h('i', { style: `background:${c}` }), h('span', {}, name), h('b', {}, val))));
+    tipEl.hidden = false;
+    const b = box.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top, w = tipEl.offsetWidth;
+    tipEl.style.left = `${Math.max(4, Math.min(x + 14, b.width - w - 4))}px`; tipEl.style.top = `${Math.max(4, y - tipEl.offsetHeight - 10)}px`;
+  };
+  const hide = () => { tipEl.hidden = true; svg.querySelectorAll('.chart-band.on').forEach((r) => r.classList.remove('on')); };
+  box.addEventListener('pointerleave', hide);
+  if (type === 'pie' || type === 'donut') {
+    const s = series[0], total = s.values.reduce((a, b) => a + Math.max(0, +b || 0), 0) || 1;
+    for (const [sl, i, share] of geom.slices || []) {
+      const on = (ev) => show(ev, labels[i], [[color(i), s.name || 'Valeur', fmtV(+s.values[i] || 0, 0, i)], [color(i), 'Part du total', `${Math.round(share * 1000) / 10} %`]]);
+      sl.addEventListener('pointermove', on); sl.addEventListener('pointerdown', on);
+    }
+  } else if (geom.n) {
+    const { m, iw, ih, band, horizontal, n } = geom;
+    for (let i = 0; i < n; i++) {
+      const r = el('rect', horizontal ? { x: m.l, y: m.t + band * i, width: iw, height: band } : { x: m.l + band * i, y: m.t, width: band, height: ih }, );
+      r.setAttribute('class', 'chart-band');
+      const on = (ev) => { svg.querySelectorAll('.chart-band.on').forEach((q) => q.classList.remove('on')); r.classList.add('on'); show(ev, tip.title ? tip.title(i) : labels[i], series.map((s, si) => [color(si), s.name || `Série ${si + 1}`, fmtV(+s.values[i] || 0, si, i)])); };
+      r.addEventListener('pointermove', on); r.addEventListener('pointerdown', on);
+      svg.append(r);
+    }
+  }
+  box.append(tipEl);
 }

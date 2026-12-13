@@ -21,7 +21,13 @@ const clampInt = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Num
 
 /** Contexte d'une période : jours « AAAA-MM-JJ » (heure locale du navigateur), expression SQL de regroupement par jour. */
 function ctx(q) {
-  const days = clampInt(q.days, 1, 365, 30), tz = clampInt(q.tz, -840, 840, 0), nowMs = now();
+  const tz = clampInt(q.tz, -840, 840, 0), nowMs = now();
+  let days = clampInt(q.days, 1, 365, 30);
+  if (q.days === 'all') { // « depuis le début » : du premier enregistrement connu à aujourd'hui (5 ans au plus)
+    const first = Math.min(...[`SELECT MIN(started_at) m FROM visits`, `SELECT MIN(created_at) m FROM pages`, `SELECT MIN(requested_at) m FROM deploy_jobs`, `SELECT MIN(at) m FROM connection_log`, `SELECT MIN(at) m FROM pdm_events`]
+      .map((x) => { try { return db.prepare(x).get()?.m; } catch { return null; } }).filter((v) => Number.isFinite(v) && v > 0), nowMs);
+    days = clampInt(Math.ceil((nowMs - first) / DAY) + 1, 7, 1830, 30);
+  }
   const labels = []; for (let i = days - 1; i >= 0; i--) labels.push(new Date(nowMs + tz * 60_000 - i * DAY).toISOString().slice(0, 10));
   const since = Date.parse(`${labels[0]}T00:00:00Z`) - tz * 60_000; // début du premier jour, en heure locale
   const dayOf = (col) => `strftime('%Y-%m-%d', (${col}/1000) + ${tz * 60}, 'unixepoch')`;

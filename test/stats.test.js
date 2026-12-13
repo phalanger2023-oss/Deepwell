@@ -38,6 +38,7 @@ test('statistiques : réservé aux administrateurs, toutes les catégories répo
   assert.equal((await api('GET', '/api/stats/nimporte')).status, 404);
   // bornes : période trop grande ou invalide → ramenée dans les limites, jamais d'erreur
   assert.equal((await api('GET', '/api/stats/usage?days=99999&tz=abc')).body.labels.length, 365);
+  const all = (await api('GET', '/api/stats/usage?days=all&tz=60')).body; assert.ok(all.labels.length >= 7 && all.labels.length <= 1830, all.labels.length);
   assert.equal((await api('GET', "/api/stats/usage?days=7;DROP TABLE users&tz=1")).status, 200);
   // un membre simple n'a pas accès
   const m = await api('POST', '/api/auth/register', { email: 'm@b.fr', name: 'M', password: 'motdepasse1' }); // inscriptions fermées après le premier compte : sinon connecté en membre

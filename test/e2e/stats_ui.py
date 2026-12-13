@@ -17,5 +17,14 @@ with sync_playwright() as pw:
         pg.locator('.st-bar button', has_text='Tous les thèmes').click(); pg.wait_for_selector('.st-tile')
     pg.locator('.st-tile', has_text='Utilisation').first.click(); pg.wait_for_selector('.st-kpis')
     pg.locator('.rel-chip', has_text='1 an').click(); pg.wait_for_timeout(500); assert pg.locator('.rel-chip.on', has_text='1 an').count() == 1
+    # infobulle détaillée : date complète + valeur
+    pg.locator('.chart-band').nth(5).dispatch_event('pointermove', {'clientX': 600, 'clientY': 500}); pg.wait_for_timeout(200)
+    tip = pg.locator('.chart-tip:not([hidden])'); assert tip.count() == 1
+    txt = tip.first.inner_text(); assert '2026' in txt or '202' in txt, txt
+    assert 'h' in txt, txt
+    # depuis le début
+    pg.locator('.rel-chip', has_text='Depuis le début').click(); pg.wait_for_selector('.st-kpis'); pg.wait_for_timeout(600)
+    assert pg.locator('.rel-chip.on', has_text='Depuis le début').count() == 1
+    assert 'Période : du' in pg.inner_text('.st-period')
     assert not errs, errs
     print('OK stats ui'); br.close()
