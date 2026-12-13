@@ -1,5 +1,5 @@
 ﻿import { h, $, toast, modal, ask, confirmBox, debounce, esc, fmtDate, fmtSize, safeUrl, uuid, scrollToEl, codeField } from './util.js';
-import { api, clearOffline } from './api.js';
+import { api, clearOffline, pendingCount, warmPages } from './api.js';
 import { createEditor } from './editor.js';
 import { propEditor, titleKey, typeIcon } from './database.js';
 // Vues de bases de données : chargées à la demande (63 Ko), puis préchargées pendant que le navigateur est au repos → pas d'attente à l'ouverture d'une base
@@ -225,6 +225,7 @@ async function refreshTree() {
   try { S.tree = await api.get('/api/pages/tree'); } catch (e) { if (e.status === 401) return location.reload(); }
   S.pageMap = new Map([...S.tree.pages, ...S.tree.shared].map((p) => [p.id, p]));
   try { S.favs = await api.get('/api/pages/favorites'); } catch { S.favs = S.favs || []; }
+  if (!S.warmed) { S.warmed = true; setTimeout(() => warmPages([...store.get('dw_recent', []), ...(S.favs || [])].filter((id) => S.pageMap.has(id))), 3000); }
   drawSidebar();
 }
 /** Infos d'une page pour les liens/mentions : objet, null (cible inconnue) ou undefined (arbre non chargé : on ne juge pas). */
@@ -588,6 +589,17 @@ async function flushSave(keepalive = false) {
   try { await api.put(`/api/pages/${id}/blocks`, { blocks }, { keepalive: keepalive && JSON.stringify(blocks).length < 60000 }).then((r) => setStatus(r?.queued ? 'Hors ligne : gardé sur cet appareil' : 'Enregistré')); }
   catch (e) { S.dirty = true; setStatus('Échec de l’enregistrement', 'err'); toast(e.message, 'error'); }
 }
+/** Pastille « Hors ligne » : visible tant que l'appareil n'a plus de réseau ou qu'il reste des modifications à envoyer. */
+function netBadge() {
+  let el = $('#net-badge');
+  const n = pendingCount(), off = !navigator.onLine;
+  if (!off && !n) return el?.remove();
+  if (!el) { el = h('div', { id: 'net-badge', class: 'net-badge', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
+  el.textContent = off ? `Hors ligne${n ? ` · ${n} modification${n > 1 ? 's' : ''} en attente` : ' · tes pages restent lisibles et modifiables'}` : `${n} modification${n > 1 ? 's' : ''} en attente d’envoi…`;
+  el.classList.toggle('pending', !off);
+}
+for (const ev of ['dw-net', 'dw-queued', 'dw-synced']) addEventListener(ev, netBadge);
+setInterval(netBadge, 5000); netBadge();
 addEventListener('dw-synced', (e) => { setStatus('Enregistré'); toast(`Connexion rétablie : ${e.detail.n} page(s) synchronisée(s)`); });
 const scheduleSave = debounce(() => flushSave(), 700);
 

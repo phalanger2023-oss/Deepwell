@@ -1125,3 +1125,7 @@ iframe.embed, figure.media iframe, figure.media img, figure.media video { max-wi
 .st-rank { margin: 0; padding: 0; list-style: none; } .st-rank li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); } .st-rank li:last-child { border: 0; } .st-rn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .st-rank b { font-weight: 600; white-space: nowrap; }
 .st-hl { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; } .st-hl-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); } .st-hl-item > div { min-width: 0; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .st-tile { transition: none; } .st-tile:hover { transform: none; } }
+
+/* Mode hors ligne : pastille d'état */
+.net-badge { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 90; max-width: calc(100vw - 24px); padding: 6px 14px; border-radius: 999px; background: #37352f; color: #fff; font-size: .85em; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
+.net-badge.pending { background: #cb912f; }

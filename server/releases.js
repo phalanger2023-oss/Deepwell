@@ -13,6 +13,8 @@ export const RELEASES = [
       'Nouvelle page Statistiques (Réglages → Administration) : un menu en gaufrier avec cinq thèmes — Utilisation (heures passées, connexions, jours actifs, séries, heure et jour de pointe, appareils), Contenu (pages, bases, modifications, commentaires, fichiers, mots écrits), Mises à jour (réussite, durée), PDM (documents ouverts et annotés) et Système — avec des graphiques, une période au choix (7 jours à 1 an) et des « Moments forts » (records, équivalences amusantes). Tout est calculé à partir de ce que DeepWell enregistre déjà ; réservé aux administrateurs.',
     ],
     ameliorations: [
+      'Mode hors ligne renforcé : toute l’application est gardée sur l’appareil (plus de module qui manque hors connexion) et les entrées d’une base sont préchargées dès que la base est ouverte, ainsi que tes pages récentes et favorites : elles restent lisibles même si tu ne les as jamais ouvertes. Modifier le titre, l’icône, la couverture ou les propriétés d’une entrée hors ligne est gardé sur l’appareil et envoyé tout seul au retour du réseau.',
+      'Réseau lent ou instable : si DeepWell ne répond pas en 5 secondes, la copie gardée sur l’appareil s’affiche au lieu d’attendre. Une pastille « Hors ligne » indique l’état et le nombre de modifications en attente. La création d’une nouvelle entrée exige encore le réseau.',
       'Page Mises à jour : un aperçu des notes de version de la mise à jour disponible s’affiche sous chaque appli avant de lancer la mise à jour (ce qui est nouveau par rapport à la version en ligne, lu sur GitHub).',
       'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
     ],

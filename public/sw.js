@@ -1,9 +1,23 @@
-/* Mode hors ligne : coquille de l'application + dernières pages lues gardées sur l'appareil (réseau d'abord, copie en secours). */
-const SHELL = 'dw-shell-v1', DATA = 'dw-data-v1';
-self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/style.css', '/js/app.js']).catch(() => {}))); });
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+/* Mode hors ligne : toute l'application (scripts, styles, bibliothèques) + les pages lues, gardées sur l'appareil.
+   Réseau d'abord ; si le réseau est absent ou trop lent (5 s) et qu'une copie existe, on l'utilise. */
+const SHELL = 'dw-shell-v2', DATA = 'dw-data-v2', SLOW = 5000;
+self.addEventListener('install', (e) => {
+  self.skipWaiting();
+  e.waitUntil((async () => {
+    const c = await caches.open(SHELL);
+    let files = ['/', '/style.css', '/js/app.js'];
+    try { const r = await fetch('/offline-manifest.json', { cache: 'no-cache' }); if (r.ok) files = (await r.json()).files || files; } catch { /* hors ligne à l'installation : le minimum */ }
+    await Promise.all(files.map((u) => fetch(u, { cache: 'reload' }).then((r) => r.ok && c.put(u, r)).catch(() => {})));
+  })());
+});
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k !== SHELL && k !== DATA && /^dw-(shell|data)-/.test(k)) await caches.delete(k); // anciennes versions
+  await self.clients.claim();
+})()));
 self.addEventListener('message', (e) => { if (e.data === 'clear') e.waitUntil(Promise.all([caches.delete(SHELL), caches.delete(DATA)])); });
-const CACHED_API = /^\/api\/(pages(\/[0-9a-f-]{36})?|settings|auth\/me|school)(\?|$)/i;
+/** Ce qui est gardé : pages et lignes de bases, arbre, favoris, modèles, commentaires, réglages, compte, utilisateurs, scolaire. Jamais les codes de verrouillage ni l'administration. */
+const CACHED_API = /^\/api\/(pages\/(tree|favorites)|pages\/[0-9a-f-]{36}(\/(templates|comments|excerpts))?|pages|settings|auth\/me|users|school)(\?|$)/i;
+const fromCache = async (req, api) => (await caches.match(req)) || (!api && req.mode === 'navigate' ? await caches.match('/') : null);
 self.addEventListener('fetch', (e) => {
   const req = e.request, u = new URL(req.url);
   if (req.method !== 'GET' || u.origin !== location.origin) return;
@@ -11,14 +25,16 @@ self.addEventListener('fetch', (e) => {
   if (api && !CACHED_API.test(u.pathname + u.search)) return;
   const bucket = api ? DATA : SHELL;
   e.respondWith((async () => {
+    const net = fetch(req).then(async (res) => { if (res.ok) { const c = await caches.open(bucket); c.put(req, res.clone()); } return res; });
     try {
-      const res = await fetch(req);
-      if (res.ok) { const c = await caches.open(bucket); c.put(req, res.clone()); }
-      return res;
+      const hit = await caches.match(req);
+      if (!hit) return await net; // rien en réserve : on attend le réseau
+      net.catch(() => {}); // réponse tardive ignorée sans bruit
+      return await Promise.race([net, new Promise((_, rej) => setTimeout(rej, SLOW))]); // réseau lent : la copie
     } catch {
-      const hit = await caches.match(req, { ignoreSearch: false }) || (!api && await caches.match('/'));
+      const hit = await fromCache(req, api);
       if (hit) return hit;
-      return new Response(api ? JSON.stringify({ error: 'Hors ligne' }) : 'Hors ligne', { status: api ? 503 : 503, headers: { 'Content-Type': api ? 'application/json' : 'text/plain' } });
+      return new Response(api ? JSON.stringify({ error: 'Hors ligne' }) : 'Hors ligne', { status: 503, headers: { 'Content-Type': api ? 'application/json' : 'text/plain' } });
     }
   })());
 });

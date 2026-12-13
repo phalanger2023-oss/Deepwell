@@ -154,6 +154,15 @@ app.get('/api/import/:id', requireAuth, (req, res) => {
   j ? res.json({ id: j.id, status: j.status, error: j.error, counts: j.counts, progress: j.progress, missing: j.missing, log: j.log.slice(-40) }) : res.status(404).json({ error: 'Import inconnu' });
 });
 
+
+/** Liste des fichiers de l'application (scripts, styles, bibliothèques) : le service worker les garde tous pour le mode hors ligne. */
+const offlineFiles = () => {
+  const root = path.join(here, '..', 'public'), out = ['/', '/style.css'];
+  const walk = (dir, url) => { for (const f of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) { const u = `${url}/${f.name}`; if (f.isDirectory()) walk(path.join(dir, f.name), u); else if (/\.(js|css|json|woff2?)$/i.test(f.name) && !/emoji\.json$/.test(f.name)) out.push(u); } };
+  for (const d of ['js', 'vendor']) { try { walk(d, `/${d}`); } catch { /* dossier absent */ } }
+  return out;
+};
+app.get('/offline-manifest.json', (req, res) => { res.set('Cache-Control', 'no-cache'); res.json({ files: offlineFiles() }); });
 app.use('/icons', express.static(path.join(here, '..', 'public', 'icons'), { maxAge: '7d' })); // icônes : cache long
 app.use("/fonts", express.static(path.join(here, "..", "public", "fonts"), { maxAge: "30d" })); // police d emojis : cache long
 app.use("/vendor", express.static(path.join(here, "..", "public", "vendor"), { maxAge: "1d" })); // données emoji et bibliothèques : cache d un jour (revalidé ensuite)
