@@ -13,8 +13,11 @@ with sync_playwright() as p:
         route.fulfill(response=r, json=j)
     pg.route('**/api/deploy/status', fake)
     pg.goto(B + '/#/settings'); pg.reload(); pg.wait_for_timeout(1200); pg.click('text=Administration'); pg.click('text=Mises à jour'); pg.wait_for_selector('.dp-card')
-    t = pg.inner_text('.dp-cards'); print(t[:500])
+    t = pg.text_content('.dp-cards')
     assert pg.locator('.dp-preview').count() == 1 and 'Nouveau système de mise à jour' in t and 'ne doit pas' not in t
+    assert pg.locator('.dp-preview[open]').count() == 0, 'aperçu doit être replié par défaut'
+    pg.locator('.dp-preview > summary').click(); pg.wait_for_timeout(200); assert pg.locator('.dp-preview[open]').count() == 1
+    pg.wait_for_timeout(300)
     assert 'Mise à jour prévue : déploiement simple' in t and 'Corrections' in t and '<b>' in t   # texte affiché tel quel, jamais interprété comme HTML
     assert pg.locator('.dp-preview b:has-text("pas du HTML")').count() == 0
     print(errs); assert not errs; print('OK'); br.close()

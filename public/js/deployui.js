@@ -24,7 +24,8 @@ export async function tabDeploy(p, { section }) {
 
   /** Aperçu des notes de version de la mise à jour disponible (lues sur GitHub, jamais exécutées). */
   const PSEC = [['nouveautes', 'Nouveautés'], ['ameliorations', 'Améliorations'], ['corrections', 'Corrections']];
-  const preview = (a) => h('details', { class: 'dp-preview', open: true },
+  const pvOpen = new Set(); // aperçus dépliés par l'utilisateur (repliés par défaut ; l'état survit au rafraîchissement de la page)
+  const preview = (a, key) => h('details', { class: 'dp-preview', open: pvOpen.has(key), ontoggle: (e) => { e.target.open ? pvOpen.add(key) : pvOpen.delete(key); } },
     h('summary', {}, `Ce que contient la mise à jour : ${a.preview.map((r) => `${a.label === 'PDM' ? 'Alpha ' : ''}${r.version}`).join(', ')}`),
     ...a.preview.map((r) => h('div', { class: 'dp-pv' },
       h('b', {}, `${a.label === 'PDM' ? 'Alpha' : 'Version'} ${r.version}`), r.date ? h('span', { class: 'muted small' }, ` · ${new Date(`${r.date}T12:00:00`).toLocaleDateString('fr-FR', { dateStyle: 'long' })}`) : null,
@@ -44,7 +45,7 @@ export async function tabDeploy(p, { section }) {
       h('div', { class: 'dp-head' }, h('b', {}, a.label), h('span', { class: `dp-badge ${state[1]}` }, state[0])),
       h('div', { class: 'muted small' }, `En ligne : ${short(a.deployed)} · Sur GitHub : ${short(a.remote?.sha)}`),
       !a.up_to_date && a.plan && a.deployed && a.remote ? h('div', { class: 'small muted' }, `Mise à jour prévue : ${a.plan.action === 'rebuild' ? 'reconstruction sans cache' : 'déploiement simple'} — ${a.plan.reason}`) : null,
-      !a.up_to_date && a.preview?.length ? preview(a) : null,
+      !a.up_to_date && a.preview?.length ? preview(a, key) : null,
       a.remote?.message ? h('div', { class: 'small dp-msg' }, `Dernière modification : ${a.remote.message}`) : null,
       h('div', { class: 'dp-actions' },
         h('button', { class: 'btn primary', disabled: !can || a.up_to_date, title: a.up_to_date ? 'Déjà à jour' : 'DeepWell choisit tout seul entre un déploiement simple et une reconstruction sans cache', onclick: () => run('auto', `Mettre à jour ${a.label} ?`,
