@@ -1222,7 +1222,7 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 /* ---------- Calendrier : volet des éléments épinglés ---------- */
 .cal-wrap { display: flex; gap: 12px; align-items: flex-start; } .cal-wrap.side-left { flex-direction: row-reverse; }
 .cal-main { flex: 1 1 0; min-width: 0; }
-.pin-pane { flex: 0 0 220px; width: 220px; max-height: 80vh; overflow: auto; background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.pin-pane { flex: 0 0 210px; width: 210px; max-height: 80vh; overflow: auto; background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .pin-pane.closed { flex: 0 0 auto; width: auto; padding: 4px; }
 .pin-head { display: flex; align-items: center; gap: 6px; } .pin-toggle { min-height: 36px; }
 .pin-list { display: flex; flex-direction: column; gap: 6px; }
@@ -1236,3 +1236,11 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .pin-rules { display: flex; flex-direction: column; gap: 8px; } .pin-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .pin-rule .input { min-height: 36px; flex: 1 1 120px; } .pin-join { flex: 0 0 64px !important; }
 .pin-rules-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 @media (max-width: 800px) { .cal-wrap, .cal-wrap.side-left { flex-direction: column; } .pin-pane, .pin-pane.closed { flex: none; width: 100%; max-height: 40vh; } .cal-wrap.side-left .pin-pane { order: 0; } }
+/* volet ouvert : la grille est plus étroite, les éléments restent sur UNE ligne (sinon les cases deviennent très hautes) */
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-cell { min-height: 96px; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item { flex-wrap: nowrap; align-items: center; padding-top: 1px; padding-bottom: 1px; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; hyphens: none; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > .cal-props, .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > .cal-ex { display: none; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > :first-child { display: none; } /* l'icône de page : de la place pour le titre */
+@media (hover: hover) { .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item:has(> .cal-pin) { padding-right: 6px; } .cal-main .cal-item > .cal-pin:not(.on) { opacity: 0; background: var(--card); } .cal-main .cal-item:hover > .cal-pin, .cal-main .cal-item:focus-within > .cal-pin { opacity: 1; } }
+@media (hover: none) { .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item:has(> .cal-pin) { padding-right: 26px; } .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-pin { min-width: 26px; min-height: 26px; } }
