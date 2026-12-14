@@ -16,7 +16,12 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/api/integration/journal':
             if body.get('doc'): state['doc'] = body['doc']
             return self._send(200, {'doc': state['doc'], 'docs': ['JDC.pdf', 'Autre journal.pdf']})
+        if self.path == '/api/integration/quick-days':
+            return self._send(200, {'days': [{'date': '2026-12-14', 'label': 'Lundi 14/12', 'error': None, 'courses': [{'key': 'MATH', 'rows': 2, 'row': 1, 'periods': [1, 2]}, {'key': 'EN', 'rows': 1, 'row': 3, 'periods': [3]}]}], 'doc': 'JDC.pdf', 'echo': body.get('days_line')})
         if self.path == '/api/integration/quick':
+            if body.get('rows'):
+                got.append((self.headers.get('X-PDM-Key'), body)); r = body['rows']
+                return self._send(200, {'ok': ['x'] * len(r), 'errors': [], 'doc': 'JDC.pdf', 'placed': [{'date': x['date'], 'key': x['key'], 'text': x['text'], 'rows': 1, 'done': 1} for x in r]})
             got.append((self.headers.get('X-PDM-Key'), body))
             if 'P90' in body['line']: return self._send(200, {'ok': [], 'errors': ["« P90 » n'est pas dans le journal du 14/12 — codes ce jour : EN, MATH"], 'doc': 'JDC.pdf'})
             if body.get('repeat'):
@@ -45,6 +50,13 @@ with sync_playwright() as pw:
     pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.info:has-text("Rien à recopier")', timeout=5000)
     pg.fill('#quickInput', 'ven EN idioms ex 4 ; MATH test'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.rep', timeout=5000)
     key, body = [g for g in got if g[1].get('line')][-1]; assert key == 'k123' and body['line'].startswith('ven EN') and len(body['today']) == 10 and body['user_id'], body
+    # /rempli : tableau d'un jour, une ligne par période, envoi groupé
+    pg.fill('#quickInput', '/rempli lundi'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-table input', timeout=5000)
+    assert pg.locator('.qk-table input').count() == 3 and 'Lundi 14/12' in pg.inner_text('.qk-dh')
+    ins = pg.locator('.qk-table input'); ins.nth(0).fill('devoir'); pg.click('.qk-dn >> nth=0'); assert ins.nth(1).input_value() == 'devoir'
+    ins.nth(2).fill('quiz'); pg.keyboard.press('Control+Enter'); pg.wait_for_selector('.qk-chip.ok:has-text("3 lignes")', timeout=5000)
+    rb = [g[1] for g in got if g[1].get('rows')][-1]['rows']; assert [(r['key'], r['text'], r['row']) for r in rb] == [(1, 'devoir', 0), (2, 'devoir', 0), (3, 'quiz', 0)], rb
+    assert not pg.is_visible('.qk-table')
     pg.fill('#quickInput', '14/12/2026 P90 x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.err', timeout=5000)
     assert 'P90' in pg.inner_text('.qk-feed') and 'MATH' in pg.inner_text('.qk-feed')
     assert pg.inner_text('.qk-jname') == 'JDC'
