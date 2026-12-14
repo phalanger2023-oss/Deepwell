@@ -9,7 +9,7 @@ with sync_playwright() as pw:
     st = lambda: pg.evaluate("document.documentElement.dataset.xmas || ''")
     assert st() == 'snow'                                                  # automatique en décembre
     assert pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()").lower() == '#cf3b31'
-    assert pg.evaluate("getComputedStyle(document.documentElement,'::before').height") == '9px'
+    assert pg.evaluate("getComputedStyle(document.documentElement,'::before').height") == '22px'
     pg.screenshot(path='/tmp/dwxmas.png')
     pg.goto(B + '/#/settings/appearance'); pg.wait_for_timeout(800)
     sel = pg.locator('select:has(option[value="calm"])'); sel.select_option('off'); pg.wait_for_timeout(200); assert st() == ''
