@@ -29,7 +29,7 @@ const label = (p) => `${short(p.date)} · ${String(p.key).toUpperCase()} · ${p.
 async function send() {
   if (busy) return;
   const line = input.value.trim();
-  const mr = /^\/\s*rempli\b\s*(.*)$/i.exec(line);
+  const mr = /^\/\s*rempli(?:r)?\b\s*(.*)$/i.exec(line);
   if (mr) return openTable(mr[1]);
   const pend = line ? null : last.filter((x) => x.done < x.rows);
   if (!line && !pend.length) { render([], [], last.length ? "Rien à recopier : cours d'une heure" : 'Rien à recopier'); return; }
@@ -51,6 +51,7 @@ async function openTable(rest) {
   try {
     const d = await api.post('/api/pdm/days', { days_line: rest, today: iso(new Date()) });
     closeTable(); feed.replaceChildren(); input.value = '';
+    if (!d.days.length) { render([], [], d.note); busy = false; return; }
     table = document.createElement('div'); table.className = 'qk-table';
     const first = [];
     for (const day of d.days) {
@@ -85,6 +86,7 @@ async function openTable(rest) {
       if (nx) nx.focus(); else fillAll();
     });
     bar.querySelector('.qk-row').after(table);
+    if (d.note) feed.appendChild(chip('info', 'info', d.note));
     if (first[0]) first[0].focus();
   } catch (e) { render([], [String(e.message || 'Échec').replace(/^PDM : /, '')]); }
   busy = false;
@@ -107,7 +109,7 @@ function build() {
   bar = document.createElement('div'); bar.id = 'quickBar'; bar.hidden = true;
   bar.innerHTML = '<div class="qk-top"><span class="qk-title"></span><button type="button" class="qk-jbtn" title="Changer de journal"><span class="qk-bk"></span><b class="qk-jname">…</b></button><select class="qk-sel" hidden aria-label="Choisir le journal de classe"></select><span class="qk-grow"></span><button type="button" class="qk-ibtn qk-info" aria-label="Aide" title="Aide"></button><button type="button" class="qk-ibtn qk-x" aria-label="Fermer" title="Fermer (Échap)"></button></div>' +
     '<div class="qk-row"><input id="quickInput" type="text" autocomplete="off" spellcheck="true" lang="fr" placeholder="ven EN idioms ex 4 ; /étude MATH ; /rempli demain"><button type="button" class="qk-go" aria-label="Écrire" title="Écrire (Entrée)"></button></div>' +
-    '<div class="qk-feed"></div><div class="qk-help" hidden>Jour : lun… ven, hier ou 12/12 (sans jour = aujourd’hui). Puis le cours (MATH, MTH, maths… ou le n° de période) et le texte. Plusieurs cours : sépare par « ; ». Le même cours une 2e fois le même jour va à sa 2e heure. Entrée sur un champ vide recopie le dernier texte sur la 2e heure (rien pour un cours d’une heure). Jours : hier, avant-hier, demain, après-demain, +3 / -2, « ven prochain », « mar passé », « lun s+2 ». /étude [jour] CODE barre (ou rétablit) un cours annulé. /rempli [jours] ouvre un tableau pour remplir toute la journée.</div>';
+    '<div class="qk-feed"></div><div class="qk-help" hidden>Jour : lun… ven, hier ou 12/12 (sans jour = aujourd’hui). Puis le cours (MATH, MTH, maths… ou le n° de période) et le texte. Plusieurs cours : sépare par « ; ». Le même cours une 2e fois le même jour va à sa 2e heure. Entrée sur un champ vide recopie le dernier texte sur la 2e heure (rien pour un cours d’une heure). Jours : hier, avant-hier, demain, après-demain, +3 / -2, « ven prochain », « mar passé », « lun s+2 ». /étude [jour] CODE barre (ou rétablit) un cours annulé. /rempli [jours] ouvre un tableau pour remplir toute la journée ; /rempli tout ven ouvre tous les jours encore vides jusqu’à vendredi (les jours déjà remplis, même à moitié, sont ignorés).</div>';
   document.body.appendChild(bar);
   bar.querySelector('.qk-title').append(vi('zap', 16), ' Saisie rapide');
   bar.querySelector('.qk-bk').appendChild(vi('book-open', 14));
