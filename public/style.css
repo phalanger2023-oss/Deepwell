@@ -1177,3 +1177,22 @@ button.qk-chip.rep { background: none; color: inherit; border-color: var(--borde
 .qk-empty { padding: 8px 12px; color: var(--danger); font-size: .85em; display: flex; align-items: center; gap: 4px; }
 .qk-tf { display: flex; align-items: center; gap: 8px; padding: 8px 10px; position: sticky; bottom: 0; background: var(--card); } .qk-tip { flex: 1; font-size: .78em; color: var(--muted); }
 .qk-fill, .qk-cancel { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; color: inherit; background: none; display: inline-flex; align-items: center; gap: 5px; } .qk-fill { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; } .qk-fill:hover { filter: brightness(1.1); } .qk-cancel:hover { background: var(--hover); }
+
+/* ---------- Mode Noël : guirlande en haut, neige douce, accent rouge (si aucun accent choisi) ---------- */
+html[data-xmas]::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 9px; z-index: 2147483000; pointer-events: none;
+  background:
+    radial-gradient(circle at 12px 5.5px, #e8473b 0 2.6px, transparent 3.2px), radial-gradient(circle at 36px 5.5px, #2fa04f 0 2.6px, transparent 3.2px),
+    radial-gradient(circle at 60px 5.5px, #f0b429 0 2.6px, transparent 3.2px), radial-gradient(circle at 84px 5.5px, #3b8fe0 0 2.6px, transparent 3.2px),
+    linear-gradient(transparent 0 2px, rgba(70, 70, 70, .55) 2px 3px, transparent 3px);
+  background-size: 96px 9px; background-repeat: repeat-x; animation: xm-tw 2.6s ease-in-out infinite alternate; }
+@keyframes xm-tw { from { opacity: .72; } to { opacity: 1; } }
+html[data-xmas="snow"]::after { content: ""; position: fixed; left: 0; right: 0; top: -600px; height: calc(100% + 600px); z-index: 2147482999; pointer-events: none; opacity: .9;
+  background:
+    radial-gradient(4px 4px at 30px 40px, #fff 30%, #8fb2de 80%, transparent 100%), radial-gradient(3px 3px at 110px 90px, #fff 30%, #8fb2de 80%, transparent 100%),
+    radial-gradient(4px 4px at 190px 150px, #fff 30%, #8fb2de 80%, transparent 100%), radial-gradient(3px 3px at 70px 230px, #fff 30%, #8fb2de 80%, transparent 100%),
+    radial-gradient(4px 4px at 250px 20px, #fff 30%, #8fb2de 80%, transparent 100%), radial-gradient(3px 3px at 150px 280px, #fff 30%, #8fb2de 80%, transparent 100%);
+  background-size: 300px 300px; will-change: transform; animation: xm-fall 26s linear infinite; }
+@keyframes xm-fall { from { transform: translateY(0); } to { transform: translateY(600px); } }
+@media (prefers-reduced-motion: reduce) { html[data-xmas]::before { animation: none; } html[data-xmas="snow"]::after { display: none; } }
+@media print { html[data-xmas]::before, html[data-xmas]::after { display: none !important; } }
+html[data-xmas]:not([data-dw-accent]) { --accent: #cf3b31; --accent-fg: #fff; }

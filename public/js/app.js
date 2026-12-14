@@ -81,9 +81,17 @@ function setFavicon(icon) {
     if (icon === shownFavicon) l.setAttribute('href', href || DEFAULT_FAVICON); // on ignore une réponse arrivée après un changement de page
   });
 }
+/** Mode Noël : « on » toujours, « calm » sans neige, « auto » du 1er décembre au 6 janvier, « off » jamais. */
+function xmasState(mode) {
+  if (mode === 'off') return null; if (mode === 'on') return 'snow'; if (mode === 'calm') return 'calm';
+  const d = new Date(), m = d.getMonth() + 1; return m === 12 || (m === 1 && d.getDate() <= 6) ? 'snow' : null;
+}
 function applyTheme() {
   const pref = store.get('dw_theme', S.settings.default_theme || 'auto');
   document.documentElement.dataset.theme = pref === 'auto' ? '' : pref;
+  const x = xmasState(store.get('dw_xmas', 'auto')), root = document.documentElement;
+  if (x) root.dataset.xmas = x; else delete root.dataset.xmas;
+  if (root.style.getPropertyValue('--accent')) root.dataset.dwAccent = '1'; else delete root.dataset.dwAccent; // accent choisi par l'administrateur : il reste prioritaire
 }
 
 // ================= connexion unique avec PDM =================
@@ -1398,6 +1406,7 @@ async function tabAppearance(p) {
 
   // ----- Mon affichage : propre à cet appareil, chaque utilisateur choisit -----
   const theme = sel([['auto', 'Automatique (suit votre appareil)'], ['light', 'Clair'], ['dark', 'Sombre'], ['black', 'Noir profond']], store.get('dw_theme', 'auto')); theme.onchange = () => { store.set('dw_theme', theme.value); applyTheme(); };
+  const xmas = sel([['auto', 'Automatique (du 1er décembre au 6 janvier)'], ['on', 'Activé'], ['calm', 'Activé, sans neige'], ['off', 'Désactivé']], store.get('dw_xmas', 'auto')); xmas.onchange = () => { store.set('dw_xmas', xmas.value); applyTheme(); };
   const mySize = sel([['', 'Valeur du site'], ['15', 'Petit — 15 px'], ['16', 'Normal — 16 px (taille de Notion)'], ['17', 'Grand — 17 px'], ['19', 'Très grand — 19 px']], store.get('dw_text_size', '') || '');
   mySize.onchange = () => { store.set('dw_text_size', mySize.value || null); applySettings({}); };
   const wide = h('input', { type: 'checkbox' }); wide.checked = store.get('dw_wide', false); wide.onchange = () => store.set('dw_wide', wide.checked);
@@ -1407,7 +1416,7 @@ async function tabAppearance(p) {
   phone.onchange = () => { store.set('dw_phone', phone.value); applyPhoneMode(); };
   p.append(section('Mon affichage', 'Ces choix ne concernent que vous, sur cet appareil.',
     field('Mode téléphone', phone, 'Panneau latéral qui se glisse par-dessus, boutons plus grands, menus en bas de l’écran, texte lisible sans zoom.'),
-    field('Thème', theme, 'Clair, sombre ou automatique.'), field('Taille du texte', mySize, 'Taille du texte des pages et de l’interface. « Valeur du site » reprend le réglage de l’administrateur.'),
+    field('Thème', theme, 'Clair, sombre ou automatique.'), field('Mode Noël', xmas, 'Guirlande en haut, neige douce et accent rouge (sauf si l’administrateur a choisi une couleur d’accent). La neige s’arrête si votre appareil demande moins d’animations.'), field('Taille du texte', mySize, 'Taille du texte des pages et de l’interface. « Valeur du site » reprend le réglage de l’administrateur.'),
     h('label', { class: 'check' }, wide, 'Afficher les pages en pleine largeur (ignore la « largeur de la colonne de texte »)'),
     field('Clic droit dans les pages', ctxMode, 'Sur un bloc, le clic droit ouvre le menu du bloc (couleur, déplacer, dupliquer, supprimer…). Le menu du navigateur reste accessible avec Maj + clic droit, et sur du texte sélectionné.')));
 
