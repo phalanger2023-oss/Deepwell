@@ -124,6 +124,16 @@ pdmRouter.post('/sso', requireAuth, (req, res, next) => {
     res.json({ url: `${cfg.url}/sso/callback?token=${pdmSsoToken(cfg, req.user)}&next=${encodeURIComponent(next_)}` });
   } catch (e) { next(e instanceof TypeError ? err('Adresse de retour invalide.') : e); }
 });
+/** Raccourci « saisie rapide » (Alt+J) : la ligne tapée est envoyée à PDM, qui l'écrit dans le journal de classe de la personne. */
+pdmRouter.post('/quick', requireAuth, async (req, res, next) => {
+  try {
+    const cfg = pdmConfig(); if (!cfg) throw err('PDM n’est pas relié à DeepWell (Réglages → Administration).');
+    const line = String(req.body?.line || '').trim().slice(0, 2000);
+    if (!line) throw err('Rien à écrire.');
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.today || '')) ? req.body.today : '';
+    res.json(await call(cfg, '/api/integration/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ line, today, user_id: req.user.id, user_role: req.user.role === 'admin' ? 'admin' : 'user' }) }));
+  } catch (e) { next(e); }
+});
 pdmRouter.post('/logo', requireAuth, requireAdmin, async (_req, res) => res.json({ sent: await pdmPushLogo() }));
 pdmRouter.delete('/config', requireAuth, requireAdmin, (_req, res) => { setSetting('pdm_url', ''); setSetting('pdm_key', ''); res.json({ configured: false }); });
 pdmRouter.use((e, _req, res, _next) => res.status(e.status || 500).json({ error: e.message || 'Erreur' }));

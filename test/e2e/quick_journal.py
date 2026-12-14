@@ -1,0 +1,45 @@
+import sys, os, json, threading
+sys.path.insert(0, os.path.dirname(__file__))
+from dwh import *
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from playwright.sync_api import sync_playwright
+
+got = []
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self): self._send(200 if self.headers.get('X-PDM-Key') == 'k123' else 401, {'ok': True})
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+        if self.path == '/api/integration/quick':
+            got.append((self.headers.get('X-PDM-Key'), body))
+            if 'P90' in body['line']: return self._send(200, {'ok': [], 'errors': ["« P90 » n'est pas dans le journal du 14/12 — codes ce jour : EN, MATH"], 'doc': 'JDC.pdf'})
+            return self._send(200, {'ok': ['14/12 EN'], 'errors': [], 'doc': 'JDC.pdf'})
+        self._send(200, {'ok': True})
+srv = HTTPServer(('127.0.0.1', 5098), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1200, 'height': 900})
+    errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    setup(pg)
+    # PDM non relié : message clair
+    pg.goto(B + '/#/settings'); pg.wait_for_timeout(600)
+    r = pg.evaluate("""async()=>{const r=await fetch('/api/pdm/config',{method:'PUT',credentials:'same-origin',headers:{'X-DW':'1','Content-Type':'application/json'},body:JSON.stringify({url:'http://127.0.0.1:5098',key:'k123'})});return r.status}""")
+    assert r == 200, r
+    pg.keyboard.press('Alt+j'); pg.wait_for_selector('#quickInput', state='visible')
+    pg.fill('#quickInput', 'ven EN idioms ex 4 ; MATH test'); pg.keyboard.press('Enter')
+    pg.wait_for_selector('.qk-msg:has-text("14/12 EN")', timeout=5000)
+    assert 'JDC' in pg.inner_text('.qk-msg') and pg.input_value('#quickInput') == ''
+    key, body = got[-1]; assert key == 'k123' and body['line'].startswith('ven EN') and len(body['today']) == 10 and body['user_id'], body
+    pg.fill('#quickInput', '14/12/2026 P90 x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-msg.err', timeout=5000)
+    assert 'P90' in pg.inner_text('.qk-msg') and 'MATH' in pg.inner_text('.qk-msg')
+    pg.keyboard.press('Escape'); assert not pg.is_visible('#quickBar')
+    # le raccourci marche aussi depuis une page
+    pg.goto(B + '/'); pg.wait_for_timeout(500); pg.keyboard.press('Alt+j'); assert pg.is_visible('#quickInput')
+    pg.evaluate("""()=>fetch('/api/pdm/config',{method:'DELETE',credentials:'same-origin',headers:{'X-DW':'1'}})""")
+    pg.fill('#quickInput', 'EN x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-msg.err', timeout=5000)
+    assert 'pas relié' in pg.inner_text('.qk-msg'), pg.inner_text('.qk-msg')
+    assert not errs, errs
+    br.close()
+print('OK quick journal')

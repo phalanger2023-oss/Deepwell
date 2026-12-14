@@ -6,6 +6,14 @@
  */
 export const RELEASES = [
   {
+    version: '3.2.1', date: '2026-12-14',
+    nouveautes: [
+      'Saisie rapide du journal de classe (Alt+J), sur n’importe quelle page de DeepWell : tape « ven EN idioms ex 4 ; MATH test » et PDM l’écrit au bon jour, à côté du bon cours, sans ouvrir le document (nécessite PDM à jour et relié).'
+    ],
+    ameliorations: [],
+    corrections: [],
+  },
+  {
     version: '3.2.0', date: '2026-12-13',
     nouveautes: [
       'Nouveau système de mise à jour à distance : un seul bouton « Mettre à jour » (Réglages → Administration → Mises à jour). DeepWell compare la version en ligne et celle de GitHub et choisit tout seul entre un déploiement simple et une reconstruction sans cache (dépendances, Dockerfile ou compose modifiés) ; dans le doute il reconstruit. Le choix et sa raison s’affichent avant et dans le journal. « Forcer une reconstruction » reste disponible.',
