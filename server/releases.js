@@ -6,16 +6,9 @@
  */
 export const RELEASES = [
   {
-    version: '3.2.1', date: '2026-12-14',
-    nouveautes: [
-      'Saisie rapide du journal de classe (Alt+J), sur n’importe quelle page de DeepWell : tape « ven EN idioms ex 4 ; MATH test » et PDM l’écrit au bon jour, à côté du bon cours, sans ouvrir le document (nécessite PDM à jour et relié).'
-    ],
-    ameliorations: [],
-    corrections: [],
-  },
-  {
     version: '3.2.0', date: '2026-12-13',
     nouveautes: [
+      'Saisie rapide du journal de classe (Alt+J), sur n’importe quelle page de DeepWell : tape « ven EN idioms ex 4 ; MATH test » et PDM l’écrit au bon jour, à côté du bon cours, sans ouvrir le document (nécessite PDM à jour et relié).',
       'Nouveau système de mise à jour à distance : un seul bouton « Mettre à jour » (Réglages → Administration → Mises à jour). DeepWell compare la version en ligne et celle de GitHub et choisit tout seul entre un déploiement simple et une reconstruction sans cache (dépendances, Dockerfile ou compose modifiés) ; dans le doute il reconstruit. Le choix et sa raison s’affichent avant et dans le journal. « Forcer une reconstruction » reste disponible.',
       'Bases de données : nouvelle option « Fichiers sur Google Drive » (Réglages de la base). Désactivée par défaut et réglée base par base : une fois activée, chaque entrée de la base a un panneau « Fichiers » (glisser-déposer ou bouton) dont les fichiers sont rangés sur ton Drive dans « DeepWell Fichiers ». La désactiver ne supprime rien.',
       'Nouvelle page Statistiques (Réglages → Administration) : un menu en gaufrier avec cinq thèmes — Utilisation (heures passées, connexions, jours actifs, séries, heure et jour de pointe, appareils), Contenu (pages, bases, modifications, commentaires, fichiers, mots écrits), Mises à jour (réussite, durée), PDM (documents ouverts et annotés) et Système — avec des graphiques, une période au choix (7 jours à 1 an) et des « Moments forts » (records, équivalences amusantes). Période « Depuis le début » disponible, et survol détaillé de chaque valeur d’un graphique (date complète et valeur exacte, aussi au toucher). Nouveau thème « Impact de l’IA » : temps de travail économisé (cumul, moyennes évolutives par jour, par entrée et sur 7 jours), énergie, CO₂ et eau estimés, avec des hypothèses modifiables — ce sont des estimations, pas des mesures. Une carte « Sources et fiabilité » donne, pour chaque estimation, les sources publiées (Google, Electricity Maps, Ember, LBNL, EEA, études sur la productivité des développeurs) et indique clairement ce qui reste une hypothèse ; bouton « Hypothèse prudente » pour un calcul plus sobre. Chaque case et chaque graphique est expliqué (légende des axes, unité, formule des moyennes et totaux) via le bouton « Explications ». Tout est calculé à partir de ce que DeepWell enregistre déjà ; réservé aux administrateurs.',

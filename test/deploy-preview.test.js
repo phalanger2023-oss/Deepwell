@@ -8,8 +8,8 @@ const { parseReleases, previewNotes } = await import('../server/deploy.js');
 
 test('lecture de releases.js (les vraies notes de DeepWell)', () => {
   const r = parseReleases(fs.readFileSync(new URL('../server/releases.js', import.meta.url), 'utf8'), false);
-  assert.ok(r.length > 10); assert.equal(r[0].version, '3.2.1'); assert.equal(r[1].version, '3.2.0'); assert.equal(r[1].date, '2026-12-13');
-  assert.ok(r[1].nouveautes.length >= 2 && /Mettre à jour/.test(r[1].nouveautes[0])); assert.ok(r[1].corrections.length >= 1); assert.ok(/Alt\+J/.test(r[0].nouveautes[0]));
+  assert.ok(r.length > 10); assert.equal(r[0].version, '3.2.0'); assert.equal(r[0].date, '2026-12-13');
+  assert.ok(r[0].nouveautes.length >= 2 && r[0].nouveautes.some((x) => /Mettre à jour/.test(x)) && r[0].nouveautes.some((x) => /Alt\+J/.test(x))); assert.ok(r[0].corrections.length >= 1);
   assert.ok(r.every((x) => x.version && ['nouveautes', 'ameliorations', 'corrections'].every((k) => Array.isArray(x[k]))));
 });
 test('lecture de releases.py (format Python, guillemets doubles, échappements)', () => {
