@@ -1408,6 +1408,7 @@ async function tabAppearance(p) {
 
   // ----- Mon affichage : propre à cet appareil, chaque utilisateur choisit -----
   const theme = sel([['auto', 'Automatique (suit votre appareil)'], ['light', 'Clair'], ['dark', 'Sombre'], ['black', 'Noir profond']], store.get('dw_theme', 'auto')); theme.onchange = () => { store.set('dw_theme', theme.value); applyTheme(); };
+  const pinSideSel = sel([['right', 'À droite du calendrier'], ['left', 'À gauche du calendrier']], store.get('dw_pin_side', 'right')); pinSideSel.onchange = () => { store.set('dw_pin_side', pinSideSel.value); window.dispatchEvent(new Event('dw-refresh-page')); };
   const xmas = sel([['auto', 'Automatique (du 1er décembre au 6 janvier)'], ['on', 'Activé'], ['calm', 'Activé, sans neige'], ['off', 'Désactivé']], store.get('dw_xmas', 'auto')); xmas.onchange = () => { store.set('dw_xmas', xmas.value); applyTheme(); };
   const mySize = sel([['', 'Valeur du site'], ['15', 'Petit — 15 px'], ['16', 'Normal — 16 px (taille de Notion)'], ['17', 'Grand — 17 px'], ['19', 'Très grand — 19 px']], store.get('dw_text_size', '') || '');
   mySize.onchange = () => { store.set('dw_text_size', mySize.value || null); applySettings({}); };
@@ -1418,7 +1419,7 @@ async function tabAppearance(p) {
   phone.onchange = () => { store.set('dw_phone', phone.value); applyPhoneMode(); };
   p.append(section('Mon affichage', 'Ces choix ne concernent que vous, sur cet appareil.',
     field('Mode téléphone', phone, 'Panneau latéral qui se glisse par-dessus, boutons plus grands, menus en bas de l’écran, texte lisible sans zoom.'),
-    field('Thème', theme, 'Clair, sombre ou automatique.'), field('Mode Noël', xmas, 'Guirlande en haut, neige douce et accent rouge (sauf si l’administrateur a choisi une couleur d’accent). La neige s’arrête si votre appareil demande moins d’animations.'), field('Taille du texte', mySize, 'Taille du texte des pages et de l’interface. « Valeur du site » reprend le réglage de l’administrateur.'),
+    field('Thème', theme, 'Clair, sombre ou automatique.'), field('Volet des épinglés', pinSideSel, 'Côté où s’affiche le volet des éléments épinglés des vues Calendrier (repliable depuis le calendrier).'), field('Mode Noël', xmas, 'Guirlande en haut, neige douce et accent rouge (sauf si l’administrateur a choisi une couleur d’accent). La neige s’arrête si votre appareil demande moins d’animations.'), field('Taille du texte', mySize, 'Taille du texte des pages et de l’interface. « Valeur du site » reprend le réglage de l’administrateur.'),
     h('label', { class: 'check' }, wide, 'Afficher les pages en pleine largeur (ignore la « largeur de la colonne de texte »)'),
     field('Clic droit dans les pages', ctxMode, 'Sur un bloc, le clic droit ouvre le menu du bloc (couleur, déplacer, dupliquer, supprimer…). Le menu du navigateur reste accessible avec Maj + clic droit, et sur du texte sélectionné.')));
 

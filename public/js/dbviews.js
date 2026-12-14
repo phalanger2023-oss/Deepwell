@@ -10,6 +10,7 @@ import { propText, userLabel, propEditor, titleKey, sortKey, compareProps, EDITA
 import { vi, iconNode, ICON_COLORS } from './icons.js';
 import { autoClose } from './menus.js';
 import { toInputs, fromInputs, userTz, formatDate, todayIso, prettify } from './dates.js';
+import { pinPane, pinnedRows, togglePin, cleanPins, pinSide } from './calpins.js';
 
 const TYPES = [['table', 'Tableau', 'table'], ['board', 'Kanban', 'kanban'], ['calendar', 'Calendrier', 'calendar-days'], ['gallery', 'Galerie', 'layout-grid'], ['list', 'Liste', 'list']];
 const typeInfo = (t) => TYPES.find((x) => x[0] === t) || TYPES[0];
@@ -311,7 +312,7 @@ export function renderDatabase(host, { page, rows, role, onChange }) {
       } } : null,
     ]);
   }
-  const ctx = { page, schema, tk, allProps, editable, rows, rowMenu, commitRow, createRow, createFromTemplate, schoolDrive, open, saveSchema, saveViews, cal, redraw: () => draw(), matches, sorted, cardProps, visibleProps, excerpts };
+  const ctx = { page, schema, tk, allProps, editable, rows, rowMenu, commitRow, createRow, createFromTemplate, schoolDrive, open, saveSchema, saveViews, cal, badge: propBadge, formatDate, redraw: () => draw(), matches, sorted, cardProps, visibleProps, excerpts };
 
   // ---------- onglets de vues + barre d'outils ----------
   const body = h('div', { class: 'dbv-body' });
@@ -648,6 +649,9 @@ function drawCalendar(root, v, c) {
     return;
   }
   const today = todayIso(), t0 = new Date(today + 'T12:00:00Z');
+  if (editable && cleanPins(c.rows, v, dp, today)) c.saveViews(); // retire des listes ce qui a disparu, est passé ou ne correspond plus
+  const pinNow = new Set(pinnedRows(c.rows, v, dp, today).map((x) => x.row.id));
+  const setPin = (r, on) => { togglePin(v, r, on); c.saveViews(); c.redraw(); };
   const cal = c.cal; if (cal.y === undefined) { cal.y = t0.getUTCFullYear(); cal.m = t0.getUTCMonth(); }
   const first = new Date(Date.UTC(cal.y, cal.m, 1)), startOffset = (first.getUTCDay() + 6) % 7; // semaine commençant le lundi
   const gridStart = new Date(Date.UTC(cal.y, cal.m, 1 - startOffset)), daysInGrid = Math.ceil((startOffset + new Date(Date.UTC(cal.y, cal.m + 1, 0)).getUTCDate()) / 7) * 7;
@@ -673,11 +677,14 @@ function drawCalendar(root, v, c) {
     const d = new Date(gridStart.getTime() + i * 86400000), k = key(d), items = byDay.get(k) || [];
     const cell = h('div', { class: `cal-cell ${d.getUTCMonth() !== cal.m ? 'other' : ''} ${k === today ? 'today' : ''}`, 'data-day': k },
       h('div', { class: 'cal-num' }, h('span', {}, d.getUTCDate()), editable ? h('button', { class: 'cal-plus', title: 'Ajouter', onclick: () => newItemDialog(c, `Nouvel élément — ${formatDate(k)}`, { [dp]: { type: 'date', date: { start: k, end: null, time_zone: null } } }) }, vi('plus', 13)) : null),
-      ...items.slice(0, 3).map((r) => { const el = h('div', { class: 'cal-item', draggable: editable && !r.locked ? 'true' : null, title: r.locked ? 'Page verrouillée' : r.title, onclick: () => c.open(r) }, iconNode(r.icon, 13, 'file-text'), h('span', {}, ttl(r)), legacyDot(r));
+      ...items.slice(0, 3).map((r) => { const el = h('div', { class: 'cal-item', draggable: editable && !r.locked ? 'true' : null, title: r.locked ? 'Page verrouillée' : r.title, onclick: () => c.open(r) }, iconNode(r.icon, 13, 'file-text'), h('span', {}, ttl(r)), legacyDot(r),
+          editable && !r.locked ? h('button', { class: `cal-pin ${pinNow.has(r.id) ? 'on' : ''}`, type: 'button', title: pinNow.has(r.id) ? 'Désépingler' : 'Épingler', 'aria-label': pinNow.has(r.id) ? 'Désépingler' : 'Épingler', 'aria-pressed': String(pinNow.has(r.id)),
+            draggable: 'false', onclick: (e) => { e.stopPropagation(); setPin(r, !pinNow.has(r.id)); } }, vi('pin', 12))
+            : pinNow.has(r.id) ? h('span', { class: 'cal-pin on', title: 'Épinglé' }, vi('pin', 12)) : null);
         const pb = c.cardProps(v).filter((p) => p !== dp).map((p) => propBadge(schema[p], r.props?.[p])).filter(Boolean); if (pb.length) el.append(h('div', { class: 'cal-props' }, pb));
         const ex = h('div', { class: 'cal-ex muted' }); ex.hidden = true; el.append(ex); c.excerpts().then((m) => { if (m[r.id]) { ex.textContent = m[r.id]; ex.hidden = false; } });
         el.addEventListener('contextmenu', (e) => { if (e.sourceCapabilities?.firesTouchEvents || el.classList.contains('dragging')) { e.preventDefault(); return; }
-          c.rowMenu(e, r, editable && !r.locked ? [{ label: 'Changer la date…', icon: 'calendar', fn: async () => {
+          c.rowMenu(e, r, editable && !r.locked ? [{ label: pinNow.has(r.id) ? 'Désépingler' : 'Épingler', icon: pinNow.has(r.id) ? 'pin-off' : 'pin', fn: () => setPin(r, !pinNow.has(r.id)) }, { label: 'Changer la date…', icon: 'calendar', fn: async () => {
             const cur = dayOf(r.props?.[dp]?.date?.start) || k, n = await ask('Changer la date', 'Nouvelle date (AAAA-MM-JJ)', cur);
             if (n === null) return; const v = n.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T12:00:00Z`))) { toast('Date invalide : utilisez AAAA-MM-JJ', 'error'); return; }
             await moveDate(r.id, v); toast('Date modifiée'); } }] : null); });
@@ -688,11 +695,12 @@ function drawCalendar(root, v, c) {
     cell.addEventListener('drop', (e) => { cell.classList.remove('over'); const id = e.dataTransfer.getData('text/dw-row'); if (id) { e.preventDefault(); moveDate(id, k); } });
     return cell;
   });
-  root.replaceChildren(
+  const main = h('div', { class: 'cal-main' },
     h('div', { class: 'cal-bar' }, h('strong', { class: 'cal-title' }, monthName),
       h('button', { class: 'icon-btn', onclick: () => nav(-1), title: 'Mois précédent' }, vi('chevron-left', 16)), h('button', { class: 'btn small', onclick: () => { cal.y = undefined; c.redraw(); } }, 'Aujourd’hui'), h('button', { class: 'icon-btn', onclick: () => nav(1), title: 'Mois suivant' }, vi('chevron-right', 16))),
     h('div', { class: 'cal-grid' }, dow.map((d) => h('div', { class: 'cal-dow' }, d)), cells),
     undated.length ? h('details', { class: 'cal-undated' }, h('summary', {}, `Sans date (${undated.length})`), undated.map((r) => h('a', { class: 'cal-item', href: `/#/page/${r.id}` }, iconNode(r.icon, 13, 'file-text'), ttl(r), legacyDot(r)))) : null);
+  root.replaceChildren(h('div', { class: `cal-wrap side-${pinSide()}` }, main, pinPane(c, v, dp, () => { c.saveViews(); c.redraw(); })));
 }
 
 // ====================================================================== GALERIE
