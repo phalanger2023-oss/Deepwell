@@ -1211,4 +1211,10 @@ html[data-xmas="snow"]::after { content: ""; position: fixed; left: -100px; righ
 @keyframes xm-fall { 0% { transform: translate(0, 0); } 50% { transform: translate(34px, 450px); } 100% { transform: translate(0, 900px); } }
 @media (prefers-reduced-motion: reduce) { html[data-xmas]::before { animation: none; } html[data-xmas="snow"]::after { display: none; } }
 @media print { html[data-xmas]::before, html[data-xmas]::after { display: none !important; } }
+/* couleurs de l'interface en mode Noël : crème chaud (clair) ou sapin foncé (sombre) ; le noir profond reste noir */
+html[data-xmas] { --bg:#fffcf8; --fg:#3b2f2a; --muted:rgba(59,47,42,.65); --faint:rgba(59,47,42,.4); --border:rgba(59,47,42,.11); --hover:rgba(59,47,42,.065); --sidebar-bg:#f1ede3; --card:#fffdf9; --divider-color:rgba(59,47,42,.17); }
+html[data-xmas][data-theme="dark"] { --bg:#13211a; --fg:rgba(255,246,236,.92); --muted:rgba(255,246,236,.64); --faint:rgba(255,246,236,.44); --border:rgba(255,246,236,.11); --hover:rgba(255,246,236,.06); --sidebar-bg:#0e1a14; --card:#1b2d24; --divider-color:rgba(255,246,236,.14); }
+@media (prefers-color-scheme: dark) { html[data-xmas]:not([data-theme="light"]):not([data-theme="black"]) { --bg:#13211a; --fg:rgba(255,246,236,.92); --muted:rgba(255,246,236,.64); --faint:rgba(255,246,236,.44); --border:rgba(255,246,236,.11); --hover:rgba(255,246,236,.06); --sidebar-bg:#0e1a14; --card:#1b2d24; --divider-color:rgba(255,246,236,.14); } }
 html[data-xmas]:not([data-dw-accent]) { --accent: #cf3b31; --accent-fg: #fff; }
+html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --accent-fg: #1a0f0d; }
+@media (prefers-color-scheme: dark) { html[data-xmas]:not([data-theme="light"]):not([data-theme="black"]):not([data-dw-accent]) { --accent: #ef6a60; --accent-fg: #1a0f0d; } }

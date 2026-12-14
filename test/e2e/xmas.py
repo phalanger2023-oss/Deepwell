@@ -10,7 +10,13 @@ with sync_playwright() as pw:
     assert st() == 'snow'                                                  # automatique en décembre
     assert pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()").lower() == '#cf3b31'
     assert pg.evaluate("getComputedStyle(document.documentElement,'::before').height") == '22px'
+    var = lambda n: pg.evaluate("n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()", n)
+    assert var('--bg').lower() == '#fffcf8' and var('--sidebar-bg').lower() == '#f1ede3'      # couleurs d'interface de Noël
     pg.screenshot(path='/tmp/dwxmas.png')
+    pg.evaluate("localStorage.setItem('dw_theme','dark'); document.documentElement.dataset.theme='dark'"); assert var('--bg').lower() == '#13211a' and var('--accent').lower() == '#ef6a60'
+    pg.screenshot(path='/tmp/dwxmas_dark.png')
+    pg.evaluate("localStorage.setItem('dw_theme','black'); document.documentElement.dataset.theme='black'"); assert var('--bg') == '#000'   # noir profond inchangé
+    pg.evaluate("localStorage.removeItem('dw_theme'); document.documentElement.dataset.theme=''")
     pg.goto(B + '/#/settings/appearance'); pg.wait_for_timeout(800)
     sel = pg.locator('select:has(option[value="calm"])'); sel.select_option('off'); pg.wait_for_timeout(200); assert st() == ''
     sel.select_option('calm'); pg.wait_for_timeout(200); assert st() == 'calm'

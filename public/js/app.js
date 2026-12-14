@@ -21,6 +21,7 @@ import { loadingText, o5Page, redactedLine, redBar } from './clins.js';
 import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
 import { setClassAuto } from './dwclasses.js';
 import { syncPrefs, stopPrefSync } from './prefsync.js';
+import { consoleUpdate } from './consoleupdate.js';
 import { startWebMentions } from './webmention.js';
 
 /** Dernières erreurs JavaScript (jointes aux signalements de bugs). */
@@ -495,6 +496,7 @@ function lockMenuItems(p, li) {
 }
 // commande cachée de la console (non listée dans l'aide) : « codes » active/désactive l'option « Afficher le code » du clic droit (administrateur, session en cours)
 window.consoleExt = (cmd, arg, say) => {
+  if (cmd === '/update' || cmd === 'update') { consoleUpdate(arg, say, S.me); return true; } // commande cachée : « /update all » (administrateur)
   if (cmd !== 'codes') return false;
   if (S.me?.role !== 'admin') { say('commande inconnue : ' + cmd); return true; }
   const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
