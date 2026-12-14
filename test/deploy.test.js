@@ -64,3 +64,24 @@ test('espace : tailles, rotation « avant déploiement » (3 max), réglages bor
   assert.equal((await api('PUT', '/api/deploy/space', { keep_local: 1 })).status, 400);
   assert.equal((await api('PUT', '/api/deploy/space', { keep_local: 5, mirror_uploads: '0' })).body.settings.keep_local, 5);
 });
+
+test('via la console de PDM : clé d’intégration + propriétaire, seulement 3 routes', async () => {
+  const { setSetting, db } = await import('../server/db.js'); const { enc } = await import('../server/drive.js');
+  const prevUrl = db.prepare("SELECT value FROM settings WHERE key='pdm_url'").get(), prevKey = db.prepare("SELECT value FROM settings WHERE key='pdm_key'").get();
+  setSetting('pdm_url', 'http://pdm.test'); setSetting('pdm_key', enc('cle-pdm'));
+  try {
+    const owner = db.prepare("SELECT id FROM users WHERE role='admin' ORDER BY created_at, id LIMIT 1").get().id;
+    const K = { 'X-PDM-Key': 'cle-pdm' };
+    assert.equal((await api('GET', `/api/integration/deploy/status?user_id=${owner}`, null, {}, false)).status, 401, 'sans clé');
+    assert.equal((await api('GET', `/api/integration/deploy/status?user_id=${owner}`, null, { 'X-PDM-Key': 'faux' }, false)).status, 401);
+    assert.equal((await api('GET', '/api/integration/deploy/status?user_id=autre', null, K, false)).status, 403, 'pas le propriétaire');
+    assert.equal((await api('GET', '/api/integration/deploy/status', null, K, false)).status, 403, 'sans identifiant');
+    const st = await api('GET', `/api/integration/deploy/status?user_id=${owner}`, null, K, false); assert.equal(st.status, 200); assert.ok(st.body.apps.pdm);
+    assert.equal((await api('GET', `/api/integration/deploy/space?user_id=${owner}`, null, K, false)).status, 404, 'route non ouverte');
+    assert.equal((await api('POST', `/api/integration/deploy/token?user_id=${owner}`, {}, K, false)).status, 404, 'le jeton du script reste hors de portée');
+    assert.equal((await api('POST', `/api/integration/deploy/request?user_id=${owner}`, { app: 'grimoire', action: 'auto' }, K, false)).status, 400);
+    assert.equal((await api('POST', '/api/integration/deploy/request?user_id=autre', { app: 'pdm', action: 'auto' }, K, false)).status, 403);
+  } finally {
+    for (const [k, v] of [['pdm_url', prevUrl], ['pdm_key', prevKey]]) v ? setSetting(k, v.value) : db.prepare('DELETE FROM settings WHERE key=?').run(k);
+  }
+});

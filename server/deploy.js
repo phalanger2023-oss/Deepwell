@@ -14,9 +14,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { db, getSetting, setSetting, DATA_DIR, UPLOAD_DIR, BACKUP_DIR } from './db.js';
-import { requireAuth } from './auth.js';
+import { requireAuth as requireAuthSession } from './auth.js';
+const requireAuth = (req, res, next) => (req.viaPdm ? next() : requireAuthSession(req, res, next)); // via PDM : déjà vérifié par pdmOwnerAuth ci-dessous
 import { createBackup, verifyBackup, listBackups, pruneBackups } from './backup.js';
 import { uploadBackupToDrive, hasDrive } from './drive.js';
+import { pdmConfig } from './pdm.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS deploy_jobs(
   id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -124,6 +126,19 @@ export function spaceInfo() {
 }
 
 export const deployRouter = express.Router();
+
+/** Console de PDM (« /update all ») : serveur à serveur, clé d'intégration + identifiant du PROPRIÉTAIRE obligatoire. Seules 3 routes sont ouvertes
+ *  (état, suivi d'une tâche, demande) ; le script du serveur et les réglages ne passent jamais par là. */
+export const deployIntegration = express.Router();
+deployIntegration.use((req, res, next) => {
+  const cfg = pdmConfig(), got = Buffer.from(String(req.get('X-PDM-Key') || '')), want = Buffer.from(cfg?.key || '');
+  if (!cfg || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return res.status(401).json({ error: 'Clé refusée' });
+  if (!(req.method === 'GET' && (req.path === '/status' || /^\/jobs\/\d+$/.test(req.path))) && !(req.method === 'POST' && req.path === '/request')) return res.status(404).json({ error: 'Introuvable' });
+  const uid = String(req.query.user_id || req.body?.user_id || '');
+  if (!uid || uid !== ownerId()) return res.status(403).json({ error: 'Réservé au propriétaire de l’instance' });
+  req.user = { id: uid }; req.viaPdm = true; next();
+});
+deployIntegration.use((req, res, next) => deployRouter(req, res, next));
 
 // ---------- côté application (propriétaire) ----------
 deployRouter.get('/status', requireAuth, requireOwner, async (_req, res) => {
