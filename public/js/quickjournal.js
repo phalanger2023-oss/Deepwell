@@ -1,42 +1,72 @@
 // Saisie rapide pour le journal de classe (Alt+J), disponible sur toutes les pages de DeepWell :
 // « ven EN idioms ex 4 ; MATH test » est envoyé à PDM, qui l'écrit au bon jour et à côté du bon cours.
+// Un même cours saisi 2 fois le même jour passe à sa 2e heure ; Entrée sur un champ vide recopie le dernier texte sur la 2e heure.
 import { api } from './api.js';
+import { vi } from './icons.js';
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-let bar = null, input = null, msg = null, busy = false;
+const short = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+const ord = (n) => (n === 1 ? '1re' : `${n}e`) + ' heure';
+let bar = null, input = null, feed = null, busy = false, last = [];
 
-function show(t, err) { msg.textContent = t; msg.className = 'qk-msg' + (err ? ' err' : ''); }
+function chip(kind, icon, text) {
+  const c = document.createElement('span'); c.className = `qk-chip ${kind}`; c.append(vi(icon, 14), ' ' + text); return c;
+}
+function render(oks, errs, note) {
+  feed.replaceChildren();
+  oks.forEach((t) => feed.appendChild(chip('ok', 'check', t)));
+  errs.forEach((t) => feed.appendChild(chip('err', 'triangle-alert', t)));
+  if (note) feed.appendChild(chip('info', 'info', note));
+  const more = last.filter((x) => x.done < x.rows);
+  if (more.length) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'qk-chip rep';
+    b.append(vi('copy-plus', 14), ` Entrée : recopier sur la ${ord(more[0].done + 1)}`);
+    b.addEventListener('click', send); feed.appendChild(b);
+  }
+}
+const label = (p) => `${short(p.date)} · ${String(p.key).toUpperCase()} · ${ord(p.done)}`;
 
 async function send() {
-  const line = input.value.trim(); if (!line || busy) return;
-  busy = true; show('Envoi…');
+  if (busy) return;
+  const line = input.value.trim();
+  const pend = line ? null : last.filter((x) => x.done < x.rows);
+  if (!line && !pend.length) { render([], [], last.length ? "Rien à recopier : cours d'une heure" : 'Rien à recopier'); return; }
+  busy = true;
   try {
-    const d = await api.post('/api/pdm/quick', { line, today: iso(new Date()) });
-    if (!d.errors.length) input.value = '';
-    show((d.ok.length ? `✓ ${d.ok.join(' · ')} (dans ${String(d.doc).replace(/\.pdf$/i, '')})` : '') + (d.errors.length ? `${d.ok.length ? '  ' : ''}✗ ${d.errors.join(' ; ')}` : ''), !!d.errors.length);
-  } catch (e) { show(String(e.message || 'Échec').replace(/^PDM : /, ''), true); }
+    const body = line ? { line, today: iso(new Date()) } : { repeat: pend.map((x) => ({ date: x.date, key: x.key, text: x.text })) };
+    const d = await api.post('/api/pdm/quick', body);
+    if (line) { last = (d.placed || []).map((p) => ({ date: p.date, key: p.key, text: p.text, rows: p.rows, done: p.done })); if (!d.errors.length) input.value = ''; }
+    else (d.placed || []).forEach((p) => { const m = last.find((x) => x.date === p.date && String(x.key) === String(p.key)); if (m) m.done = p.done; });
+    render((d.placed || []).map(label), d.errors, !(d.placed || []).length && !d.errors.length ? 'Rien à recopier' : '');
+  } catch (e) { render([], [String(e.message || 'Échec').replace(/^PDM : /, '')]); }
   busy = false;
 }
 
 function build() {
   bar = document.createElement('div'); bar.id = 'quickBar'; bar.hidden = true;
-  bar.innerHTML = '<div class="qk-row"><input id="quickInput" type="text" autocomplete="off" spellcheck="true" lang="fr" placeholder="ven EN idioms ex 4 ; MATH test géométrie"><button type="button" class="qk-go">Écrire</button><button type="button" class="qk-x" aria-label="Fermer">✕</button></div><div class="qk-jr"><span>Journal : <b class="qk-jname">…</b></span> <button type="button" class="qk-chg">Changer</button><select class="qk-sel" hidden aria-label="Choisir le journal de classe"></select></div><div class="qk-msg"></div><div class="qk-help">Journal de classe (dans PDM). Jour (lun… ven, hier, 12/12) puis CODE ou n° de période + texte ; plusieurs : sépare par « ; ». Sans jour = aujourd’hui.</div>';
+  bar.innerHTML = '<div class="qk-top"><span class="qk-title"></span><button type="button" class="qk-jbtn" title="Changer de journal"><span class="qk-bk"></span><b class="qk-jname">…</b></button><select class="qk-sel" hidden aria-label="Choisir le journal de classe"></select><span class="qk-grow"></span><button type="button" class="qk-ibtn qk-info" aria-label="Aide" title="Aide"></button><button type="button" class="qk-ibtn qk-x" aria-label="Fermer" title="Fermer (Échap)"></button></div>' +
+    '<div class="qk-row"><input id="quickInput" type="text" autocomplete="off" spellcheck="true" lang="fr" placeholder="ven EN idioms ex 4 ; MATH test géométrie"><button type="button" class="qk-go" aria-label="Écrire" title="Écrire (Entrée)"></button></div>' +
+    '<div class="qk-feed"></div><div class="qk-help" hidden>Jour : lun… ven, hier ou 12/12 (sans jour = aujourd’hui). Puis le cours (MATH, MTH, maths… ou le n° de période) et le texte. Plusieurs cours : sépare par « ; ». Le même cours une 2e fois le même jour va à sa 2e heure. Entrée sur un champ vide recopie le dernier texte sur la 2e heure (rien pour un cours d’une heure).</div>';
   document.body.appendChild(bar);
-  input = bar.querySelector('#quickInput'); msg = bar.querySelector('.qk-msg');
+  bar.querySelector('.qk-title').append(vi('zap', 16), ' Saisie rapide');
+  bar.querySelector('.qk-bk').appendChild(vi('book-open', 14));
+  bar.querySelector('.qk-info').appendChild(vi('info', 16)); bar.querySelector('.qk-x').appendChild(vi('x', 16)); bar.querySelector('.qk-go').appendChild(vi('send', 16));
+  input = bar.querySelector('#quickInput'); feed = bar.querySelector('.qk-feed');
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } else if (e.key === 'Escape') toggle(false); e.stopPropagation(); });
   bar.querySelector('.qk-go').addEventListener('click', send);
   bar.querySelector('.qk-x').addEventListener('click', () => toggle(false));
+  bar.querySelector('.qk-info').addEventListener('click', () => { const h = bar.querySelector('.qk-help'); h.hidden = !h.hidden; });
   const sel = bar.querySelector('.qk-sel');
-  bar.querySelector('.qk-chg').addEventListener('click', () => { sel.hidden = !sel.hidden; if (!sel.hidden) sel.focus(); });
-  sel.addEventListener('change', async () => { await loadJournal(sel.value); sel.hidden = true; show('✓ Journal changé : ' + sel.value.replace(/\.pdf$/i, '')); input.focus(); });
+  bar.querySelector('.qk-jbtn').addEventListener('click', () => { sel.hidden = !sel.hidden; if (!sel.hidden) sel.focus(); });
+  sel.addEventListener('change', async () => { await loadJournal(sel.value); sel.hidden = true; last = []; render([], [], 'Journal : ' + sel.value.replace(/\.pdf$/i, '')); input.focus(); });
 }
 async function loadJournal(set) {
   try {
     const j = await api.post('/api/pdm/journal', set ? { doc: set } : {});
-    bar.querySelector('.qk-jname').textContent = j.doc ? j.doc.replace(/\.pdf$/i, '') : 'aucun (choisis-en un)';
+    bar.querySelector('.qk-jname').textContent = j.doc ? j.doc.replace(/\.pdf$/i, '') : 'aucun : choisis-en un';
     const sel = bar.querySelector('.qk-sel'); sel.replaceChildren();
     for (const n of j.docs || []) { const o = document.createElement('option'); o.value = n; o.textContent = n.replace(/\.pdf$/i, ''); if (n === j.doc) o.selected = true; sel.appendChild(o); }
-  } catch (e) { bar.querySelector('.qk-jname').textContent = 'indisponible'; show(String(e.message || '').replace(/^PDM : /, ''), true); }
+  } catch (e) { bar.querySelector('.qk-jname').textContent = 'indisponible'; render([], [String(e.message || '').replace(/^PDM : /, '')]); }
 }
 function toggle(on) {
   if (!bar) build();

@@ -19,7 +19,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/api/integration/quick':
             got.append((self.headers.get('X-PDM-Key'), body))
             if 'P90' in body['line']: return self._send(200, {'ok': [], 'errors': ["« P90 » n'est pas dans le journal du 14/12 — codes ce jour : EN, MATH"], 'doc': 'JDC.pdf'})
-            return self._send(200, {'ok': ['14/12 EN'], 'errors': [], 'doc': 'JDC.pdf'})
+            if body.get('repeat'):
+                r = body['repeat']; assert r == [{'date': '2026-12-14', 'key': 'MATH', 'text': 'test'}], r
+                return self._send(200, {'ok': ['14/12 MATH'], 'errors': [], 'doc': 'JDC.pdf', 'placed': [{'date': '2026-12-14', 'key': 'MATH', 'text': 'test', 'rows': 2, 'done': 2}]})
+            return self._send(200, {'ok': ['14/12 EN', '14/12 MATH'], 'errors': [], 'doc': 'JDC.pdf', 'placed': [
+                {'date': '2026-12-14', 'key': 'EN', 'text': 'idioms ex 4', 'rows': 1, 'done': 1}, {'date': '2026-12-14', 'key': 'MATH', 'text': 'test', 'rows': 2, 'done': 1}]})
         self._send(200, {'ok': True})
 srv = HTTPServer(('127.0.0.1', 5098), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -33,20 +37,25 @@ with sync_playwright() as pw:
     assert r == 200, r
     pg.keyboard.press('Alt+j'); pg.wait_for_selector('#quickInput', state='visible')
     pg.fill('#quickInput', 'ven EN idioms ex 4 ; MATH test'); pg.keyboard.press('Enter')
-    pg.wait_for_selector('.qk-msg:has-text("14/12 EN")', timeout=5000)
-    assert 'JDC' in pg.inner_text('.qk-msg') and pg.input_value('#quickInput') == ''
-    key, body = got[-1]; assert key == 'k123' and body['line'].startswith('ven EN') and len(body['today']) == 10 and body['user_id'], body
-    pg.fill('#quickInput', '14/12/2026 P90 x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-msg.err', timeout=5000)
-    assert 'P90' in pg.inner_text('.qk-msg') and 'MATH' in pg.inner_text('.qk-msg')
+    pg.wait_for_selector('.qk-feed .qk-chip.ok:has-text("EN")', timeout=5000)
+    assert pg.input_value('#quickInput') == '' and 'Entrée : recopier sur la 2e heure' in pg.inner_text('.qk-feed')
+    # Entrée sur champ vide : seul le cours de 2 heures est recopié (le cours d'une heure est ignoré)
+    pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.ok:has-text("2e heure")', timeout=5000)
+    assert 'Entrée' not in pg.inner_text('.qk-feed')
+    pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.info:has-text("Rien à recopier")', timeout=5000)
+    pg.fill('#quickInput', 'ven EN idioms ex 4 ; MATH test'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.rep', timeout=5000)
+    key, body = [g for g in got if g[1].get('line')][-1]; assert key == 'k123' and body['line'].startswith('ven EN') and len(body['today']) == 10 and body['user_id'], body
+    pg.fill('#quickInput', '14/12/2026 P90 x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.err', timeout=5000)
+    assert 'P90' in pg.inner_text('.qk-feed') and 'MATH' in pg.inner_text('.qk-feed')
     assert pg.inner_text('.qk-jname') == 'JDC'
-    pg.click('.qk-chg'); pg.select_option('.qk-sel', 'Autre journal.pdf'); pg.wait_for_selector('.qk-jname:has-text("Autre journal")', timeout=5000)
+    pg.click('.qk-jbtn'); pg.select_option('.qk-sel', 'Autre journal.pdf'); pg.wait_for_selector('.qk-jname:has-text("Autre journal")', timeout=5000)
     assert state['doc'] == 'Autre journal.pdf'
     pg.keyboard.press('Escape'); assert not pg.is_visible('#quickBar')
     # le raccourci marche aussi depuis une page
     pg.goto(B + '/'); pg.wait_for_timeout(500); pg.keyboard.press('Alt+j'); assert pg.is_visible('#quickInput')
     pg.evaluate("""()=>fetch('/api/pdm/config',{method:'DELETE',credentials:'same-origin',headers:{'X-DW':'1'}})""")
-    pg.fill('#quickInput', 'EN x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-msg.err', timeout=5000)
-    assert 'pas relié' in pg.inner_text('.qk-msg'), pg.inner_text('.qk-msg')
+    pg.fill('#quickInput', 'EN x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-chip.err', timeout=5000)
+    assert 'pas relié' in pg.inner_text('.qk-feed'), pg.inner_text('.qk-feed')
     assert not errs, errs
     br.close()
 print('OK quick journal')

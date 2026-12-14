@@ -129,9 +129,10 @@ pdmRouter.post('/quick', requireAuth, async (req, res, next) => {
   try {
     const cfg = pdmConfig(); if (!cfg) throw err('PDM n’est pas relié à DeepWell (Réglages → Administration).');
     const line = String(req.body?.line || '').trim().slice(0, 2000);
-    if (!line) throw err('Rien à écrire.');
+    const repeat = Array.isArray(req.body?.repeat) ? req.body.repeat.slice(0, 40).map((r) => ({ date: String(r?.date || '').slice(0, 10), key: typeof r?.key === 'number' ? r.key : String(r?.key || '').slice(0, 20), text: String(r?.text || '').slice(0, 2000) })) : null;
+    if (!line && !repeat?.length) throw err('Rien à écrire.');
     const today = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.today || '')) ? req.body.today : '';
-    res.json(await call(cfg, '/api/integration/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ line, today, user_id: req.user.id, user_role: req.user.role === 'admin' ? 'admin' : 'user' }) }));
+    res.json(await call(cfg, '/api/integration/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ line, repeat, today, user_id: req.user.id, user_role: req.user.role === 'admin' ? 'admin' : 'user' }) }));
   } catch (e) { next(e); }
 });
 /** Journal de classe actuel (et liste des PDF) ; avec `doc`, le journal est changé. */
