@@ -124,6 +124,15 @@ pdmRouter.post('/sso', requireAuth, (req, res, next) => {
     res.json({ url: `${cfg.url}/sso/callback?token=${pdmSsoToken(cfg, req.user)}&next=${encodeURIComponent(next_)}` });
   } catch (e) { next(e instanceof TypeError ? err('Adresse de retour invalide.') : e); }
 });
+/** « Éditer dans PDM » : ouvre directement le document dans PDM, en connectant la personne au passage (sinon elle atterrit sur la page de connexion de PDM et perd le document). */
+pdmRouter.post('/open', requireAuth, (req, res, next) => {
+  try {
+    const cfg = pdmConfig(); if (!cfg) throw err('PDM n’est pas relié à DeepWell.');
+    const name = String(req.body?.name || '').trim();
+    if (!name || name.length > 300 || /[\u0000-\u001f]/.test(name)) throw err('Nom de document invalide.');
+    res.json({ url: `${cfg.url}/sso/callback?token=${pdmSsoToken(cfg, req.user)}&next=${encodeURIComponent(`/#/${encodeURIComponent(name)}`)}` });
+  } catch (e) { next(e); }
+});
 /** Raccourci « saisie rapide » (Alt+J) : la ligne tapée est envoyée à PDM, qui l'écrit dans le journal de classe de la personne. */
 pdmRouter.post('/quick', requireAuth, async (req, res, next) => {
   try {

@@ -227,6 +227,10 @@ test('PDM : clé vérifiée, PDF de référence déposé dans année / matière 
   assert.equal(PDM.docs.length, 1); assert.equal(PDM.docs[0].folder, 'Recueil 5A6 (2026-2027)/Histoire/P.S.A. #0001-FR (revu)'); assert.equal(PDM.docs[0].source, `deepwell:${saved.id}`);
   const info = (await api('GET', `/api/school/pages/${ctx.s1}`)).body, f = info.files.find((x) => x.id === saved.id);
   assert.equal(info.pdm, true); assert.equal(f.pdm.url, 'https://pdm.test/#/cours.pdf'); assert.equal(f.pdm.original_url, 'https://pdm.test/api/docs/cours.pdf/pdf?dl=1'); assert.ok(!f.pdm_pending);
+  // « Éditer dans PDM » : lien de connexion qui ramène directement sur le document (le « # » est conservé dans l'adresse suivante)
+  const op = (await api('POST', '/api/pdm/open', { name: 'cours.pdf' })).body; const ou = new URL(op.url);
+  assert.equal(ou.origin, 'https://pdm.test'); assert.equal(ou.pathname, '/sso/callback'); assert.equal(ou.searchParams.get('next'), '/#/cours.pdf'); assert.ok(ou.searchParams.get('token').includes('.'));
+  assert.equal((await api('POST', '/api/pdm/open', { name: '' })).status, 400);
   // idempotent : rien n'est renvoyé ; un PDF d'addendum est déposé à part, dans …/Addenda/<addendum>
   await settle(); assert.equal(PDM.docs.length, 1);
   const add = (await api('POST', '/api/pages', { title: 'Addendum', parent_id: ctx.s1 })).body;

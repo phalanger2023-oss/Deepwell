@@ -89,7 +89,7 @@ export async function mountSchoolFiles(host, page) {
     h('span', { class: 'sf-actions' },
       info.editable && info.legacy && !f.folder && !f.annotates && /pdf/i.test(f.mime || f.name) && !info.files.some((x) => x.annotates === f.id)
         ? h('button', { class: 'btn small', title: 'Ajoute une version déjà annotée (ex. faite sur Canva) à côté de cet original, qui reste vierge', onclick: () => annotate(f) }, vi('pen-line', 14), 'Ajouter une version annotée') : null,
-      f.pdm ? h('a', { class: 'btn small', href: f.pdm.url, target: '_blank', rel: 'noopener', title: 'Ouvrir la version annotée dans PDM' }, vi('pen-line', 14), 'Éditer dans PDM') : null,
+      f.pdm ? h('a', { class: 'btn small', href: f.pdm.url, target: '_blank', rel: 'noopener', title: 'Ouvrir la version annotée dans PDM', onclick: (e) => openInPdm(e, f) }, vi('pen-line', 14), 'Éditer dans PDM') : null,
       f.pdm && !f.annotates ? h('a', { class: 'btn small', href: f.pdm.original_url, title: 'Télécharger le PDF d’origine, vierge (jamais modifié par PDM)' }, vi('download', 14), 'Original vierge') : null,
       f.pdm_pending ? h('span', { class: 'muted small', title: 'Le document est déposé dans PDM en tâche de fond ; les liens apparaissent dès que c’est fait.' }, 'Envoi vers PDM…') : null,
       f.folder ? null : h('button', { class: 'icon-btn', title: 'Télécharger', 'aria-label': 'Télécharger', onclick: () => downloadOne(f) }, vi('download', 15)),
@@ -104,6 +104,15 @@ export async function mountSchoolFiles(host, page) {
     polls++; await new Promise((r) => setTimeout(r, 5000));
     try { const fresh = await api.get(`/api/school/pages/${page.id}`); for (const f of info.files) { const n = fresh.files.find((x) => x.id === f.id); if (n) { f.pdm = n.pdm; f.pdm_pending = n.pdm_pending; } } draw(); } catch { return; }
     pollPdm();
+  }
+  /** Ouvre le document dans PDM déjà connecté (la fenêtre s'ouvre tout de suite, sinon le navigateur la bloque) ; au moindre souci on retombe sur le lien simple. */
+  async function openInPdm(e, f) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; // clic spécial : le navigateur fait comme d'habitude
+    e.preventDefault();
+    const w = window.open('', '_blank');
+    let url = f.pdm.url;
+    try { const r = await api.post('/api/pdm/open', { name: f.pdm.name }); if (r?.url) url = r.url; } catch { /* lien simple */ }
+    if (w) { w.opener = null; w.location.href = url; } else window.location.href = url;
   }
   const run = async (label, fn) => { busy = label; draw(); try { await fn(); } catch (e) { toast(e.message, 'error'); } busy = ''; draw(); };
   async function downloadOne(f) { await run('Téléchargement…', async () => saveBlob(new Blob([await fetchFile(f)]), fileName(f))); }
