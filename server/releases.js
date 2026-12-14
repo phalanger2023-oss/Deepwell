@@ -23,6 +23,7 @@ export const RELEASES = [
       'Pages : un fichier glissé dans la page est maintenant accepté aussi en dehors d’un bloc (marges, bas de page) ; il est ajouté après le dernier bloc.',
     ],
     corrections: [
+      'Calendrier : le volet des épinglés ne s’ouvre plus tout seul sur un écran étroit (zoom du navigateur), pour laisser la place au calendrier.',
       'Bases scolaires : « Éditer dans PDM » ouvre directement le document dans PDM en te connectant au passage (avant, si PDM demandait la connexion, le document était perdu en route).',
       'Marque-pages, aperçus de lien, intégrations et cartes de fichier : une adresse ou un nom très long ne dépasse plus du cadre de la page (la ligne est coupée avec « … »).',
     ],

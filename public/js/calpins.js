@@ -15,7 +15,8 @@ const NEEDS_VALUE = (op) => op !== 'empty' && op !== 'notempty';
 export const pinSide = () => { try { return localStorage.getItem('dw_pin_side') === 'left' ? 'left' : 'right'; } catch { return 'right'; } };
 export const setPinSide = (s) => { try { localStorage.setItem('dw_pin_side', s === 'left' ? 'left' : 'right'); } catch { /* stockage refusé */ } };
 const openKey = (pageId, viewId) => `dw_pin_open_${pageId}_${viewId}`;
-const isOpen = (pageId, viewId) => { try { return localStorage.getItem(openKey(pageId, viewId)) !== '0'; } catch { return true; } };
+// Sans choix de ta part : le volet est ouvert si l'écran est assez large (zoom du navigateur : l'écran « rétrécit »), sinon il reste replié pour laisser la place au calendrier.
+const isOpen = (pageId, viewId) => { try { const v = localStorage.getItem(openKey(pageId, viewId)); return v == null ? innerWidth >= 1150 : v !== '0'; } catch { return innerWidth >= 1150; } };
 const setOpen = (pageId, viewId, o) => { try { localStorage.setItem(openKey(pageId, viewId), o ? '1' : '0'); } catch { /* ignoré */ } };
 
 /** Les valeurs d'une propriété sous forme de liste de textes comparables. */
