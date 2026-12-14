@@ -134,6 +134,14 @@ pdmRouter.post('/quick', requireAuth, async (req, res, next) => {
     res.json(await call(cfg, '/api/integration/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ line, today, user_id: req.user.id, user_role: req.user.role === 'admin' ? 'admin' : 'user' }) }));
   } catch (e) { next(e); }
 });
+/** Journal de classe actuel (et liste des PDF) ; avec `doc`, le journal est changé. */
+pdmRouter.post('/journal', requireAuth, async (req, res, next) => {
+  try {
+    const cfg = pdmConfig(); if (!cfg) throw err('PDM n’est pas relié à DeepWell (Réglages → Administration).');
+    const doc = String(req.body?.doc || '').slice(0, 300);
+    res.json(await call(cfg, '/api/integration/journal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc, user_id: req.user.id, user_role: req.user.role === 'admin' ? 'admin' : 'user' }) }));
+  } catch (e) { next(e); }
+});
 pdmRouter.post('/logo', requireAuth, requireAdmin, async (_req, res) => res.json({ sent: await pdmPushLogo() }));
 pdmRouter.delete('/config', requireAuth, requireAdmin, (_req, res) => { setSetting('pdm_url', ''); setSetting('pdm_key', ''); res.json({ configured: false }); });
 pdmRouter.use((e, _req, res, _next) => res.status(e.status || 500).json({ error: e.message || 'Erreur' }));

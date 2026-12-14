@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from playwright.sync_api import sync_playwright
 
 got = []
+state = {'doc': 'JDC.pdf'}
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, obj):
@@ -12,6 +13,9 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self): self._send(200 if self.headers.get('X-PDM-Key') == 'k123' else 401, {'ok': True})
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+        if self.path == '/api/integration/journal':
+            if body.get('doc'): state['doc'] = body['doc']
+            return self._send(200, {'doc': state['doc'], 'docs': ['JDC.pdf', 'Autre journal.pdf']})
         if self.path == '/api/integration/quick':
             got.append((self.headers.get('X-PDM-Key'), body))
             if 'P90' in body['line']: return self._send(200, {'ok': [], 'errors': ["« P90 » n'est pas dans le journal du 14/12 — codes ce jour : EN, MATH"], 'doc': 'JDC.pdf'})
@@ -34,6 +38,9 @@ with sync_playwright() as pw:
     key, body = got[-1]; assert key == 'k123' and body['line'].startswith('ven EN') and len(body['today']) == 10 and body['user_id'], body
     pg.fill('#quickInput', '14/12/2026 P90 x'); pg.keyboard.press('Enter'); pg.wait_for_selector('.qk-msg.err', timeout=5000)
     assert 'P90' in pg.inner_text('.qk-msg') and 'MATH' in pg.inner_text('.qk-msg')
+    assert pg.inner_text('.qk-jname') == 'JDC'
+    pg.click('.qk-chg'); pg.select_option('.qk-sel', 'Autre journal.pdf'); pg.wait_for_selector('.qk-jname:has-text("Autre journal")', timeout=5000)
+    assert state['doc'] == 'Autre journal.pdf'
     pg.keyboard.press('Escape'); assert not pg.is_visible('#quickBar')
     # le raccourci marche aussi depuis une page
     pg.goto(B + '/'); pg.wait_for_timeout(500); pg.keyboard.press('Alt+j'); assert pg.is_visible('#quickInput')
