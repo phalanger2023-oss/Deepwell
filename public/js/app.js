@@ -236,7 +236,7 @@ async function refreshTree() {
   S.pageMap = new Map([...S.tree.pages, ...S.tree.shared].map((p) => [p.id, p]));
   try { S.favs = await api.get('/api/pages/favorites'); } catch { S.favs = S.favs || []; }
   if (!S.warmed) { S.warmed = true; setTimeout(() => warmPages([...store.get('dw_recent', []), ...(S.favs || [])].filter((id) => S.pageMap.has(id))), 3000); }
-  drawSidebar();
+  drawSidebar(); window.__palRefresh?.(); // la recherche (Ctrl K) ouverte se remet à jour après un déplacement, une suppression…
 }
 /** Infos d'une page pour les liens/mentions : objet, null (cible inconnue) ou undefined (arbre non chargé : on ne juge pas). */
 const pageInfo = (id) => (S.pageMap ? S.pageMap.get(id) || null : undefined);
@@ -563,12 +563,12 @@ function openSearch() {
   if (document.querySelector('.palette')) return;
   const input = h('input', { class: 'palette-input', placeholder: 'Rechercher ou aller à une page…', autocomplete: 'off', spellcheck: false });
   const list = h('div', { class: 'palette-list' });
-  const close = () => { back.remove(); document.removeEventListener('keydown', onKey, true); };
+  const close = () => { back.remove(); window.__palRefresh = null; document.removeEventListener('keydown', onKey, true); };
   const back = h('div', { class: 'palette', onmousedown: (e) => { if (e.target === back) close(); } },
     h('div', { class: 'palette-box', role: 'dialog', 'aria-label': 'Recherche' },
       h('div', { class: 'palette-head' }, h('span', { class: 'palette-ico' }, '🔍'), input, h('kbd', {}, 'Échap')),
       list,
-      h('div', { class: 'palette-foot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' naviguer'), h('span', {}, h('kbd', {}, '↵'), ' ouvrir'), h('span', {}, h('kbd', {}, 'Échap'), ' fermer'))));
+      h('div', { class: 'palette-foot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' naviguer'), h('span', {}, h('kbd', {}, '↵'), ' ouvrir'), h('span', {}, 'clic droit : actions'), h('span', {}, h('kbd', {}, 'Échap'), ' fermer'))));
   let rows = [], sel = 0, seq = 0;
   const go = (id) => { close(); location.hash = `#/page/${id}`; };
   const setSel = (i) => { sel = rows.length ? (i + rows.length) % rows.length : 0; rows.forEach((r, k) => r.el.classList.toggle('sel', k === sel)); rows[sel]?.el.scrollIntoView({ block: 'nearest' }); };
@@ -577,9 +577,13 @@ function openSearch() {
       h('span', { class: 'pal-icon' }, pageIcon(p)),
       h('span', { class: 'pal-main' }, h('span', { class: 'pal-title' }, highlight(prettify(p.title) || 'Sans titre', words)), p.snippet ? h('span', { class: 'pal-snippet' }, highlight(p.snippet, words)) : null),
       p.parent_title ? h('span', { class: 'pal-path' }, prettify(p.parent_title)) : null) }));
+    rows.forEach((r, k) => { r.el.oncontextmenu = (e) => { e.preventDefault(); setSel(k); menuFor(items[k], e.clientX, e.clientY); }; }); // clic droit (ou appui long) : les actions de la page
     list.replaceChildren(...(rows.length ? [h('div', { class: 'pal-section' }, title), ...rows.map((r) => r.el)] : [h('div', { class: 'pal-empty' }, words.length ? 'Aucun résultat' : 'Aucune page récente')]));
     setSel(0);
   }
+  /** Menu des actions (supprimer, déplacer, renommer, dupliquer…) sur la page sélectionnée ; la liste se remet à jour ensuite. */
+  const menuFor = (p, x, y) => { const full = S.pageMap?.get(p.id); if (full) pageContextMenu(x, y, full); };
+  window.__palRefresh = () => input.dispatchEvent(new Event('input'));
   const showRecent = () => draw(recentPages().slice(0, 8), [], 'Récent');
   let t;
   input.addEventListener('input', () => {
@@ -593,7 +597,9 @@ function openSearch() {
     }, 140);
   });
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    if (document.querySelector('.ctx-menu.pop')) return; // un menu est ouvert : il gère les touches
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = rows[sel]; if (r) { const b = r.el.getBoundingClientRect(); menuFor({ id: r.id }, b.left + 40, b.bottom - 4); } }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setSel(sel + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(sel - 1); }
     else if (e.key === 'Enter') { e.preventDefault(); if (rows[sel]) go(rows[sel].id); }

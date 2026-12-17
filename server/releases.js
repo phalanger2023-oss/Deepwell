@@ -26,6 +26,7 @@ export const RELEASES = [
     corrections: [
       'Calendrier : quand le volet des épinglés est ouvert, les éléments gardent leur icône, leur titre (3 lignes, puis coupé) et leurs propriétés, comme dans Notion (avant, les propriétés et l’icône étaient masquées).',
       'Dupliquer une page depuis son lien direct (bloc sous-page) : la copie reçoit maintenant son propre lien juste après l’original, dans la même colonne ; on reste sur la page au lieu d’être envoyé sur la copie.',
+      'Recherche (Ctrl K) : un clic droit (ou la touche Menu) sur un résultat ouvre les actions de la page : ouvrir dans un onglet, copier le lien, favoris, renommer, dupliquer, déplacer, mettre à la corbeille… La liste se met à jour après l’action.',
       'Calendrier : le volet des épinglés ne s’ouvre plus tout seul sur un écran étroit (zoom du navigateur), pour laisser la place au calendrier.',
       'Bases scolaires : « Éditer dans PDM » ouvre directement le document dans PDM en te connectant au passage (avant, si PDM demandait la connexion, le document était perdu en route).',
       'Marque-pages, aperçus de lien, intégrations et cartes de fichier : une adresse ou un nom très long ne dépasse plus du cadre de la page (la ligne est coupée avec « … »).',
