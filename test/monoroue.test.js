@@ -67,6 +67,12 @@ test('horaire absent du journal : horaire habituel signalé « supposé »', () 
   assert.equal(r.days[0].assumed, true); assert.equal(r.days[0].start, '08:20');
 });
 
+test('trajet entre deux lieux : le pire des deux compte, la raison est attribuée au lieu', () => {
+  const dry = M.parseHourly(merge(mkDay('2026-12-18'))), ice = M.parseHourly(merge(mkDay('2026-12-18', () => ({ temperature_2m: -1, soil_temperature_0cm: -1.5, precipitation: 0.3, weather_code: 61 }))));
+  const w = M.assessRoute([{ name: 'Soumagne', hours: dry }, { name: 'Herve', hours: ice }], '2026-12-18', '09:00', '10:00');
+  assert.equal(w.level, 3); assert.ok(w.reasons.some((r) => /\(Herve\)/.test(r.text))); assert.deepEqual(w.places.map((x) => x.level).sort(), [0, 3]);
+});
+
 test('réglages : valeurs invalides ramenées aux valeurs par défaut', () => {
   const s = M.cleanSettings({ trip_min: 999, days: 0, periods: { 1: ['9h', '10'], 2: ['09:30', '10:20'] } });
   assert.equal(s.trip_min, 120); assert.equal(s.days, 5); assert.deepEqual(s.periods[1], M.DEFAULT_PERIODS[1]); assert.deepEqual(s.periods[2], ['09:30', '10:20']);
@@ -96,9 +102,23 @@ test('API : /monoroue transforme la page, l’icône reçoit la couleur, la mét
   assert.ok(['🟢', '🟡', '🟠', '🔴', '⚪'].includes(row.icon), `icône ${row.icon}`);
   assert.equal(JSON.parse(row.props).dw_monoroue.enabled, true);
   const g = await api('GET', `/api/monoroue/${p.id}`);
-  assert.equal(g.body.enabled, true); assert.ok(g.body.days.length >= 1); assert.equal(calls, 1, 'une seule requête météo (cache)');
+  assert.equal(g.body.enabled, true); assert.ok(g.body.days.length >= 1); assert.equal(calls, 2, 'Soumagne + Herve : une requête par lieu'); await api('GET', `/api/monoroue/${p.id}`); assert.equal(calls, 2, 'puis cache');
+  assert.equal(g.body.route, 'Soumagne → Herve'); assert.equal(g.body.isDefaultDest, true);
+  assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'Monoroue · Soumagne → Herve');
   assert.equal((await api('PUT', `/api/monoroue/${p.id}/settings`, { trip_min: 45 })).status, 200);
   assert.equal((await api('GET', `/api/monoroue/${p.id}`)).body.settings.trip_min, 45);
+  // destination changée pour une visite : l'icône et le défaut ne bougent pas
+  const icon0 = DB.db.prepare('SELECT icon FROM pages WHERE id=?').get(p.id).icon;
+  const o = (await api('GET', `/api/monoroue/${p.id}?dname=Li%C3%A8ge&dlat=50.6326&dlon=5.5797`)).body;
+  assert.equal(o.route, 'Soumagne → Liège'); assert.equal(o.isDefaultDest, false); assert.equal(o.defaultRoute, 'Soumagne → Herve'); assert.equal(o.days[0].trips[0].places.length, 2);
+  assert.equal(DB.db.prepare('SELECT icon FROM pages WHERE id=?').get(p.id).icon, icon0);
+  assert.equal((await api('GET', `/api/monoroue/${p.id}`)).body.route, 'Soumagne → Herve', 'à la réouverture : le trajet par défaut');
+  // nouveau défaut : le titre suit
+  await api('PUT', `/api/monoroue/${p.id}/settings`, { dest: { name: 'Verviers', lat: 50.5896, lon: 5.8636 } });
+  assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'Monoroue · Soumagne → Verviers');
+  // recherche d'un lieu (géocodage simulé)
+  M.setFetcher(async (u) => new Response(JSON.stringify({ results: [{ name: 'Aubel', latitude: 50.7, longitude: 5.85, admin2: 'Liège', country: 'Belgique' }] }), { status: 200 }));
+  assert.deepEqual((await api('GET', '/api/monoroue/geocode?q=Aubel')).body.results[0].name, 'Aubel');
   await api('POST', `/api/monoroue/${p.id}/disable`);
   assert.equal((await api('GET', `/api/monoroue/${p.id}`)).body.enabled, false);
   const db = (await api('POST', '/api/pages', { title: 'Base', kind: 'database' })).body;

@@ -1258,3 +1258,6 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .mono-label { margin-left: auto; font-weight: 600; font-size: 13px; }
 .mono-why { margin: 2px 0 0; padding-left: 18px; font-size: 13px; }
 .mono-legend { line-height: 1.4; }
+.mono-route { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mono-title { font-size: 20px; }
+.mono-pick { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }

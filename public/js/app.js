@@ -780,7 +780,7 @@ async function showPage(id) {
   }
   if (!S.token && page.props?.dw_monoroue?.enabled && page.kind !== 'database') { // page « Monoroue » (commande « /monoroue »)
     const monoHost = h('div', { class: 'mono-host' }); parts[1].append(monoHost);
-    import('./monoroue.js').then((m) => m.mountMonoroue(monoHost, page, { onIcon: (ic) => { if (page.icon !== ic) { page.icon = ic; refreshTree().then(() => drawSidebar()).catch(() => {}); } } })).catch(() => {});
+    import('./monoroue.js').then((m) => m.mountMonoroue(monoHost, page, { onTitle: () => { refreshTree().then(() => showPage(page.id)).catch(() => {}); }, onIcon: (ic) => { if (page.icon !== ic) { page.icon = ic; refreshTree().then(() => drawSidebar()).catch(() => {}); } } })).catch(() => {});
   }
   let schoolPanel = null;
   if (!S.token && S.me && page.kind !== 'database' && page.kind !== 'template' && (data.parentSchema || crumbs.slice(-5).some((c) => c.kind === 'database'))) {

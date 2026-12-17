@@ -19,6 +19,18 @@ import { enqueueJob, registerJob, runDueJobs } from './jobs.js';
 export const V10 = { tire: '16×2,5 route', ip: 'IP55', weightKg: 20.6, minTempC: -10, pedalClearanceMm: 172, defaultKmh: 25 };
 
 export const HERVE = { name: 'Herve', lat: 50.6376, lon: 5.7938 };
+export const SOUMAGNE = { name: 'Soumagne', lat: 50.6122, lon: 5.7467 };
+/** Lieux proposés d'office (région de Herve) ; n'importe quel autre lieu se cherche par son nom (géocodage Open-Meteo). */
+export const PLACES = [SOUMAGNE, HERVE,
+  { name: 'Battice', lat: 50.6469, lon: 5.8211 }, { name: 'Fléron', lat: 50.6119, lon: 5.6853 }, { name: 'Liège', lat: 50.6326, lon: 5.5797 },
+  { name: 'Verviers', lat: 50.5896, lon: 5.8636 }, { name: 'Dison', lat: 50.6105, lon: 5.8586 }, { name: 'Thimister-Clermont', lat: 50.6358, lon: 5.8757 },
+  { name: 'Blegny', lat: 50.6736, lon: 5.7292 }, { name: 'Visé', lat: 50.7333, lon: 5.6999 }, { name: 'Welkenraedt', lat: 50.6586, lon: 6.0286 },
+  { name: 'Chaudfontaine', lat: 50.5894, lon: 5.6486 }];
+export function normalizePlace(v) {
+  const lat = Number(v?.lat), lon = Number(v?.lon), name = String(v?.name ?? '').trim().slice(0, 60);
+  return name && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { name, lat: Math.round(lat * 1e4) / 1e4, lon: Math.round(lon * 1e4) / 1e4 } : null;
+}
+const samePlace = (a, b) => Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
 export const COLORS = ['🟢', '🟡', '🟠', '🔴'];
 export const LABELS = ['Conditions favorables', 'Prudence', 'Risqué : lent, ou prends le bus', 'Déconseillé : prends le bus'];
 
@@ -31,7 +43,7 @@ export const DEFAULT_PERIODS = {
   1: ['08:20', '09:10'], 2: ['09:10', '10:00'], 3: ['10:15', '11:05'], 4: ['11:05', '11:55'], 5: ['12:45', '13:35'],
   6: ['13:35', '14:25'], 7: ['14:40', '15:30'], 8: ['15:30', '16:20'], 9: ['16:20', '17:10'], 10: ['17:10', '18:00'],
 };
-export const DEFAULT_SETTINGS = { trip_min: 30, periods: DEFAULT_PERIODS, days: 5 };
+export const DEFAULT_SETTINGS = { trip_min: 30, periods: DEFAULT_PERIODS, days: 5, origin: SOUMAGNE, dest: HERVE };
 
 // ---------- dates (tout en heure locale belge, sans dépendre du fuseau du serveur) ----------
 const TZ = 'Europe/Brussels';
@@ -48,18 +60,19 @@ export const isSchoolDay = (date) => !isWeekend(date) && !isHoliday(date);
 
 // ---------- météo ----------
 let fetcher = (url) => fetch(url, { signal: AbortSignal.timeout(15_000) });
-export const setFetcher = (f) => { fetcher = f; cache = null; };
-let cache = null; // { at, hours, daily }
+export const setFetcher = (f) => { fetcher = f; cache.clear(); };
+const cache = new Map(); // « lat,lon » → { at, hours }
 
 const HOURLY = 'temperature_2m,dew_point_2m,precipitation,snowfall,snow_depth,weather_code,visibility,wind_speed_10m,wind_gusts_10m,soil_temperature_0cm,is_day';
 /** Prévisions horaires (heures locales « AAAA-MM-JJTHH:MM »), 3 h de passé pour savoir si la route est mouillée. */
-export async function forecast() {
-  if (cache && Date.now() - cache.at < 20 * 60_000) return cache;
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${HERVE.lat}&longitude=${HERVE.lon}&hourly=${HOURLY}&timezone=${encodeURIComponent(TZ)}&forecast_days=10&past_hours=6`;
+export async function forecast(place = HERVE) {
+  const key = `${place.lat},${place.lon}`, hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 20 * 60_000) return hit;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&hourly=${HOURLY}&timezone=${encodeURIComponent(TZ)}&forecast_days=10&past_hours=6`;
   const r = await fetcher(url).catch(() => { throw Object.assign(new Error('Météo indisponible (pas de connexion au service météo)'), { status: 502 }); });
   if (!r.ok) throw Object.assign(new Error(`Météo indisponible (${r.status})`), { status: 502 });
-  cache = { at: Date.now(), hours: parseHourly(await r.json()) };
-  return cache;
+  const fresh = { at: Date.now(), hours: parseHourly(await r.json()) }; cache.set(key, fresh);
+  return fresh;
 }
 export function parseHourly(j) {
   const h = j?.hourly; if (!h?.time) throw Object.assign(new Error('Réponse météo inattendue'), { status: 502 });
@@ -135,6 +148,20 @@ export function assessWindow(hours, date, from, to) {
   };
 }
 
+/** Un trajet relie plusieurs lieux : on prend le pire des lieux, et on précise de quel lieu vient chaque raison quand ils ne sont pas d'accord. */
+export function assessRoute(sets, date, from, to) {
+  const ws = sets.map((s) => ({ name: s.name, w: assessWindow(s.hours, date, from, to) })).filter((x) => x.w);
+  if (!ws.length) return null;
+  if (ws.length === 1) return { ...ws[0].w, places: [{ name: ws[0].name, level: ws[0].w.level, temp: ws[0].w.temp, rain: ws[0].w.rain, gust: ws[0].w.gust }] };
+  const top = ws.reduce((a, b) => (b.w.level > a.w.level ? b : a));
+  const reasons = new Map();
+  for (const { name, w } of ws) for (const r of w.reasons) { const t = ws.every((x) => x.w.reasons.some((y) => y.text === r.text)) ? r.text : `${r.text} (${name})`; if (!reasons.has(t) || reasons.get(t) < r.level) reasons.set(t, r.level); }
+  const tmp = ws.flatMap((x) => x.w.temp);
+  return { ...top.w, reasons: [...reasons].map(([text, level]) => ({ level, text })).sort((a, b) => b.level - a.level).slice(0, 5),
+    temp: [Math.min(...tmp), Math.max(...tmp)], rain: Math.max(...ws.map((x) => x.w.rain)), gust: Math.max(...ws.map((x) => x.w.gust)), ice: ws.some((x) => x.w.ice), dark: ws.some((x) => x.w.dark),
+    places: ws.map((x) => ({ name: x.name, level: x.w.level, temp: x.w.temp, rain: x.w.rain, gust: x.w.gust })) };
+}
+
 // ---------- horaire ----------
 const toMin = (hm) => +hm.slice(0, 2) * 60 + +hm.slice(3, 5);
 const toHM = (m) => `${String(Math.floor(((m % 1440) + 1440) % 1440 / 60)).padStart(2, '0')}:${String(((m % 60) + 60) % 60).padStart(2, '0')}`;
@@ -152,8 +179,9 @@ export function dayTimes(courses, settings) {
 }
 
 /** Rapport complet pour `today` (AAAA-MM-JJ) à `nowHM` : une entrée par jour, avec trajet aller et retour. `sched` : date → cours ('none' = pas de cours). */
-export function buildReport({ hours, today, nowHM = '00:00', sched = {}, settings = DEFAULT_SETTINGS, extraDays = 0 }) {
+export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, settings = DEFAULT_SETTINGS, extraDays = 0 }) {
   const trip = Math.max(5, Math.min(120, Number(settings.trip_min) || 30)), margin = 10;
+  sets = sets || [{ name: '', hours }];
   const schoolPeriod = isSchoolDay(today) || (isWeekend(today) && isSchoolDay(addDays(today, weekday(today) === 6 ? 2 : 1)));
   const days = []; const want = schoolPeriod ? Math.max(1, Math.min(9, Number(settings.days) || 5)) : 1 + Math.max(0, Math.min(8, extraDays));
   for (let i = 0; days.length < want && i < 10; i++) {
@@ -161,7 +189,7 @@ export function buildReport({ hours, today, nowHM = '00:00', sched = {}, setting
     if (schoolPeriod && !isSchoolDay(date)) continue;
     const times = schoolPeriod ? dayTimes(sched[date], settings) : { start: '09:00', end: '17:00', assumed: true, free: true };
     if (!times) { if (i === 0 || isSchoolDay(date)) days.push({ date, name: DAY_NAMES[weekday(date)], noClass: true }); continue; }
-    const mk = (kind, a, b) => { const w = assessWindow(hours, date, a, b); return w ? { kind, ...w } : null; };
+    const mk = (kind, a, b) => { const w = assessRoute(sets, date, a, b); return w ? { kind, ...w } : null; };
     const trips = times.free
       ? [mk('sortie', '09:00', '17:00')]
       : [mk('aller', toHM(toMin(times.start) - trip - margin), times.start), mk('retour', times.end, toHM(toMin(times.end) + trip + margin))];
@@ -178,7 +206,7 @@ export function buildReport({ hours, today, nowHM = '00:00', sched = {}, setting
 // ---------- page ----------
 const getCfg = (pageId) => { const p = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); return p ? parse(p.props, {})?.dw_monoroue || null : null; };
 export function cleanSettings(v) {
-  const out = { trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
+  const out = { origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
   for (let p = 1; p <= 10; p++) {
     const r = v?.periods?.[p], d = DEFAULT_PERIODS[p];
     out.periods[p] = Array.isArray(r) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[0]) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : d;
@@ -188,6 +216,12 @@ export function cleanSettings(v) {
 const setCfg = (pageId, cfg) => {
   const row = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); const props = parse(row?.props, {}) || {};
   props.dw_monoroue = cfg; db.prepare('UPDATE pages SET props=?, updated_at=? WHERE id=?').run(JSON.stringify(props), now(), pageId);
+};
+const AUTO_TITLE = /^\s*(monoroue|🛴\s*monoroue)\s*(·.*)?$/i;
+/** Le titre de la page indique le trajet par défaut (« Monoroue · Soumagne → Herve ») tant qu'il n'a pas été personnalisé. */
+const syncTitle = (pageId, cfg) => {
+  const p = db.prepare('SELECT title FROM pages WHERE id=?').get(pageId); const s = cleanSettings(cfg), t = `Monoroue · ${s.origin.name} → ${s.dest.name}`;
+  if (p && p.title !== t && (!p.title || AUTO_TITLE.test(p.title) || /^Monoroue · .+ → .+$/.test(p.title))) db.prepare('UPDATE pages SET title=?, updated_at=? WHERE id=?').run(t, now(), pageId);
 };
 const setIcon = (pageId, icon) => { if (db.prepare('SELECT icon FROM pages WHERE id=?').get(pageId)?.icon !== icon) db.prepare('UPDATE pages SET icon=?, updated_at=? WHERE id=?').run(icon, now(), pageId); };
 
@@ -200,12 +234,13 @@ async function schedule(user, today, dates) {
   schedCache.set(user.id, { at: Date.now(), sched }); return sched;
 }
 
-export async function reportFor(user, cfg, { extraDays = 0, at = Date.now() } = {}) {
-  const { hours } = await forecast();
-  const { date: today, hm } = localParts(at), settings = cleanSettings(cfg);
+export async function reportFor(user, cfg, { extraDays = 0, at = Date.now(), dest = null } = {}) {
+  const { date: today, hm } = localParts(at), settings = cleanSettings(cfg), to = normalizePlace(dest) || settings.dest;
+  const places = samePlace(settings.origin, to) ? [settings.origin] : [settings.origin, to];
+  const sets = await Promise.all(places.map(async (pl) => ({ name: pl.name, hours: (await forecast(pl)).hours })));
   const need = []; for (let i = 0; i < 10; i++) { const d = addDays(today, i); if (isSchoolDay(d)) need.push(d); }
   const sched = user ? await schedule(user, today, need.slice(0, 10)).catch(() => ({})) : (schedCache.get('')?.sched || {});
-  return { ...buildReport({ hours, today, nowHM: hm, sched, settings, extraDays }), settings, updated: at, place: HERVE.name, wheel: V10 };
+  return { ...buildReport({ sets, today, nowHM: hm, sched, settings, extraDays }), settings, dest: to, isDefaultDest: samePlace(to, settings.dest), updated: at, place: to.name, route: `${settings.origin.name} → ${to.name}`, defaultRoute: `${settings.origin.name} → ${settings.dest.name}`, wheel: V10 };
 }
 
 // Mise à jour de l'icône toutes les 30 min (la page n'a pas besoin d'être ouverte)
@@ -235,7 +270,7 @@ monoroueRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
   try {
     const p = own(req, res); if (!p) return;
     const cfg = { enabled: true, ...cleanSettings(getCfg(p.id) || DEFAULT_SETTINGS) };
-    setCfg(p.id, cfg);
+    setCfg(p.id, cfg); syncTitle(p.id, cfg);
     const r = await reportFor(req.user, cfg).catch(() => null); setIcon(p.id, r?.color || '⚪');
     res.json({ ok: true, report: r });
   } catch (e) { next(e); }
@@ -243,15 +278,28 @@ monoroueRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
 monoroueRouter.post('/:id/disable', requireAuth, (req, res) => {
   const p = own(req, res); if (!p) return; const cfg = getCfg(p.id); if (cfg) setCfg(p.id, { ...cfg, enabled: false }); res.json({ ok: true });
 });
+/** Recherche d'un lieu par son nom (Belgique d'abord). */
+monoroueRouter.get('/geocode', requireAuth, async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 60); if (q.length < 2) return res.json({ results: [] });
+    const r = await fetcher(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=fr&format=json`).catch(() => { throw Object.assign(new Error('Recherche de lieu indisponible'), { status: 502 }); });
+    if (!r.ok) throw Object.assign(new Error('Recherche de lieu indisponible'), { status: 502 });
+    const j = await r.json(); const out = (j.results || []).map((x) => ({ ...normalizePlace({ name: x.name, lat: x.latitude, lon: x.longitude }), detail: [x.admin2 || x.admin1, x.country].filter(Boolean).join(', ') })).filter((x) => x.name);
+    res.json({ results: out.sort((a, b) => (/Belgi/.test(b.detail) ? 1 : 0) - (/Belgi/.test(a.detail) ? 1 : 0)) });
+  } catch (e) { next(e); }
+});
+monoroueRouter.get('/places', requireAuth, (req, res) => res.json({ places: PLACES }));
 monoroueRouter.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const p = own(req, res); if (!p) return; const cfg = getCfg(p.id);
     if (!cfg?.enabled) return res.json({ enabled: false });
-    const r = await reportFor(req.user, cfg, { extraDays: Math.max(0, Math.min(8, Number(req.query.extra) || 0)) });
-    setIcon(p.id, r.color); res.json({ enabled: true, ...r });
+    const dest = req.query.dlat ? { name: req.query.dname, lat: req.query.dlat, lon: req.query.dlon } : null; // destination choisie pour cette visite seulement
+    const r = await reportFor(req.user, cfg, { extraDays: Math.max(0, Math.min(8, Number(req.query.extra) || 0)), dest });
+    if (r.isDefaultDest) setIcon(p.id, r.color); // l'icône reste celle du trajet par défaut
+    res.json({ enabled: true, ...r });
   } catch (e) { next(e); }
 });
 monoroueRouter.put('/:id/settings', requireAuth, (req, res) => {
   const p = own(req, res); if (!p) return; const cfg = getCfg(p.id) || { enabled: true };
-  setCfg(p.id, { ...cfg, ...cleanSettings(req.body) }); res.json({ ok: true });
+  const next = { ...cfg, ...cleanSettings({ ...cfg, ...req.body }) }; setCfg(p.id, next); syncTitle(p.id, next); res.json({ ok: true });
 });
