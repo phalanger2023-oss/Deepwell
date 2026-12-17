@@ -474,8 +474,10 @@ async function changePageIcon(p) {
   const v = await pickIcon(p.icon); if (v === null) return;
   await api.patch(`/api/pages/${p.id}`, { icon: v || null }); await afterTreeChange(p.id);
 }
-async function duplicatePage(p) {
-  const r = await api.post(`/api/pages/${p.id}/duplicate`); await refreshTree(); toast('Page dupliquée'); location.hash = `#/page/${r.id}`;
+async function duplicatePage(p, { stay = false } = {}) {
+  if (stay) await flushSave(); // la page parente est enregistrée avant : le nouveau lien ne sera pas écrasé
+  const r = await api.post(`/api/pages/${p.id}/duplicate`); await refreshTree(); toast('Page dupliquée');
+  if (stay && S.current) showPage(S.current.id); else location.hash = `#/page/${r.id}`;
 }
 async function trashPage(p) {
   await api.del(`/api/pages/${p.id}`); await refreshTree();
@@ -827,7 +829,7 @@ async function showPage(id) {
     const host = h('div', {});
     body.append(host);
     S.editor = createEditor(host, { blocks, editable, hooks: {
-      duplicatePage: (id) => duplicatePage({ id }).catch((e) => toast(e.message, 'error')),
+      duplicatePage: (id) => duplicatePage({ id }, { stay: true }).catch((e) => toast(e.message, 'error')),
       mountSchoolFiles: schoolPanel ? (box) => { box.append(schoolPanel); } : null,
       onChange: () => { S.dirty = true; setStatus('Modifié…'); scheduleSave(); },
       upload: (f) => api.upload(f),

@@ -327,6 +327,18 @@ test('dossiers, déplacement (position) et duplication récursive', async () => 
   assert.ok(copyUn.blocks.every((b) => !['dup-1', 'dup-2'].includes(b.id)), 'nouveaux identifiants de blocs');
   assert.equal(copyUn.blocks.find((b) => b.type === 'child_page').content.page_id, copyKids[1].id, 'le lien pointe vers la sous-page COPIÉE');
   assert.equal((await api('a', 'GET', `/api/pages/${folder.id}`)).body.children.length, 3, 'l’original est intact');
+  // lien direct (sous-page) dans une colonne : la copie reçoit son propre lien juste après l'original, dans la MÊME colonne
+  const host = (await api('a', 'POST', '/api/pages', { title: 'Hôte colonnes' })).body, target = (await api('a', 'POST', '/api/pages', { title: 'Cible', parent_id: host.id })).body;
+  await api('a', 'PUT', `/api/pages/${host.id}/blocks`, { blocks: [
+    { id: 'cl-1', parent_id: null, type: 'column_list', content: {} }, { id: 'col-a', parent_id: 'cl-1', type: 'column', content: {} }, { id: 'col-b', parent_id: 'cl-1', type: 'column', content: {} },
+    { id: 'k-1', parent_id: 'col-a', type: 'paragraph', content: { rich_text: [] } }, { id: 'k-2', parent_id: 'col-b', type: 'child_page', content: { title: 'Cible', page_id: target.id } },
+    { id: 'k-3', parent_id: 'col-b', type: 'paragraph', content: { rich_text: [] } },
+  ] });
+  const tcopy = (await api('a', 'POST', `/api/pages/${target.id}/duplicate`)).body;
+  const hb = (await api('a', 'GET', `/api/pages/${host.id}`)).body.blocks, colB = hb.filter((b) => b.parent_id === 'col-b');
+  assert.deepEqual(colB.map((b) => b.type), ['child_page', 'child_page', 'paragraph'], 'le nouveau lien est juste après l’original, dans la colonne');
+  assert.equal(colB[0].content.page_id, target.id); assert.equal(colB[1].content.page_id, tcopy.id); assert.equal(colB[1].content.title, 'Cible (copie)');
+  assert.equal(hb.filter((b) => b.parent_id === 'col-a').length, 1);
   // droits : lecture seule => pas de duplication
   await api('a', 'POST', `/api/pages/${folder.id}/shares`, { email: 'b@x.fr', role: 'view' });
   assert.equal((await api('b', 'POST', `/api/pages/${folder.id}/duplicate`)).status, 403);

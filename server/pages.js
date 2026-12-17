@@ -282,6 +282,19 @@ pagesRouter.post('/:id/duplicate', requireAuth, (req, res) => {
         if (c !== b.content) db.prepare('UPDATE blocks SET content=? WHERE id=?').run(c, b.id);
       }
     }
+    // le « lien direct » (bloc sous-page) de l'original dans la page parente : la copie reçoit le sien juste à côté, dans la même colonne
+    if (src.parent_id) {
+      const par = db.prepare('SELECT kind FROM pages WHERE id=?').get(src.parent_id);
+      const link = par && par.kind !== 'database' ? db.prepare("SELECT * FROM blocks WHERE page_id=? AND type='child_page' AND content LIKE ? ORDER BY position LIMIT 1").all(src.parent_id, `%${src.id}%`).find((b) => (parse(b.content, {}).page_id || parse(b.content, {}).id) === src.id) : null;
+      if (link) {
+        const c = parse(link.content, {}), t = now(), title = db.prepare('SELECT title FROM pages WHERE id=?').get(newId).title;
+        const content = { ...c, title, page_id: newId }; delete content.id;
+        if (link.parent_id) db.prepare('UPDATE blocks SET position=position+1 WHERE page_id=? AND parent_id=? AND position>?').run(src.parent_id, link.parent_id, link.position);
+        else db.prepare('UPDATE blocks SET position=position+1 WHERE page_id=? AND parent_id IS NULL AND position>?').run(src.parent_id, link.position);
+        db.prepare('INSERT INTO blocks(id,page_id,parent_id,type,content,text,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(uid(), src.parent_id, link.parent_id, 'child_page', JSON.stringify(content), textOf(content), link.position + 1, t, t);
+        db.prepare('UPDATE pages SET updated_at=? WHERE id=?').run(t, src.parent_id);
+      }
+    }
     return newId;
   });
   gcalTouch(result);
