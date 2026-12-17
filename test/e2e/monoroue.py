@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 def trip(kind, a, b, lvl, why):
     return {'kind': kind, 'from': a, 'to': b, 'level': lvl, 'color': '🟢🟡🟠🔴'[lvl] if False else ['🟢', '🟡', '🟠', '🔴'][lvl], 'label': 'X', 'reasons': [{'level': lvl, 'text': t} for t in why], 'temp': [-1, 2], 'rain': 0.3, 'gust': 20, 'ice': lvl >= 2, 'dark': True}
 REPORT = {'enabled': True, 'today': '2026-12-18', 'schoolPeriod': True, 'color': '🔴', 'next': {'kind': 'aller', 'level': 3}, 'updated': 0, 'place': 'Herve',
-          'dest': {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, 'isDefaultDest': True, 'settings': {'origin': {'name': 'Soumagne', 'lat': 50.6122, 'lon': 5.7467}, 'dest': {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, 'trip_min': 30, 'days': 5, 'periods': {str(i): ['08:20', '09:10'] for i in range(1, 11)}},
+          'dest': {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, 'isDefaultDest': True, 'settings': {'origin': {'name': 'Soumagne', 'lat': 50.6122, 'lon': 5.7467}, 'dest': {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, 'places': [{'name': 'Soumagne', 'lat': 50.6122, 'lon': 5.7467}, {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, {'name': 'Liège', 'lat': 50.6326, 'lon': 5.5797}], 'trip_min': 30, 'days': 5, 'periods': {str(i): ['08:20', '09:10'] for i in range(1, 11)}},
           'days': [{'date': '2026-12-18', 'name': 'vendredi', 'today': True, 'start': '08:20', 'end': '15:30', 'assumed': False, 'level': 3, 'trips': [trip('aller', '07:40', '08:20', 3, ['verglas probable (sol ≤ 0 °C et humide)']), trip('retour', '15:30', '16:10', 0, [])]},
                    {'date': '2026-12-21', 'name': 'lundi', 'noClass': True}]}
 with sync_playwright() as pw:
@@ -38,6 +38,8 @@ with sync_playwright() as pw:
     assert 'par défaut : Herve' in pg.inner_text('.mono-route') and pg.locator('button', has_text='Définir Liège par défaut').count() == 1 and any('dname=' in u for u in seen)
     pg.locator('button', has_text='Revenir à Herve').click(); pg.wait_for_function("document.querySelector('.mono-title')?.innerText.includes('Herve')")
     pg.reload(); pg.wait_for_selector('.mono-title'); assert 'Soumagne → Herve' in pg.inner_text('.mono-title')       # réouverture : destination par défaut
-    pg.locator('button', has_text='Réglages').click(); pg.wait_for_selector('.modal'); assert pg.locator('.modal input[type=time]').count() == 20 and pg.locator('.modal select').count() == 2
+    pg.locator('button', has_text='Réglages').click(); pg.wait_for_selector('.modal'); assert pg.locator('.modal input[type=time]').count() == 20 and pg.locator('.modal select').count() == 2 and pg.locator('.modal summary', has_text='Lieux proposés').count() == 1
+    pg.locator('.modal summary', has_text='Lieux proposés').click(); assert pg.locator('.mono-places input[aria-label="Nom du lieu"]').count() == 3
+    pg.locator('.mono-places button[aria-label="Retirer Liège"]').click(); assert pg.locator('.mono-places input[aria-label="Nom du lieu"]').count() == 2
     pg.keyboard.press('Escape')
     assert not errs, errs; print('OK monoroue'); br.close()

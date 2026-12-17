@@ -116,6 +116,12 @@ test('API : /monoroue transforme la page, l’icône reçoit la couleur, la mét
   // nouveau défaut : le titre suit
   await api('PUT', `/api/monoroue/${p.id}/settings`, { dest: { name: 'Verviers', lat: 50.5896, lon: 5.8636 } });
   assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'Monoroue · Soumagne → Verviers');
+  // liste des lieux du menu : ajout, doublon ignoré, retrait
+  const base = (await api('GET', `/api/monoroue/${p.id}`)).body.settings.places; assert.ok(base.some((x) => x.name === 'Liège'));
+  await api('PUT', `/api/monoroue/${p.id}/settings`, { places: [...base, { name: 'Aubel', lat: 50.7, lon: 5.85 }, { name: 'aubel', lat: 50.7, lon: 5.85 }, { name: 'Faux', lat: 'x', lon: 1 }] });
+  const after2 = (await api('GET', `/api/monoroue/${p.id}`)).body.settings.places; assert.equal(after2.length, base.length + 1); assert.equal(after2.at(-1).name, 'Aubel');
+  await api('PUT', `/api/monoroue/${p.id}/settings`, { places: after2.filter((x) => x.name !== 'Liège') });
+  assert.ok(!(await api('GET', `/api/monoroue/${p.id}`)).body.settings.places.some((x) => x.name === 'Liège'));
   // recherche d'un lieu (géocodage simulé)
   M.setFetcher(async (u) => new Response(JSON.stringify({ results: [{ name: 'Aubel', latitude: 50.7, longitude: 5.85, admin2: 'Liège', country: 'Belgique' }] }), { status: 200 }));
   assert.deepEqual((await api('GET', '/api/monoroue/geocode?q=Aubel')).body.results[0].name, 'Aubel');

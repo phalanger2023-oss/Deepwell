@@ -27,36 +27,61 @@ function dayCard(d) {
 }
 const COLOR = (n) => ['🟢', '🟡', '🟠', '🔴'][n];
 
-/** Choix d'un lieu : liste des lieux proches + recherche par nom. `onPick(place)` reçoit {name, lat, lon}. */
-function placePicker(current, onPick) {
-  const sel = h('select', {}); let list = [];
-  const fill = (places, cur) => { list = places.slice(); if (!list.some((x) => x.name === cur.name)) list.unshift(cur); sel.replaceChildren(...list.map((x) => h('option', { value: x.name, selected: x.name === cur.name }, x.name))); };
-  fill([], current);
-  api.get('/api/monoroue/places').then((r) => fill(r.places, current)).catch(() => {});
+/** Choix d'un lieu dans la liste de la page + recherche par nom ; un lieu trouvé peut être ajouté à la liste (`onAdd`). */
+function placePicker(places, current, onPick, onAdd) {
+  const list = places.some((x) => x.name === current.name) ? places.slice() : [current, ...places];
+  const sel = h('select', {}, ...list.map((x) => h('option', { value: x.name, selected: x.name === current.name }, x.name)));
   sel.onchange = () => onPick(list.find((x) => x.name === sel.value));
-  const q = h('input', { type: 'search', placeholder: 'Autre lieu…', style: 'width:140px' }), out = h('div', { class: 'small' });
+  const q = h('input', { type: 'search', placeholder: 'Chercher un lieu…', style: 'width:150px' }), out = h('div', { class: 'small' });
   const search = async () => {
     if (q.value.trim().length < 2) return;
-    try { const r = await api.get(`/api/monoroue/geocode?q=${encodeURIComponent(q.value.trim())}`); out.replaceChildren(...(r.results.length ? r.results.map((x) => h('button', { class: 'btn small', style: 'margin:2px', onclick: () => { fill([...list.filter((y) => y.name !== x.name)], x); onPick(x); out.replaceChildren(); q.value = ''; } }, `${x.name}${x.detail ? ` (${x.detail})` : ''}`)) : [h('span', { class: 'muted' }, 'Aucun lieu trouvé')])); } catch (e) { out.replaceChildren(h('span', { class: 'muted' }, e.message || 'Recherche indisponible')); }
+    try {
+      const r = await api.get(`/api/monoroue/geocode?q=${encodeURIComponent(q.value.trim())}`);
+      out.replaceChildren(...(r.results.length ? r.results.map((x) => h('span', { style: 'display:inline-flex;gap:2px;margin:2px' },
+        h('button', { class: 'btn small', onclick: () => { out.replaceChildren(); q.value = ''; onPick(x); } }, `${x.name}${x.detail ? ` (${x.detail})` : ''}`),
+        onAdd ? h('button', { class: 'btn small', title: 'Ajouter à la liste', onclick: () => onAdd(x) }, '＋') : null)) : [h('span', { class: 'muted' }, 'Aucun lieu trouvé')]));
+    } catch (e) { out.replaceChildren(h('span', { class: 'muted' }, e.message || 'Recherche indisponible')); }
   };
   q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
   return h('div', { class: 'row', style: 'gap:6px;align-items:center;flex-wrap:wrap' }, sel, q, h('button', { class: 'btn small', onclick: search }, 'Chercher'), out);
 }
 
+/** Édition de la liste des lieux proposés : renommer, supprimer, ajouter (recherche par nom), rétablir la liste d'origine. */
+function placesEditor(places, onChange) {
+  const box = h('div', { class: 'mono-places' }); let q = null;
+  const draw = () => {
+    const search = h('input', { type: 'search', placeholder: 'Ajouter un lieu (nom de ville)…', style: 'width:200px' }), out = h('div', { class: 'small' });
+    const go = async () => {
+      if (search.value.trim().length < 2) return;
+      try { const r = await api.get(`/api/monoroue/geocode?q=${encodeURIComponent(search.value.trim())}`);
+        out.replaceChildren(...(r.results.length ? r.results.map((x) => h('button', { class: 'btn small', style: 'margin:2px', onclick: () => { if (!places.some((y) => y.name.toLowerCase() === x.name.toLowerCase())) places.push({ name: x.name, lat: x.lat, lon: x.lon }); onChange(); draw(); } }, `＋ ${x.name}${x.detail ? ` (${x.detail})` : ''}`)) : [h('span', { class: 'muted' }, 'Aucun lieu trouvé')]));
+      } catch (e) { out.replaceChildren(h('span', { class: 'muted' }, e.message || 'Recherche indisponible')); }
+    };
+    search.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+    box.replaceChildren(...places.map((pl, i) => h('div', { class: 'row', style: 'gap:6px;align-items:center;margin:2px 0' },
+      h('input', { value: pl.name, 'aria-label': 'Nom du lieu', style: 'width:180px', onchange: (e) => { const v = e.target.value.trim().slice(0, 60); if (v) pl.name = v; else e.target.value = pl.name; onChange(); } }),
+      h('span', { class: 'muted small' }, `${pl.lat.toFixed(3)}, ${pl.lon.toFixed(3)}`),
+      h('button', { class: 'btn small', title: 'Retirer de la liste', 'aria-label': `Retirer ${pl.name}`, onclick: () => { places.splice(i, 1); onChange(); draw(); } }, '✕'))),
+      h('div', { class: 'row', style: 'gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px' }, search, h('button', { class: 'btn small', onclick: go }, 'Chercher'), out));
+  };
+  draw(); return box;
+}
+
 function settingsDialog(page, s, done) {
-  let origin = s.origin, dest = s.dest;
+  let origin = s.origin, dest = s.dest; const places = s.places.map((x) => ({ ...x }));
   const trip = h('input', { type: 'number', min: 5, max: 120, value: s.trip_min, style: 'width:80px' }), days = h('input', { type: 'number', min: 1, max: 9, value: s.days, style: 'width:80px' });
   const per = {}; const rows = [];
   for (let p = 1; p <= 10; p++) { const a = h('input', { type: 'time', value: s.periods[p][0] }), b = h('input', { type: 'time', value: s.periods[p][1] }); per[p] = [a, b]; rows.push(h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { style: 'width:70px' }, `Période ${p}`), a, '→', b)); }
   const m = modal('Réglages Monoroue', h('div', { class: 'btn-dlg' },
-    h('div', {}, h('b', {}, 'Départ (domicile) '), placePicker(origin, (pl) => { origin = pl; })),
-    h('div', {}, h('b', {}, 'Destination par défaut '), placePicker(dest, (pl) => { dest = pl; })),
+    h('div', {}, h('b', {}, 'Départ (domicile) '), placePicker(places, origin, (pl) => { origin = pl; })),
+    h('div', {}, h('b', {}, 'Destination par défaut '), placePicker(places, dest, (pl) => { dest = pl; })),
+    h('details', {}, h('summary', {}, `Lieux proposés dans le menu (${places.length})`), placesEditor(places, () => {})),
     h('label', {}, 'Durée du trajet (minutes) ', trip), h('label', {}, 'Nombre de jours de cours affichés ', days),
     h('p', { class: 'muted small' }, 'Heures des périodes (le journal de classe donne la première et la dernière période de chaque jour) :'), ...rows,
     h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px;margin-top:10px' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Annuler'),
       h('button', { class: 'btn primary', onclick: async () => {
         const periods = {}; for (const p in per) periods[p] = [per[p][0].value, per[p][1].value];
-        try { await api.put(`/api/monoroue/${page.id}/settings`, { origin, dest, trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
+        try { await api.put(`/api/monoroue/${page.id}/settings`, { origin, dest, places, trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
       } }, 'Enregistrer'))));
 }
 
@@ -72,7 +97,7 @@ export async function mountMonoroue(host, page, { onIcon, onTitle } = {}) {
     const dd = r.settings.dest;
     const route = h('div', { class: 'mono-route' }, h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
       r.isDefaultDest ? h('span', { class: 'muted small' }, 'destination par défaut') : h('span', { class: 'muted small' }, `pour cette visite · par défaut : ${dd.name}`),
-      h('span', { class: 'mono-pick' }, h('span', { class: 'muted small' }, 'Changer la destination : '), placePicker(r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); })),
+      h('span', { class: 'mono-pick' }, h('span', { class: 'muted small' }, 'Changer la destination : '), placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, async (pl) => { try { await api.put(`/api/monoroue/${page.id}/settings`, { places: [...r.settings.places, pl] }); toast(`${pl.name} ajouté au menu`); draw(); } catch (e) { toast(e.message || 'Échec'); } })),
       r.isDefaultDest ? null : h('span', { style: 'display:flex;gap:6px' },
         h('button', { class: 'btn small', onclick: async () => { try { await api.put(`/api/monoroue/${page.id}/settings`, { dest: tmp }); tmp = null; toast('Nouvelle destination par défaut'); onTitle?.(); draw(); } catch (e) { toast(e.message || 'Échec'); } } }, `Définir ${tmp.name} par défaut`),
         h('button', { class: 'btn small', onclick: () => { tmp = null; draw(); } }, `Revenir à ${dd.name}`)));
