@@ -34,6 +34,16 @@ async function call(cfg, path, init = {}) {
 
 export const pdmPing = (cfg) => call(cfg, '/api/integration/ping');
 
+/** Les cours (avec leurs périodes) du journal de classe pour des dates AAAA-MM-JJ (10 au plus par appel). null si PDM n'est pas relié ou injoignable. */
+export async function pdmDays(user, dates, today) {
+  const cfg = pdmConfig(); if (!cfg || !dates.length) return null;
+  const fr = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  try {
+    const r = await call(cfg, '/api/integration/quick-days', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days_line: dates.slice(0, 10).map(fr).join(' '), today, user_id: user.id, user_role: user.role === 'admin' ? 'admin' : 'user' }) });
+    return Array.isArray(r.days) ? r.days : null;
+  } catch { return null; }
+}
+
 /** Dépose un PDF dans PDM. `source` évite les doublons si la demande est rejouée. Renvoie { name, folder, existing }. */
 export async function pdmUpload(cfg, { buffer, filename, folder, source, user }) {
   const form = new FormData();

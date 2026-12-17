@@ -497,11 +497,22 @@ function lockMenuItems(p, li) {
 // commande cachée de la console (non listée dans l'aide) : « codes » active/désactive l'option « Afficher le code » du clic droit (administrateur, session en cours)
 window.consoleExt = (cmd, arg, say) => {
   if (cmd === '/update' || cmd === 'update') { consoleUpdate(arg, say, S.me); return true; } // commande cachée : « /update all » (administrateur)
+  if (cmd === '/monoroue' || cmd === 'monoroue') { monoroueCommand(arg, say); return true; } // « /monoroue » : la page ouverte devient le tableau d'évaluation de la route (V10) ; « /monoroue off » l'enlève
   if (cmd !== 'codes') return false;
   if (S.me?.role !== 'admin') { say('commande inconnue : ' + cmd); return true; }
   const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
   say(on ? 'codes : « Afficher le code » ajouté au clic droit des pages verrouillées (cette session)' : 'codes : option retirée'); return true;
 };
+async function monoroueCommand(arg, say) {
+  const p = S.current; if (!p || p.kind === 'database') return say('Ouvre d’abord la page à transformer (pas une base de données).', '#e08f8f');
+  try {
+    if (/^(off|non|retirer|stop)$/i.test(String(arg || '').trim())) { await api.post(`/api/monoroue/${p.id}/disable`); say('Monoroue retiré de cette page.'); return showPage(p.id); }
+    say('Monoroue : récupération de la météo et de l’horaire…');
+    const r = await api.post(`/api/monoroue/${p.id}/enable`);
+    say(`Page transformée ${r.report?.color || ''} — elle se met à jour toute seule (icône comprise).`);
+    p.props = { ...(p.props || {}), dw_monoroue: { enabled: true } }; await refreshTree().catch(() => {}); showPage(p.id);
+  } catch (e) { say(`Échec : ${e.message || e}`, '#e08f8f'); }
+}
 async function pageContextMenu(x, y, p) {
   const container = p.kind !== 'database';
   let li = null; if (!S.token) { try { li = await api.get(`/api/pages/${p.id}/lock`); } catch { /* pas de verrou connu : pas d'entrée */ } }
@@ -766,6 +777,10 @@ async function showPage(id) {
       archHost.append(h('div', { class: 'arch-banner' }, pill, h('span', { class: 'muted small' }, 'Cette page garde l’ancienne structure du recueil.'),
         h('button', { class: 'btn small', onclick: () => modernizeDialog(page, () => showPage(page.id)) }, vi('refresh-cw', 14), 'Mettre à jour cette page')));
     }).catch(() => {});
+  }
+  if (!S.token && page.props?.dw_monoroue?.enabled && page.kind !== 'database') { // page « Monoroue » (commande « /monoroue »)
+    const monoHost = h('div', { class: 'mono-host' }); parts[1].append(monoHost);
+    import('./monoroue.js').then((m) => m.mountMonoroue(monoHost, page, { onIcon: (ic) => { if (page.icon !== ic) { page.icon = ic; refreshTree().then(() => drawSidebar()).catch(() => {}); } } })).catch(() => {});
   }
   let schoolPanel = null;
   if (!S.token && S.me && page.kind !== 'database' && page.kind !== 'template' && (data.parentSchema || crumbs.slice(-5).some((c) => c.kind === 'database'))) {

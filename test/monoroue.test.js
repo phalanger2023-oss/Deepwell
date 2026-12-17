@@ -1,0 +1,106 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-mono-'));
+const M = await import('../server/monoroue.js');
+
+const mkDay = (date, f = () => ({})) => {
+  const o = { time: [], temperature_2m: [], dew_point_2m: [], precipitation: [], snowfall: [], snow_depth: [], weather_code: [], visibility: [], wind_speed_10m: [], wind_gusts_10m: [], soil_temperature_0cm: [], is_day: [] };
+  for (let h = 0; h < 24; h++) {
+    const v = { temperature_2m: 8, dew_point_2m: 3, precipitation: 0, snowfall: 0, snow_depth: 0, weather_code: 1, visibility: 20000, wind_speed_10m: 10, wind_gusts_10m: 18, soil_temperature_0cm: 8, is_day: h >= 8 && h < 17 ? 1 : 0, ...f(h) };
+    o.time.push(`${date}T${String(h).padStart(2, '0')}:00`); for (const k in v) o[k].push(v[k]);
+  }
+  return o;
+};
+const merge = (...ds) => ({ hourly: ds.reduce((a, d) => { for (const k in d) a[k] = (a[k] || []).concat(d[k]); return a; }, {}) });
+
+test('calendrier : week-ends et congés FWB ne sont pas des jours de cours', () => {
+  assert.equal(M.isSchoolDay('2026-12-18'), true);
+  assert.equal(M.isSchoolDay('2026-12-19'), false);
+  assert.equal(M.isSchoolDay('2026-12-22'), false);
+  assert.equal(M.isSchoolDay('2027-01-04'), true);
+  assert.equal(M.isSchoolDay('2027-05-06'), false); assert.equal(M.isSchoolDay('2027-05-10'), true); // Pâques : 26/04 → 09/05
+});
+
+test('évaluation : sec = vert, verglas = rouge, vent et pluie montent le niveau', () => {
+  const ok = { temp: 10, dew: 4, rain: 0, snow: 0, snowDepth: 0, code: 1, vis: 20000, wind: 8, gust: 15, ground: 10, day: true };
+  assert.equal(M.assessHour(ok).level, 0);
+  assert.equal(M.assessHour({ ...ok, temp: 0, ground: -0.5, rain: 0.3, code: 61 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, code: 66 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, rain: 1.5 }).level, 2);
+  assert.equal(M.assessHour({ ...ok, rain: 0.2 }).level, 1);
+  assert.equal(M.assessHour({ ...ok, gust: 60 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, vis: 300 }).level, 2);
+  assert.equal(M.assessHour({ ...ok, temp: -12, ground: -12 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, rain: 1.5, gust: 42 }).level, 3, 'deux risques « orange » = rouge');
+  assert.equal(M.assessHour({ ...ok, day: false }).level, 1);
+});
+
+test('rapport : horaire du journal, aller/retour, verglas le matin, icône = prochain trajet', () => {
+  const hours = M.parseHourly(merge(mkDay('2026-12-17'), mkDay('2026-12-18', (h) => (h >= 7 && h <= 9 ? { temperature_2m: -1, soil_temperature_0cm: -1.5, precipitation: 0.3, weather_code: 61 } : {})), mkDay('2026-12-19'), mkDay('2026-12-20'), mkDay('2026-12-21')));
+  const sched = { '2026-12-17': [{ key: 'MATH', periods: [2, 3] }], '2026-12-18': [{ key: 'FR', periods: [1, 2, 3, 4, 5, 6, 7] }] };
+  const r = M.buildReport({ hours, today: '2026-12-17', nowHM: '12:00', sched });
+  assert.equal(r.schoolPeriod, true);
+  const d17 = r.days[0], d18 = r.days[1];
+  assert.equal(d17.start, '09:10'); assert.equal(d17.end, '11:05');
+  assert.deepEqual(d17.trips.map((t) => t.kind), ['aller', 'retour']);
+  assert.equal(d18.trips[0].level, 3); assert.equal(d18.trips[0].color, '🔴');
+  assert.equal(d18.trips[1].level, 0);
+  assert.equal(r.next.date, '2026-12-18', 'les trajets du 17 sont passés ; le prochain est l’aller du 18');
+  assert.equal(r.color, '🔴');
+  assert.equal(r.days.length >= 2 && r.days.every((d) => M.isSchoolDay(d.date)), true);
+});
+
+test('hors période de cours : seulement le jour même, puis « voir plus »', () => {
+  const hours = M.parseHourly(merge(...['21', '22', '23', '24', '25'].map((d) => mkDay(`2026-12-${d}`))));
+  const r = M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00' });
+  assert.equal(r.schoolPeriod, false); assert.equal(r.days.length, 1); assert.equal(r.days[0].free, true);
+  assert.equal(M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00', extraDays: 2 }).days.length, 3);
+});
+
+test('horaire absent du journal : horaire habituel signalé « supposé »', () => {
+  const hours = M.parseHourly(merge(mkDay('2026-12-18')));
+  const r = M.buildReport({ hours, today: '2026-12-18', nowHM: '06:00', sched: {} });
+  assert.equal(r.days[0].assumed, true); assert.equal(r.days[0].start, '08:20');
+});
+
+test('réglages : valeurs invalides ramenées aux valeurs par défaut', () => {
+  const s = M.cleanSettings({ trip_min: 999, days: 0, periods: { 1: ['9h', '10'], 2: ['09:30', '10:20'] } });
+  assert.equal(s.trip_min, 120); assert.equal(s.days, 5); assert.deepEqual(s.periods[1], M.DEFAULT_PERIODS[1]); assert.deepEqual(s.periods[2], ['09:30', '10:20']);
+});
+
+let server, base, cookie = '', DB;
+async function api(method, url, body) {
+  const r = await fetch(base + url, { method, headers: { 'x-dw': '1', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const set = r.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; }
+  return { status: r.status, body: j };
+}
+before(async () => {
+  const { app } = await import('../server/index.js'); DB = await import('../server/db.js');
+  server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server?.close(); setTimeout(() => process.exit(0), 100).unref(); });
+
+test('API : /monoroue transforme la page, l’icône reçoit la couleur, la météo est mise en cache', async () => {
+  const days = []; const d0 = new Date(); for (let i = -1; i < 11; i++) days.push(mkDay(new Date(d0.getTime() + i * 86400000).toISOString().slice(0, 10)));
+  let calls = 0; M.setFetcher(async () => { calls++; return new Response(JSON.stringify(merge(...days)), { status: 200 }); });
+  await api('POST', '/api/auth/register', { email: 'm@x.fr', password: 'motdepasse1', name: 'M' });
+  const p = (await api('POST', '/api/pages', { title: 'Monoroue' })).body;
+  const on = await api('POST', `/api/monoroue/${p.id}/enable`);
+  assert.equal(on.status, 200);
+  const row = DB.db.prepare('SELECT icon, props FROM pages WHERE id=?').get(p.id);
+  assert.ok(['🟢', '🟡', '🟠', '🔴', '⚪'].includes(row.icon), `icône ${row.icon}`);
+  assert.equal(JSON.parse(row.props).dw_monoroue.enabled, true);
+  const g = await api('GET', `/api/monoroue/${p.id}`);
+  assert.equal(g.body.enabled, true); assert.ok(g.body.days.length >= 1); assert.equal(calls, 1, 'une seule requête météo (cache)');
+  assert.equal((await api('PUT', `/api/monoroue/${p.id}/settings`, { trip_min: 45 })).status, 200);
+  assert.equal((await api('GET', `/api/monoroue/${p.id}`)).body.settings.trip_min, 45);
+  await api('POST', `/api/monoroue/${p.id}/disable`);
+  assert.equal((await api('GET', `/api/monoroue/${p.id}`)).body.enabled, false);
+  const db = (await api('POST', '/api/pages', { title: 'Base', kind: 'database' })).body;
+  assert.equal((await api('POST', `/api/monoroue/${db.id}/enable`)).status, 404);
+});

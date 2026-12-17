@@ -1245,3 +1245,16 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > :first-child { display: none; } /* l'icône de page : de la place pour le titre */
 @media (hover: hover) { .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item:has(> .cal-pin) { padding-right: 6px; } .cal-main .cal-item > .cal-pin:not(.on) { opacity: 0; background: var(--card); } .cal-main .cal-item:hover > .cal-pin, .cal-main .cal-item:focus-within > .cal-pin { opacity: 1; } }
 @media (hover: none) { .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item:has(> .cal-pin) { padding-right: 26px; } .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-pin { min-width: 26px; min-height: 26px; } }
+
+/* Page « Monoroue » : conditions de route pour la V10 */
+.mono { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 18px; }
+.mono-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border, #ddd); border-radius: 10px; }
+.mono-big { font-size: 34px; line-height: 1; }
+.mono-day { border: 1px solid var(--border, #ddd); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.mono-day-h { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.mono-dot { font-size: 16px; } .mono-dot.big { font-size: 20px; }
+.mono-trip { padding: 4px 10px; display: flex; flex-direction: column; gap: 2px; }
+.mono-trip-h { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.mono-label { margin-left: auto; font-weight: 600; font-size: 13px; }
+.mono-why { margin: 2px 0 0; padding-left: 18px; font-size: 13px; }
+.mono-legend { line-height: 1.4; }
