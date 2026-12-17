@@ -1236,13 +1236,12 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .pin-rules { display: flex; flex-direction: column; gap: 8px; } .pin-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .pin-rule .input { min-height: 36px; flex: 1 1 120px; } .pin-join { flex: 0 0 64px !important; }
 .pin-rules-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 @media (max-width: 800px) { .cal-wrap, .cal-wrap.side-left { flex-direction: column; } .pin-pane, .pin-pane.closed { flex: none; width: 100%; max-height: 40vh; } .cal-wrap.side-left .pin-pane { order: 0; } }
-/* volet ouvert : la grille est plus étroite, les éléments restent sur UNE ligne (sinon les cases deviennent très hautes) */
+/* volet ouvert : la grille est plus étroite, mais comme dans Notion on garde le titre (3 lignes puis « … »), l'icône et les propriétés */
 .cal-wrap:has(.pin-pane:not(.closed)) .cal-cell { min-height: 110px; }
-.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item { flex-wrap: nowrap; align-items: center; padding-top: 1px; padding-bottom: 1px; }
-.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; line-height: 1.25; font-size: 1.02em; } /* titre lisible : jusqu'à 3 lignes */
-.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item { align-items: flex-start; }
-.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > .cal-props, .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > .cal-ex { display: none; }
-.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > :first-child { display: none; } /* l'icône de page : de la place pour le titre */
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item { flex-wrap: wrap; align-items: flex-start; padding-top: 2px; padding-bottom: 2px; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > span:not(.cal-pin):not(:first-child) { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; line-height: 1.25; font-size: 1.02em; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > .cal-props { font-size: .82em; }
+.cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item > .cal-ex { -webkit-line-clamp: 2; }
 @media (hover: hover) { .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item:has(> .cal-pin) { padding-right: 6px; } .cal-main .cal-item > .cal-pin:not(.on) { opacity: 0; background: var(--card); } .cal-main .cal-item:hover > .cal-pin, .cal-main .cal-item:focus-within > .cal-pin { opacity: 1; } }
 @media (hover: none) { .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-item:has(> .cal-pin) { padding-right: 26px; } .cal-wrap:has(.pin-pane:not(.closed)) .cal-main .cal-pin { min-width: 26px; min-height: 26px; } }
 

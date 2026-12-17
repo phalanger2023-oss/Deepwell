@@ -34,9 +34,9 @@ with sync_playwright() as pw:
     txt = pg.inner_text('.mono'); assert 'verglas probable' in txt and 'Aller' in txt and 'Retour' in txt and 'pas de cours' in txt and 'Inmotion V10' in txt, txt
     assert pg.locator('.mono-big').inner_text() == '🔴'
     assert 'Soumagne → Herve' in pg.inner_text('.mono-title') and 'destination par défaut' in pg.inner_text('.mono-route')
-    pg.locator('.mono-pick select').select_option('Liège'); pg.wait_for_function("document.querySelector('.mono-title').innerText.includes('Liège')")
+    pg.locator('.mono-pick select').select_option('Liège'); pg.wait_for_timeout(800); pg.wait_for_function("document.querySelector('.mono-title')?.innerText.includes('Liège')")
     assert 'par défaut : Herve' in pg.inner_text('.mono-route') and pg.locator('button', has_text='Définir Liège par défaut').count() == 1 and any('dname=' in u for u in seen)
-    pg.locator('button', has_text='Revenir à Herve').click(); pg.wait_for_function("document.querySelector('.mono-title').innerText.includes('Herve')")
+    pg.locator('button', has_text='Revenir à Herve').click(); pg.wait_for_function("document.querySelector('.mono-title')?.innerText.includes('Herve')")
     pg.reload(); pg.wait_for_selector('.mono-title'); assert 'Soumagne → Herve' in pg.inner_text('.mono-title')       # réouverture : destination par défaut
     pg.locator('button', has_text='Réglages').click(); pg.wait_for_selector('.modal'); assert pg.locator('.modal input[type=time]').count() == 20 and pg.locator('.modal select').count() == 2
     pg.keyboard.press('Escape')
