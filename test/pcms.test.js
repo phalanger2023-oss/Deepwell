@@ -32,10 +32,18 @@ test('évaluation : sec = vert, verglas = rouge, vent et pluie montent le niveau
   assert.equal(M.assessHour({ ...ok, code: 66 }).level, 3);
   assert.equal(M.assessHour({ ...ok, rain: 1.5 }).level, 2);
   assert.equal(M.assessHour({ ...ok, rain: 0.2 }).level, 1);
-  assert.equal(M.assessHour({ ...ok, gust: 60 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, gust: 36 }).level, 0, 'rafales à 36 km/h : rien à signaler');
+  assert.equal(M.assessHour({ ...ok, gust: 45 }).level, 1); assert.equal(M.assessHour({ ...ok, gust: 60 }).level, 2); assert.equal(M.assessHour({ ...ok, gust: 75 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, wind: 42, gust: 50 }).level, 1, 'vent soutenu : jamais plus que « prudence »');
   assert.equal(M.assessHour({ ...ok, vis: 300 }).level, 2);
   assert.equal(M.assessHour({ ...ok, temp: -12, ground: -12 }).level, 3);
-  assert.equal(M.assessHour({ ...ok, rain: 1.5, gust: 42 }).level, 3, 'deux risques « orange » = rouge');
+  assert.equal(M.assessHour({ ...ok, rain: 1.5, gust: 58 }).level, 3, 'deux risques « orange » = rouge');
+  // la veille : pluie dans les 12 h puis gel = verglas ; routes détrempées après une grosse pluie
+  const rainy = Array.from({ length: 6 }, () => ({ rain: 1, snow: 0, ground: 3, temp: 3 })), dryFrost = { ...ok, temp: -1, ground: -1, dew: -3 };
+  assert.equal(M.assessHour(dryFrost, [{ rain: 0, snow: 0 }]).level, 1, 'gel sec sans eau récente : prudence seulement');
+  assert.equal(M.assessHour(dryFrost, rainy.concat(Array.from({ length: 6 }, () => ({ rain: 0, snow: 0 })))).level, 3, 'eau de la veille gelée : rouge');
+  assert.ok(M.assessHour({ ...ok, temp: 2, ground: 2.5, dew: 1.5 }, [{ rain: 0, snow: 0, ground: -1, temp: -1 }]).reasons.some((r) => /plaques/.test(r.text)));
+  assert.ok(M.assessHour(ok, Array.from({ length: 24 }, () => ({ rain: 0.5, snow: 0 }))).reasons.some((r) => /détrempées/.test(r.text)));
   assert.equal(M.assessHour({ ...ok, day: false }).level, 1);
 });
 
@@ -113,7 +121,7 @@ after(() => { server?.close(); setTimeout(() => process.exit(0), 100).unref(); }
 
 test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo est mise en cache', async () => {
   const days = []; const d0 = new Date(); for (let i = -1; i < 11; i++) days.push(mkDay(new Date(d0.getTime() + i * 86400000).toISOString().slice(0, 10)));
-  let calls = 0; M.setFetcher(async () => { calls++; return new Response(JSON.stringify(merge(...days)), { status: 200 }); });
+  let calls = 0, lastUrl = ''; M.setFetcher(async (u) => { calls++; lastUrl = u; return new Response(JSON.stringify(merge(...days)), { status: 200 }); });
   await api('POST', '/api/auth/register', { email: 'm@x.fr', password: 'motdepasse1', name: 'M' });
   const p = (await api('POST', '/api/pages', { title: 'P.CM.S.' })).body;
   const on = await api('POST', `/api/pcms/${p.id}/enable`);
@@ -122,7 +130,7 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   assert.ok(['🟢', '🟡', '🟠', '🔴', '⚪'].includes(row.icon), `icône ${row.icon}`);
   assert.equal(JSON.parse(row.props).dw_pcms.enabled, true);
   const g = await api('GET', `/api/pcms/${p.id}`);
-  assert.equal(g.body.enabled, true); assert.ok(g.body.days.length >= 1); assert.equal(calls, 2, 'Soumagne + Herve : une requête par lieu'); await api('GET', `/api/pcms/${p.id}`); assert.equal(calls, 2, 'puis cache');
+  assert.equal(g.body.enabled, true); assert.ok(g.body.days.length >= 1); assert.equal(calls, 2, 'Soumagne + Herve : une requête par lieu'); assert.match(lastUrl, /past_days=1/, 'la météo de la veille est demandée'); await api('GET', `/api/pcms/${p.id}`); assert.equal(calls, 2, 'puis cache');
   assert.equal(g.body.route, 'Soumagne → Herve'); assert.equal(g.body.isDefaultDest, true);
   assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'P.CM.S. · Soumagne → Herve');
   assert.equal((await api('PUT', `/api/pcms/${p.id}/settings`, { trip_min: 45 })).status, 200);

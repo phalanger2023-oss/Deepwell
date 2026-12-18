@@ -71,7 +71,7 @@ const HOURLY = 'temperature_2m,dew_point_2m,precipitation,snowfall,snow_depth,we
 export async function forecast(place = HERVE) {
   const key = `${place.lat},${place.lon}`, hit = cache.get(key);
   if (hit && Date.now() - hit.at < 20 * 60_000) return hit;
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&hourly=${HOURLY}&timezone=${encodeURIComponent(TZ)}&forecast_days=10&past_hours=6`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&hourly=${HOURLY}&timezone=${encodeURIComponent(TZ)}&forecast_days=10&past_days=1`; // la veille compte : route encore mouillée, eau gelée pendant la nuit, flaques
   const r = await fetcher(url).catch(() => { throw Object.assign(new Error('Météo indisponible (pas de connexion au service météo)'), { status: 502 }); });
   if (!r.ok) throw Object.assign(new Error(`Météo indisponible (${r.status})`), { status: 502 });
   const fresh = { at: Date.now(), hours: parseHourly(await r.json()) }; cache.set(key, fresh);
@@ -95,13 +95,19 @@ export function assessHour(h, prev = []) {
   const out = [];
   const add = (n, text) => out.push({ level: n, text });
   const T = h.temp ?? 5, surface = h.ground ?? T, wetBefore = prev.slice(-3).some((x) => x.rain >= 0.1 || x.snow > 0);
+  // la veille et la nuit comptent : de l'eau tombée ces dernières heures peut avoir gelé ou laissé la route détrempée
+  const last12 = prev.slice(-12), rain12 = last12.reduce((a, x) => a + (x.rain || 0), 0), rain24 = prev.slice(-24).reduce((a, x) => a + (x.rain || 0), 0);
+  const recentWater = rain12 >= 0.5 || last12.some((x) => x.snow > 0);
   const wet = h.rain >= 0.1 || wetBefore || (h.dew != null && T - h.dew <= 1.5);
   const damp = h.rain >= 0.1 || wetBefore;
+  const frostBefore = prev.slice(-8).some((x) => (x.ground ?? x.temp ?? 9) <= 0), spreadSmall = h.dew != null && T - h.dew <= 1.5;
   // gel et verglas : le plus dangereux (pneu 16″ sur route : aucune adhérence sur la glace)
   if (FREEZING_RAIN.has(h.code)) add(3, 'pluie verglaçante');
   else if (surface <= 0.5 && (damp || h.snow > 0 || h.snowDepth > 0)) add(3, 'verglas probable (sol ≤ 0 °C et humide)');
-  else if (surface <= 1.5 && wet) add(2, 'risque de givre ou de verglas');
+  else if (surface <= 0.5 && recentWater) add(3, 'verglas probable : l’eau tombée ces dernières heures a gelé');
+  else if (surface <= 1.5 && (wet || recentWater)) add(2, 'risque de givre ou de verglas');
   else if (surface <= 0.5) add(1, 'gel : routes sèches, mais plaques possibles à l’ombre et sur les ponts');
+  if (surface > 1.5 && surface <= 4 && frostBefore && (recentWater || spreadSmall)) add(1, 'plaques de verglas possibles à l’ombre (il a gelé cette nuit)');
   if (T <= V10.minTempC) add(3, `sous la limite de la V10 (${V10.minTempC} °C)`);
   else if (T <= -5) add(2, 'très froid : batterie nettement moins performante, risque de coupure');
   else if (T <= 3) add(1, 'froid : autonomie réduite (charge-la au chaud, pneus à contrôler : ~2,8 bar)');
@@ -112,14 +118,15 @@ export function assessHour(h, prev = []) {
   else if (h.snow > 0) add(2, 'flocons');
   // pluie (la V10 est IP55 : la pluie ne l'abîme pas, mais l'adhérence et la visibilité baissent ; jamais de flaque profonde : pédales à 17 cm)
   if (h.code >= 95) add(3, 'orage');
+  else if (h.rain < 0.1 && rain24 >= 8) add(1, 'routes détrempées et flaques (forte pluie ces dernières 24 h)');
   else if (h.rain >= 3) add(3, `forte pluie (${h.rain.toFixed(1)} mm/h) : flaques et freinage long`);
   else if (h.rain >= 1) add(2, `pluie (${h.rain.toFixed(1)} mm/h) : adhérence réduite, évite les flaques`);
   else if (h.rain >= 0.1) add(1, `faible pluie (${h.rain.toFixed(1)} mm/h) : route mouillée, freine plus tôt`);
-  // vent (≈ 21 kg, haute silhouette : les rafales déportent ; vent de face = batterie)
-  if (h.gust >= 55) add(3, `rafales à ${Math.round(h.gust)} km/h`);
-  else if (h.gust >= 40) add(2, `rafales à ${Math.round(h.gust)} km/h : la roue est déportée`);
-  else if (h.gust >= 28) add(1, `vent à ${Math.round(h.gust)} km/h en rafales`);
-  if (h.wind >= 35 && h.gust < 55) add(2, `vent soutenu ${Math.round(h.wind)} km/h : consommation en hausse`);
+  // vent : la V10 (≈ 21 kg, 25 km/h) le supporte bien jusqu'à des rafales assez fortes ; seul un vent vraiment fort déporte la roue. Le vent de face use surtout la batterie.
+  if (h.gust >= 70) add(3, `rafales à ${Math.round(h.gust)} km/h`);
+  else if (h.gust >= 55) add(2, `rafales à ${Math.round(h.gust)} km/h : la roue est déportée`);
+  else if (h.gust >= 42) add(1, `vent fort, rafales à ${Math.round(h.gust)} km/h`);
+  if (h.wind >= 40 && h.gust < 70) add(1, `vent soutenu ${Math.round(h.wind)} km/h : consommation en hausse`);
   // visibilité et nuit
   if (h.vis != null) {
     if (h.vis < 200) add(3, 'brouillard épais');
@@ -138,7 +145,7 @@ export function assessWindow(hours, date, from, to) {
   const m0 = minutesOf(date, from), m1 = minutesOf(date, to);
   const idx = []; hours.forEach((h, i) => { const s = minutesOf(h.date, h.hm); if (s + 60 > m0 && s < m1) idx.push(i); });
   if (!idx.length) return null;
-  const ev = idx.map((i) => ({ h: hours[i], a: assessHour(hours[i], hours.slice(Math.max(0, i - 6), i)) }));
+  const ev = idx.map((i) => ({ h: hours[i], a: assessHour(hours[i], hours.slice(Math.max(0, i - 24), i)) }));
   let level = 0; const seen = new Map();
   for (const { a } of ev) { level = Math.max(level, a.level); for (const r of a.reasons) if (!seen.has(r.text) || seen.get(r.text) < r.level) seen.set(r.text, r.level); }
   const reasons = [...seen].map(([text, l]) => ({ level: l, text })).sort((a, b) => b.level - a.level).slice(0, 5);
