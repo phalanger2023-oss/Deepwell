@@ -70,18 +70,23 @@ function placesEditor(places, onChange) {
 function settingsDialog(page, s, done) {
   let origin = s.origin, dest = s.dest; const places = s.places.map((x) => ({ ...x }));
   const trip = h('input', { type: 'number', min: 5, max: 120, value: s.trip_min, style: 'width:80px' }), days = h('input', { type: 'number', min: 1, max: 9, value: s.days, style: 'width:80px' });
+  const WD = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'], wk = {}, wkRows = [];
+  for (let d = 1; d <= 5; d++) { const a = h('input', { type: 'time', value: s.week[d][0] }), b = h('input', { type: 'time', value: s.week[d][1] }); wk[d] = [a, b]; wkRows.push(h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { style: 'width:80px' }, WD[d]), 'début', a, 'fin', b)); }
+  const source = h('select', {}, h('option', { value: 'week', selected: s.source !== 'journal' }, 'Horaire fixe de la semaine (recommandé)'), h('option', { value: 'journal', selected: s.source === 'journal' }, 'Journal de classe PDM (périodes)'));
   const per = {}; const rows = [];
   for (let p = 1; p <= 10; p++) { const a = h('input', { type: 'time', value: s.periods[p][0] }), b = h('input', { type: 'time', value: s.periods[p][1] }); per[p] = [a, b]; rows.push(h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { style: 'width:70px' }, `Période ${p}`), a, '→', b)); }
   const m = modal('Réglages P.CM.S.', h('div', { class: 'btn-dlg' },
     h('div', {}, h('b', {}, 'Départ (domicile) '), placePicker(places, origin, (pl) => { origin = pl; })),
     h('div', {}, h('b', {}, 'Destination par défaut '), placePicker(places, dest, (pl) => { dest = pl; })),
     h('details', {}, h('summary', {}, `Lieux proposés dans le menu (${places.length})`), placesEditor(places, () => {})),
+    h('label', {}, 'Source de l’horaire ', source),
+    h('p', { class: 'muted small' }, 'Horaire fixe : début et fin des cours chaque jour de la semaine.'), ...wkRows,
     h('label', {}, 'Durée du trajet (minutes) ', trip), h('label', {}, 'Nombre de jours de cours affichés ', days),
-    h('p', { class: 'muted small' }, 'Heures des périodes (le journal de classe donne la première et la dernière période de chaque jour) :'), ...rows,
+    h('details', {}, h('summary', {}, 'Heures des périodes (seulement pour la source « journal de classe »)'), ...rows),
     h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px;margin-top:10px' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Annuler'),
       h('button', { class: 'btn primary', onclick: async () => {
         const periods = {}; for (const p in per) periods[p] = [per[p][0].value, per[p][1].value];
-        try { await api.put(`/api/pcms/${page.id}/settings`, { origin, dest, places, trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
+        try { await api.put(`/api/pcms/${page.id}/settings`, { origin, dest, places, source: source.value, week: Object.fromEntries(Object.entries(wk).map(([d, [a, b]]) => [d, [a.value, b.value]])), trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
       } }, 'Enregistrer'))));
 }
 

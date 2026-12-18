@@ -44,7 +44,9 @@ export const DEFAULT_PERIODS = {
   1: ['08:20', '09:10'], 2: ['09:10', '10:00'], 3: ['10:15', '11:05'], 4: ['11:05', '11:55'], 5: ['12:45', '13:35'],
   6: ['13:35', '14:25'], 7: ['14:40', '15:30'], 8: ['15:30', '16:20'], 9: ['16:20', '17:10'], 10: ['17:10', '18:00'],
 };
-export const DEFAULT_SETTINGS = { trip_min: 30, periods: DEFAULT_PERIODS, days: 5, origin: SOUMAGNE, dest: HERVE };
+/** Horaire fixe de la semaine (1 = lundi … 5 = vendredi) : début et fin des cours. Source par défaut ; le journal de classe PDM reste possible (`source: 'journal'`). */
+export const DEFAULT_WEEK = { 1: ['08:25', '14:40'], 2: ['08:25', '15:40'], 3: ['08:25', '11:40'], 4: ['08:25', '16:25'], 5: ['08:25', '16:25'] };
+export const DEFAULT_SETTINGS = { trip_min: 30, periods: DEFAULT_PERIODS, days: 5, origin: SOUMAGNE, dest: HERVE, source: 'week', week: DEFAULT_WEEK };
 
 // ---------- dates (tout en heure locale belge, sans dépendre du fuseau du serveur) ----------
 const TZ = 'Europe/Brussels';
@@ -188,7 +190,8 @@ export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, s
   for (let i = 0; days.length < want && i < 10; i++) {
     const date = addDays(today, i);
     if (schoolPeriod && !isSchoolDay(date)) continue;
-    const times = schoolPeriod ? dayTimes(sched[date], settings) : { start: '09:00', end: '17:00', assumed: true, free: true };
+    const wk = settings.source === 'journal' ? null : (settings.week || DEFAULT_WEEK)[weekday(date)];
+    const times = schoolPeriod ? (settings.source === 'journal' ? dayTimes(sched[date], settings) : wk ? { start: wk[0], end: wk[1], assumed: false } : null) : { start: '09:00', end: '17:00', assumed: true, free: true };
     if (!times) { if (i === 0 || isSchoolDay(date)) days.push({ date, name: DAY_NAMES[weekday(date)], noClass: true }); continue; }
     const mk = (kind, a, b) => { const w = assessRoute(sets, date, a, b); return w ? { kind, ...w } : null; };
     const trips = times.free
@@ -208,7 +211,9 @@ export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, s
 const getCfg = (pageId) => { const p = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); if (!p) return null; const pr = parse(p.props, {}) || {}; return pr.dw_pcms || pr.dw_monoroue || null; };
 export function cleanSettings(v) {
   const seen = new Set(), places = (Array.isArray(v?.places) ? v.places : []).map(normalizePlace).filter((x) => x && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase())).slice(0, 40);
-  const out = { places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
+  const TM = /^([01]\d|2[0-3]):[0-5]\d$/, week = {};
+  for (let d = 1; d <= 5; d++) { const r = v?.week?.[d]; week[d] = Array.isArray(r) && TM.test(r[0]) && TM.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : DEFAULT_WEEK[d]; }
+  const out = { source: v?.source === 'journal' ? 'journal' : 'week', week, places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
   for (let p = 1; p <= 10; p++) {
     const r = v?.periods?.[p], d = DEFAULT_PERIODS[p];
     out.periods[p] = Array.isArray(r) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[0]) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : d;
@@ -241,7 +246,7 @@ export async function reportFor(user, cfg, { extraDays = 0, at = Date.now(), des
   const places = samePlace(settings.origin, to) ? [settings.origin] : [settings.origin, to];
   const sets = await Promise.all(places.map(async (pl) => ({ name: pl.name, hours: (await forecast(pl)).hours })));
   const need = []; for (let i = 0; i < 10; i++) { const d = addDays(today, i); if (isSchoolDay(d)) need.push(d); }
-  const sched = user ? await schedule(user, today, need.slice(0, 10)).catch(() => ({})) : (schedCache.get('')?.sched || {});
+  const sched = user && settings.source === 'journal' ? await schedule(user, today, need.slice(0, 10)).catch(() => ({})) : (schedCache.get('')?.sched || {});
   return { ...buildReport({ sets, today, nowHM: hm, sched, settings, extraDays }), settings, dest: to, isDefaultDest: samePlace(to, settings.dest), updated: at, place: to.name, route: `${settings.origin.name} → ${to.name}`, defaultRoute: `${settings.origin.name} → ${settings.dest.name}`, wheel: V10 };
 }
 

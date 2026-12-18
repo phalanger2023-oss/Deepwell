@@ -42,7 +42,7 @@ test('évaluation : sec = vert, verglas = rouge, vent et pluie montent le niveau
 test('rapport : horaire du journal, aller/retour, verglas le matin, icône = prochain trajet', () => {
   const hours = M.parseHourly(merge(mkDay('2026-12-17'), mkDay('2026-12-18', (h) => (h >= 7 && h <= 9 ? { temperature_2m: -1, soil_temperature_0cm: -1.5, precipitation: 0.3, weather_code: 61 } : {})), mkDay('2026-12-19'), mkDay('2026-12-20'), mkDay('2026-12-21')));
   const sched = { '2026-12-17': [{ key: 'MATH', periods: [2, 3] }], '2026-12-18': [{ key: 'FR', periods: [1, 2, 3, 4, 5, 6, 7] }] };
-  const r = M.buildReport({ hours, today: '2026-12-17', nowHM: '12:00', sched });
+  const r = M.buildReport({ hours, today: '2026-12-17', nowHM: '12:00', sched, settings: { ...M.DEFAULT_SETTINGS, source: 'journal' } });
   assert.equal(r.schoolPeriod, true);
   const d17 = r.days[0], d18 = r.days[1];
   assert.equal(d17.start, '09:10'); assert.equal(d17.end, '11:05');
@@ -54,6 +54,15 @@ test('rapport : horaire du journal, aller/retour, verglas le matin, icône = pro
   assert.equal(r.days.length >= 2 && r.days.every((d) => M.isSchoolDay(d.date)), true);
 });
 
+test('horaire fixe de la semaine : 8h25 chaque jour, fin selon le jour (lun 14h40, mar 15h40, mer 11h40, jeu/ven 16h25)', () => {
+  const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+  const hours = M.parseHourly(merge(...days.map((d) => mkDay(d))));
+  const r = M.buildReport({ hours, today: '2026-12-14', nowHM: '00:00', settings: { ...M.DEFAULT_SETTINGS, days: 5 } });
+  assert.deepEqual(r.days.map((d) => [d.name, d.start, d.end, d.assumed]), [['lundi', '08:25', '14:40', false], ['mardi', '08:25', '15:40', false], ['mercredi', '08:25', '11:40', false], ['jeudi', '08:25', '16:25', false], ['vendredi', '08:25', '16:25', false]]);
+  assert.equal(r.days[0].trips[0].from, '07:45'); assert.equal(r.days[2].trips[1].to, '12:20');
+  assert.equal(M.cleanSettings({ source: 'x', week: { 1: ['9h', '10'] } }).week[1].join(), M.DEFAULT_WEEK[1].join());
+});
+
 test('hors période de cours : seulement le jour même, puis « voir plus »', () => {
   const hours = M.parseHourly(merge(...['21', '22', '23', '24', '25'].map((d) => mkDay(`2026-12-${d}`))));
   const r = M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00' });
@@ -63,7 +72,7 @@ test('hors période de cours : seulement le jour même, puis « voir plus »', (
 
 test('horaire absent du journal : horaire habituel signalé « supposé »', () => {
   const hours = M.parseHourly(merge(mkDay('2026-12-18')));
-  const r = M.buildReport({ hours, today: '2026-12-18', nowHM: '06:00', sched: {} });
+  const r = M.buildReport({ hours, today: '2026-12-18', nowHM: '06:00', sched: {}, settings: { ...M.DEFAULT_SETTINGS, source: 'journal' } });
   assert.equal(r.days[0].assumed, true); assert.equal(r.days[0].start, '08:20');
 });
 
