@@ -1,6 +1,7 @@
 /**
- * Page « Monoroue » : tableau d'évaluation des conditions de route pour aller à l'école (Herve) en Inmotion V10.
- * La commande cachée « /monoroue » de la console transforme une page en ce tableau ; réglage rangé dans `props.dw_monoroue`.
+ * PCMS — Plateforme d'estimation de Condition Météorologique Situationnelle : tableau d'évaluation des conditions de route (verglas, pluie, vent…)
+ * pour un trajet, ici Soumagne → Herve en Inmotion V10. La commande cachée « /pcms » de la console transforme une page en ce tableau ;
+ * réglage rangé dans `props.dw_pcms` (l'ancienne clé `dw_monoroue` est lue puis migrée).
  *
  *  - Météo : Open-Meteo (gratuit, sans clé), mise en cache 20 min. L'évaluation est un conseil, pas une garantie : en cas de doute, le bus.
  *  - Horaire : le journal de classe de PDM (cours de chaque jour → première et dernière période), heures de périodes modifiables.
@@ -204,7 +205,7 @@ export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, s
 }
 
 // ---------- page ----------
-const getCfg = (pageId) => { const p = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); return p ? parse(p.props, {})?.dw_monoroue || null : null; };
+const getCfg = (pageId) => { const p = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); if (!p) return null; const pr = parse(p.props, {}) || {}; return pr.dw_pcms || pr.dw_monoroue || null; };
 export function cleanSettings(v) {
   const seen = new Set(), places = (Array.isArray(v?.places) ? v.places : []).map(normalizePlace).filter((x) => x && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase())).slice(0, 40);
   const out = { places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
@@ -216,13 +217,13 @@ export function cleanSettings(v) {
 }
 const setCfg = (pageId, cfg) => {
   const row = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); const props = parse(row?.props, {}) || {};
-  props.dw_monoroue = cfg; db.prepare('UPDATE pages SET props=?, updated_at=? WHERE id=?').run(JSON.stringify(props), now(), pageId);
+  props.dw_pcms = cfg; delete props.dw_monoroue; db.prepare('UPDATE pages SET props=?, updated_at=? WHERE id=?').run(JSON.stringify(props), now(), pageId);
 };
-const AUTO_TITLE = /^\s*(monoroue|🛴\s*monoroue)\s*(·.*)?$/i;
-/** Le titre de la page indique le trajet par défaut (« Monoroue · Soumagne → Herve ») tant qu'il n'a pas été personnalisé. */
+const AUTO_TITLE = /^\s*(pcms|monoroue|🛴\s*monoroue)\s*(·.*)?$/i;
+/** Le titre de la page indique le trajet par défaut (« PCMS · Soumagne → Herve ») tant qu'il n'a pas été personnalisé. */
 const syncTitle = (pageId, cfg) => {
-  const p = db.prepare('SELECT title FROM pages WHERE id=?').get(pageId); const s = cleanSettings(cfg), t = `Monoroue · ${s.origin.name} → ${s.dest.name}`;
-  if (p && p.title !== t && (!p.title || AUTO_TITLE.test(p.title) || /^Monoroue · .+ → .+$/.test(p.title))) db.prepare('UPDATE pages SET title=?, updated_at=? WHERE id=?').run(t, now(), pageId);
+  const p = db.prepare('SELECT title FROM pages WHERE id=?').get(pageId); const s = cleanSettings(cfg), t = `PCMS · ${s.origin.name} → ${s.dest.name}`;
+  if (p && p.title !== t && (!p.title || AUTO_TITLE.test(p.title) || /^(PCMS|Monoroue) · .+ → .+$/.test(p.title))) db.prepare('UPDATE pages SET title=?, updated_at=? WHERE id=?').run(t, now(), pageId);
 };
 const setIcon = (pageId, icon) => { if (db.prepare('SELECT icon FROM pages WHERE id=?').get(pageId)?.icon !== icon) db.prepare('UPDATE pages SET icon=?, updated_at=? WHERE id=?').run(icon, now(), pageId); };
 
@@ -245,29 +246,30 @@ export async function reportFor(user, cfg, { extraDays = 0, at = Date.now(), des
 }
 
 // Mise à jour de l'icône toutes les 30 min (la page n'a pas besoin d'être ouverte)
-registerJob('monoroue.icon', async ({ page_id, user_id }) => {
+const iconJob = async ({ page_id, user_id }) => {
   const cfg = getCfg(page_id); if (!cfg?.enabled) return;
   const u = user_id ? db.prepare('SELECT id,role FROM users WHERE id=?').get(user_id) : null;
   const r = await reportFor(u, cfg); setIcon(page_id, r.color);
-});
-export function startMonoroueSweep() {
+};
+registerJob('pcms.icon', iconJob); registerJob('monoroue.icon', iconJob); // l'ancien nom reste accepté pour les tâches déjà en attente
+export function startPcmsSweep() {
   const sweep = () => {
-    for (const p of db.prepare("SELECT id,owner_id,props FROM pages WHERE props LIKE '%dw_monoroue%' AND archived=0").all())
-      if (parse(p.props, {})?.dw_monoroue?.enabled) enqueueJob('monoroue.icon', { page_id: p.id, user_id: p.owner_id }, { maxAttempts: 2, dedupeKey: `mono:${p.id}` });
+    for (const p of db.prepare("SELECT id,owner_id,props FROM pages WHERE (props LIKE '%dw_pcms%' OR props LIKE '%dw_monoroue%') AND archived=0").all())
+      if ((parse(p.props, {})?.dw_pcms || parse(p.props, {})?.dw_monoroue)?.enabled) enqueueJob('pcms.icon', { page_id: p.id, user_id: p.owner_id }, { maxAttempts: 2, dedupeKey: `pcms:${p.id}` });
     setTimeout(() => runDueJobs().catch(() => {}), 50).unref();
   };
   setTimeout(sweep, 90_000).unref(); return setInterval(sweep, 30 * 60_000).unref();
 }
 
-export const monoroueRouter = express.Router();
+export const pcmsRouter = express.Router();
 const own = (req, res) => {
   const p = db.prepare('SELECT id,kind FROM pages WHERE id=?').get(req.params.id);
   if (!p || p.kind === 'database') { res.status(404).json({ error: 'Page introuvable' }); return null; }
   if (!can(accessFor(req.user, p.id), 'edit')) { res.status(403).json({ error: 'Droits insuffisants' }); return null; }
   return p;
 };
-/** Transforme la page en tableau Monoroue (commande « /monoroue »). */
-monoroueRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
+/** Transforme la page en tableau PCMS (commande « /pcms »). */
+pcmsRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
   try {
     const p = own(req, res); if (!p) return;
     const cfg = { enabled: true, ...cleanSettings(getCfg(p.id) || DEFAULT_SETTINGS) };
@@ -276,11 +278,11 @@ monoroueRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
     res.json({ ok: true, report: r });
   } catch (e) { next(e); }
 });
-monoroueRouter.post('/:id/disable', requireAuth, (req, res) => {
+pcmsRouter.post('/:id/disable', requireAuth, (req, res) => {
   const p = own(req, res); if (!p) return; const cfg = getCfg(p.id); if (cfg) setCfg(p.id, { ...cfg, enabled: false }); res.json({ ok: true });
 });
 /** Recherche d'un lieu par son nom (Belgique d'abord). */
-monoroueRouter.get('/geocode', requireAuth, async (req, res, next) => {
+pcmsRouter.get('/geocode', requireAuth, async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim().slice(0, 60); if (q.length < 2) return res.json({ results: [] });
     const r = await fetcher(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=fr&format=json`).catch(() => { throw Object.assign(new Error('Recherche de lieu indisponible'), { status: 502 }); });
@@ -289,18 +291,19 @@ monoroueRouter.get('/geocode', requireAuth, async (req, res, next) => {
     res.json({ results: out.sort((a, b) => (/Belgi/.test(b.detail) ? 1 : 0) - (/Belgi/.test(a.detail) ? 1 : 0)) });
   } catch (e) { next(e); }
 });
-monoroueRouter.get('/places', requireAuth, (req, res) => res.json({ places: PLACES }));
-monoroueRouter.get('/:id', requireAuth, async (req, res, next) => {
+pcmsRouter.get('/places', requireAuth, (req, res) => res.json({ places: PLACES }));
+pcmsRouter.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const p = own(req, res); if (!p) return; const cfg = getCfg(p.id);
     if (!cfg?.enabled) return res.json({ enabled: false });
+    if (parse(db.prepare('SELECT props FROM pages WHERE id=?').get(p.id)?.props, {})?.dw_monoroue) { setCfg(p.id, cfg); syncTitle(p.id, cfg); } // page créée sous l'ancien nom : migration au passage
     const dest = req.query.dlat ? { name: req.query.dname, lat: req.query.dlat, lon: req.query.dlon } : null; // destination choisie pour cette visite seulement
     const r = await reportFor(req.user, cfg, { extraDays: Math.max(0, Math.min(8, Number(req.query.extra) || 0)), dest });
     if (r.isDefaultDest) setIcon(p.id, r.color); // l'icône reste celle du trajet par défaut
     res.json({ enabled: true, ...r });
   } catch (e) { next(e); }
 });
-monoroueRouter.put('/:id/settings', requireAuth, (req, res) => {
+pcmsRouter.put('/:id/settings', requireAuth, (req, res) => {
   const p = own(req, res); if (!p) return; const cfg = getCfg(p.id) || { enabled: true };
   const next = { ...cfg, ...cleanSettings({ ...cfg, ...req.body }) }; setCfg(p.id, next); syncTitle(p.id, next); res.json({ ok: true });
 });

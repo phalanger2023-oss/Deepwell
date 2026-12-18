@@ -1,6 +1,6 @@
 /**
- * Panneau « Monoroue » : conditions de route pour aller à l'école en Inmotion V10 (voir server/monoroue.js).
- * Chargé à la demande, seulement pour les pages transformées par la commande « /monoroue ».
+ * Panneau PCMS (Plateforme d'estimation de Condition Météorologique Situationnelle) : conditions de route d'un trajet (voir server/pcms.js).
+ * Chargé à la demande, seulement pour les pages transformées par la commande « /pcms ».
  */
 import { h, toast, modal } from './util.js';
 import { api } from './api.js';
@@ -36,7 +36,7 @@ function placePicker(places, current, onPick, onAdd) {
   const search = async () => {
     if (q.value.trim().length < 2) return;
     try {
-      const r = await api.get(`/api/monoroue/geocode?q=${encodeURIComponent(q.value.trim())}`);
+      const r = await api.get(`/api/pcms/geocode?q=${encodeURIComponent(q.value.trim())}`);
       out.replaceChildren(...(r.results.length ? r.results.map((x) => h('span', { style: 'display:inline-flex;gap:2px;margin:2px' },
         h('button', { class: 'btn small', onclick: () => { out.replaceChildren(); q.value = ''; onPick(x); } }, `${x.name}${x.detail ? ` (${x.detail})` : ''}`),
         onAdd ? h('button', { class: 'btn small', title: 'Ajouter à la liste', onclick: () => onAdd(x) }, '＋') : null)) : [h('span', { class: 'muted' }, 'Aucun lieu trouvé')]));
@@ -53,7 +53,7 @@ function placesEditor(places, onChange) {
     const search = h('input', { type: 'search', placeholder: 'Ajouter un lieu (nom de ville)…', style: 'width:200px' }), out = h('div', { class: 'small' });
     const go = async () => {
       if (search.value.trim().length < 2) return;
-      try { const r = await api.get(`/api/monoroue/geocode?q=${encodeURIComponent(search.value.trim())}`);
+      try { const r = await api.get(`/api/pcms/geocode?q=${encodeURIComponent(search.value.trim())}`);
         out.replaceChildren(...(r.results.length ? r.results.map((x) => h('button', { class: 'btn small', style: 'margin:2px', onclick: () => { if (!places.some((y) => y.name.toLowerCase() === x.name.toLowerCase())) places.push({ name: x.name, lat: x.lat, lon: x.lon }); onChange(); draw(); } }, `＋ ${x.name}${x.detail ? ` (${x.detail})` : ''}`)) : [h('span', { class: 'muted' }, 'Aucun lieu trouvé')]));
       } catch (e) { out.replaceChildren(h('span', { class: 'muted' }, e.message || 'Recherche indisponible')); }
     };
@@ -72,7 +72,7 @@ function settingsDialog(page, s, done) {
   const trip = h('input', { type: 'number', min: 5, max: 120, value: s.trip_min, style: 'width:80px' }), days = h('input', { type: 'number', min: 1, max: 9, value: s.days, style: 'width:80px' });
   const per = {}; const rows = [];
   for (let p = 1; p <= 10; p++) { const a = h('input', { type: 'time', value: s.periods[p][0] }), b = h('input', { type: 'time', value: s.periods[p][1] }); per[p] = [a, b]; rows.push(h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { style: 'width:70px' }, `Période ${p}`), a, '→', b)); }
-  const m = modal('Réglages Monoroue', h('div', { class: 'btn-dlg' },
+  const m = modal('Réglages PCMS', h('div', { class: 'btn-dlg' },
     h('div', {}, h('b', {}, 'Départ (domicile) '), placePicker(places, origin, (pl) => { origin = pl; })),
     h('div', {}, h('b', {}, 'Destination par défaut '), placePicker(places, dest, (pl) => { dest = pl; })),
     h('details', {}, h('summary', {}, `Lieux proposés dans le menu (${places.length})`), placesEditor(places, () => {})),
@@ -81,25 +81,25 @@ function settingsDialog(page, s, done) {
     h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px;margin-top:10px' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Annuler'),
       h('button', { class: 'btn primary', onclick: async () => {
         const periods = {}; for (const p in per) periods[p] = [per[p][0].value, per[p][1].value];
-        try { await api.put(`/api/monoroue/${page.id}/settings`, { origin, dest, places, trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
+        try { await api.put(`/api/pcms/${page.id}/settings`, { origin, dest, places, trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
       } }, 'Enregistrer'))));
 }
 
 const samePl = (a, b) => Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
 
-export async function mountMonoroue(host, page, { onIcon, onTitle } = {}) {
+export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
   let extra = 0, tmp = null; // tmp : destination choisie pour cette visite seulement (à la réouverture : la destination par défaut)
   const draw = async () => {
     host.replaceChildren(h('div', { class: 'mono muted' }, 'Chargement de la météo…'));
-    let r; try { r = await api.get(`/api/monoroue/${page.id}?extra=${extra}${tmp ? `&dname=${encodeURIComponent(tmp.name)}&dlat=${tmp.lat}&dlon=${tmp.lon}` : ''}`); } catch (e) { return host.replaceChildren(h('div', { class: 'mono banner' }, `Météo indisponible : ${e.message || 'réessaie dans un instant'}`, h('button', { class: 'btn small', onclick: draw }, 'Réessayer'))); }
+    let r; try { r = await api.get(`/api/pcms/${page.id}?extra=${extra}${tmp ? `&dname=${encodeURIComponent(tmp.name)}&dlat=${tmp.lat}&dlon=${tmp.lon}` : ''}`); } catch (e) { return host.replaceChildren(h('div', { class: 'mono banner' }, `Météo indisponible : ${e.message || 'réessaie dans un instant'}`, h('button', { class: 'btn small', onclick: draw }, 'Réessayer'))); }
     if (!r.enabled) return host.replaceChildren();
     if (r.isDefaultDest) onIcon?.(r.color);
     const dd = r.settings.dest;
-    const route = h('div', { class: 'mono-route' }, h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
+    const route = h('div', { class: 'mono-route' }, h('span', { class: 'muted small', title: 'Plateforme d’estimation de Condition Météorologique Situationnelle' }, 'PCMS'), h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
       r.isDefaultDest ? h('span', { class: 'muted small' }, 'destination par défaut') : h('span', { class: 'muted small' }, `pour cette visite · par défaut : ${dd.name}`),
-      h('span', { class: 'mono-pick' }, h('span', { class: 'muted small' }, 'Changer la destination : '), placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, async (pl) => { try { await api.put(`/api/monoroue/${page.id}/settings`, { places: [...r.settings.places, pl] }); toast(`${pl.name} ajouté au menu`); draw(); } catch (e) { toast(e.message || 'Échec'); } })),
+      h('span', { class: 'mono-pick' }, h('span', { class: 'muted small' }, 'Changer la destination : '), placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, async (pl) => { try { await api.put(`/api/pcms/${page.id}/settings`, { places: [...r.settings.places, pl] }); toast(`${pl.name} ajouté au menu`); draw(); } catch (e) { toast(e.message || 'Échec'); } })),
       r.isDefaultDest ? null : h('span', { style: 'display:flex;gap:6px' },
-        h('button', { class: 'btn small', onclick: async () => { try { await api.put(`/api/monoroue/${page.id}/settings`, { dest: tmp }); tmp = null; toast('Nouvelle destination par défaut'); onTitle?.(); draw(); } catch (e) { toast(e.message || 'Échec'); } } }, `Définir ${tmp.name} par défaut`),
+        h('button', { class: 'btn small', onclick: async () => { try { await api.put(`/api/pcms/${page.id}/settings`, { dest: tmp }); tmp = null; toast('Nouvelle destination par défaut'); onTitle?.(); draw(); } catch (e) { toast(e.message || 'Échec'); } } }, `Définir ${tmp.name} par défaut`),
         h('button', { class: 'btn small', onclick: () => { tmp = null; draw(); } }, `Revenir à ${dd.name}`)));
     const head = h('div', { class: 'mono-head' }, h('span', { class: 'mono-big' }, r.color), h('div', {},
       h('b', {}, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : 'Prochaine sortie'} : ${['favorable', 'prudence', 'risqué', 'déconseillé'][r.next.level]}` : 'Pas de trajet à évaluer'),

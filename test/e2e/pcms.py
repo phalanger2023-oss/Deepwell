@@ -1,4 +1,4 @@
-"""Console « /monoroue » : la page ouverte devient le tableau ; météo simulée côté navigateur (le serveur n'a pas Internet ici)."""
+"""Console « /pcms » : la page ouverte devient le tableau ; météo simulée côté navigateur (le serveur n'a pas Internet ici)."""
 import sys, os, json
 sys.path.insert(0, os.path.dirname(__file__))
 from dwh import *
@@ -12,12 +12,12 @@ REPORT = {'enabled': True, 'today': '2026-12-18', 'schoolPeriod': True, 'color':
 with sync_playwright() as pw:
     br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     setup(pg); r = pg.request
-    pid = r.post(B + '/api/pages', headers=H, data=json.dumps({'title': 'Monoroue'})).json()['id']
+    pid = r.post(B + '/api/pages', headers=H, data=json.dumps({'title': 'PCMS'})).json()['id']
     pg.goto(B + '/#/page/' + pid); pg.wait_for_timeout(800)
     pg.keyboard.press('Control+Alt+k'); pg.wait_for_selector('[data-ampl] input')
-    pg.fill('[data-ampl] input', '/monoroue'); pg.keyboard.press('Enter'); pg.wait_for_timeout(2500)
+    pg.fill('[data-ampl] input', '/pcms'); pg.keyboard.press('Enter'); pg.wait_for_timeout(2500)
     props = r.get(B + f'/api/pages/{pid}').json(); props = props.get('page', props)
-    assert props['props']['dw_monoroue']['enabled'] is True, props['props']       # la page est marquée
+    assert props['props']['dw_pcms']['enabled'] is True, props['props']       # la page est marquée
     assert 'Monoroue' in pg.inner_text('[data-ampl]') or True
     seen = []
     PL = [{'name': 'Soumagne', 'lat': 50.6122, 'lon': 5.7467}, {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, {'name': 'Liège', 'lat': 50.6326, 'lon': 5.5797}]
@@ -29,7 +29,7 @@ with sync_playwright() as pw:
         if 'dname=' in u:
             return rt.fulfill(json={**REPORT, 'dest': PL[2], 'isDefaultDest': False})
         return rt.fulfill(json=REPORT)
-    pg.route('**/api/monoroue/*', mono)
+    pg.route('**/api/pcms/*', mono)
     pg.keyboard.press('Escape'); pg.goto(B + '/#/page/' + pid); pg.reload(); pg.wait_for_selector('.mono-day', timeout=8000)
     txt = pg.inner_text('.mono'); assert 'verglas probable' in txt and 'Aller' in txt and 'Retour' in txt and 'pas de cours' in txt and 'Inmotion V10' in txt, txt
     assert pg.locator('.mono-big').inner_text() == '🔴'
@@ -42,4 +42,4 @@ with sync_playwright() as pw:
     pg.locator('.modal summary', has_text='Lieux proposés').click(); assert pg.locator('.mono-places input[aria-label="Nom du lieu"]').count() == 3
     pg.locator('.mono-places button[aria-label="Retirer Liège"]').click(); assert pg.locator('.mono-places input[aria-label="Nom du lieu"]').count() == 2
     pg.keyboard.press('Escape')
-    assert not errs, errs; print('OK monoroue'); br.close()
+    assert not errs, errs; print('OK pcms'); br.close()

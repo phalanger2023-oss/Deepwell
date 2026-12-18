@@ -23,7 +23,7 @@ import { bugsRouter, bugsIntegration } from './bugs.js';
 import { pdmRouter, pdmPushLogo, pdmSyncAtStart, readCredits, cleanCredits, pdmPushCredits } from './pdm.js';
 import { pingRouter, activityRouter } from './activity.js';
 import { gcalRouter, startGcalSweep } from './gcal.js';
-import { monoroueRouter, startMonoroueSweep } from './monoroue.js';
+import { pcmsRouter, startPcmsSweep } from './pcms.js';
 import { pingRouter as latencyRouter, statusRouter, timingMiddleware } from './status.js';
 import { piRouter } from './pi.js';
 import { linkmetaRouter } from './linkmeta.js';
@@ -79,7 +79,7 @@ app.use('/api/bugs', bugsRouter);
 app.use('/api/integration/bugs', bugsIntegration);
 pdmSyncAtStart();
 app.use('/api/gcal', gcalRouter);
-app.use('/api/monoroue', monoroueRouter);
+app.use('/api/pcms', pcmsRouter);
 app.use('/api/activity', pingRouter);
 app.use('/api/admin/activity', activityRouter);
 app.use('/api/admin/status', statusRouter);
@@ -185,7 +185,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (admin) { await uploadBackupToDrive(admin.id, b.name); pruneBackups(); } // une fois sur Drive, les plus anciennes copies locales peuvent partir
   });
   startJobWorker();
-  startGcalSweep(); startMonoroueSweep();
+  startGcalSweep(); startPcmsSweep();
   localizeRemoteIcons().then((n) => n && console.log(`Icônes Notion rapatriées : ${n}`)).catch(() => {});
   app.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Deepwell : http://localhost:${port}`));
 }
