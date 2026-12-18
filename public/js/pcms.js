@@ -1,6 +1,6 @@
 /**
- * Panneau PCMS (Plateforme d'estimation de Condition Météorologique Situationnelle) : conditions de route d'un trajet (voir server/pcms.js).
- * Chargé à la demande, seulement pour les pages transformées par la commande « /pcms ».
+ * Panneau P.CM.S. (Plateforme d'estimation de Condition Météorologique Situationnelle) : conditions de route d'un trajet (voir server/pcms.js).
+ * Chargé à la demande, seulement pour les pages transformées par la commande « /p.cm.s ».
  */
 import { h, toast, modal } from './util.js';
 import { api } from './api.js';
@@ -72,7 +72,7 @@ function settingsDialog(page, s, done) {
   const trip = h('input', { type: 'number', min: 5, max: 120, value: s.trip_min, style: 'width:80px' }), days = h('input', { type: 'number', min: 1, max: 9, value: s.days, style: 'width:80px' });
   const per = {}; const rows = [];
   for (let p = 1; p <= 10; p++) { const a = h('input', { type: 'time', value: s.periods[p][0] }), b = h('input', { type: 'time', value: s.periods[p][1] }); per[p] = [a, b]; rows.push(h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { style: 'width:70px' }, `Période ${p}`), a, '→', b)); }
-  const m = modal('Réglages PCMS', h('div', { class: 'btn-dlg' },
+  const m = modal('Réglages P.CM.S.', h('div', { class: 'btn-dlg' },
     h('div', {}, h('b', {}, 'Départ (domicile) '), placePicker(places, origin, (pl) => { origin = pl; })),
     h('div', {}, h('b', {}, 'Destination par défaut '), placePicker(places, dest, (pl) => { dest = pl; })),
     h('details', {}, h('summary', {}, `Lieux proposés dans le menu (${places.length})`), placesEditor(places, () => {})),
@@ -95,7 +95,7 @@ export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
     if (!r.enabled) return host.replaceChildren();
     if (r.isDefaultDest) onIcon?.(r.color);
     const dd = r.settings.dest;
-    const route = h('div', { class: 'mono-route' }, h('span', { class: 'muted small', title: 'Plateforme d’estimation de Condition Météorologique Situationnelle' }, 'PCMS'), h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
+    const route = h('div', { class: 'mono-route' }, h('span', { class: 'muted small', title: 'Plateforme d’estimation de Condition Météorologique Situationnelle' }, 'P.CM.S.'), h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
       r.isDefaultDest ? h('span', { class: 'muted small' }, 'destination par défaut') : h('span', { class: 'muted small' }, `pour cette visite · par défaut : ${dd.name}`),
       h('span', { class: 'mono-pick' }, h('span', { class: 'muted small' }, 'Changer la destination : '), placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, async (pl) => { try { await api.put(`/api/pcms/${page.id}/settings`, { places: [...r.settings.places, pl] }); toast(`${pl.name} ajouté au menu`); draw(); } catch (e) { toast(e.message || 'Échec'); } })),
       r.isDefaultDest ? null : h('span', { style: 'display:flex;gap:6px' },

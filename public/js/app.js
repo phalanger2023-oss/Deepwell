@@ -499,7 +499,7 @@ function lockMenuItems(p, li) {
 // commande cachée de la console (non listée dans l'aide) : « codes » active/désactive l'option « Afficher le code » du clic droit (administrateur, session en cours)
 window.consoleExt = (cmd, arg, say) => {
   if (cmd === '/update' || cmd === 'update') { consoleUpdate(arg, say, S.me); return true; } // commande cachée : « /update all » (administrateur)
-  if (cmd === '/pcms' || cmd === 'pcms' || cmd === '/monoroue' || cmd === 'monoroue') { pcmsCommand(arg, say); return true; } // « /pcms » (ancien nom : /monoroue) : la page ouverte devient le tableau d'évaluation de la route (V10) ; « /pcms off » l'enlève
+  if (/^\/?(p\.?cm\.?s\.?|monoroue)$/i.test(cmd)) { pcmsCommand(arg, say); return true; } // « /p.cm.s » (ou /pcms, ancien nom /monoroue) : la page ouverte devient le tableau d'évaluation de la route (V10) ; « /p.cm.s off » l'enlève
   if (cmd !== 'codes') return false;
   if (S.me?.role !== 'admin') { say('commande inconnue : ' + cmd); return true; }
   const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
@@ -508,8 +508,8 @@ window.consoleExt = (cmd, arg, say) => {
 async function pcmsCommand(arg, say) {
   const p = S.current; if (!p || p.kind === 'database') return say('Ouvre d’abord la page à transformer (pas une base de données).', '#e08f8f');
   try {
-    if (/^(off|non|retirer|stop)$/i.test(String(arg || '').trim())) { await api.post(`/api/pcms/${p.id}/disable`); say('PCMS retiré de cette page.'); return showPage(p.id); }
-    say('PCMS : récupération de la météo et de l’horaire…');
+    if (/^(off|non|retirer|stop)$/i.test(String(arg || '').trim())) { await api.post(`/api/pcms/${p.id}/disable`); say('P.CM.S. retiré de cette page.'); return showPage(p.id); }
+    say('P.CM.S. : récupération de la météo et de l’horaire…');
     const r = await api.post(`/api/pcms/${p.id}/enable`);
     say(`Page transformée ${r.report?.color || ''} — elle se met à jour toute seule (icône comprise).`);
     p.props = { ...(p.props || {}), dw_pcms: { enabled: true } }; await refreshTree().catch(() => {}); showPage(p.id);
@@ -786,7 +786,7 @@ async function showPage(id) {
         h('button', { class: 'btn small', onclick: () => modernizeDialog(page, () => showPage(page.id)) }, vi('refresh-cw', 14), 'Mettre à jour cette page')));
     }).catch(() => {});
   }
-  if (!S.token && (page.props?.dw_pcms?.enabled || page.props?.dw_monoroue?.enabled) && page.kind !== 'database') { // page PCMS (commande « /pcms »)
+  if (!S.token && (page.props?.dw_pcms?.enabled || page.props?.dw_monoroue?.enabled) && page.kind !== 'database') { // page P.CM.S. (commande « /p.cm.s »)
     const monoHost = h('div', { class: 'mono-host' }); parts[1].append(monoHost);
     import('./pcms.js').then((m) => m.mountPcms(monoHost, page, { onTitle: () => { refreshTree().then(() => showPage(page.id)).catch(() => {}); }, onIcon: (ic) => { if (page.icon !== ic) { page.icon = ic; refreshTree().then(() => drawSidebar()).catch(() => {}); } } })).catch(() => {});
   }

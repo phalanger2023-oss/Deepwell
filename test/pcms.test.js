@@ -95,7 +95,7 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   const days = []; const d0 = new Date(); for (let i = -1; i < 11; i++) days.push(mkDay(new Date(d0.getTime() + i * 86400000).toISOString().slice(0, 10)));
   let calls = 0; M.setFetcher(async () => { calls++; return new Response(JSON.stringify(merge(...days)), { status: 200 }); });
   await api('POST', '/api/auth/register', { email: 'm@x.fr', password: 'motdepasse1', name: 'M' });
-  const p = (await api('POST', '/api/pages', { title: 'PCMS' })).body;
+  const p = (await api('POST', '/api/pages', { title: 'P.CM.S.' })).body;
   const on = await api('POST', `/api/pcms/${p.id}/enable`);
   assert.equal(on.status, 200);
   const row = DB.db.prepare('SELECT icon, props FROM pages WHERE id=?').get(p.id);
@@ -104,7 +104,7 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   const g = await api('GET', `/api/pcms/${p.id}`);
   assert.equal(g.body.enabled, true); assert.ok(g.body.days.length >= 1); assert.equal(calls, 2, 'Soumagne + Herve : une requête par lieu'); await api('GET', `/api/pcms/${p.id}`); assert.equal(calls, 2, 'puis cache');
   assert.equal(g.body.route, 'Soumagne → Herve'); assert.equal(g.body.isDefaultDest, true);
-  assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'PCMS · Soumagne → Herve');
+  assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'P.CM.S. · Soumagne → Herve');
   assert.equal((await api('PUT', `/api/pcms/${p.id}/settings`, { trip_min: 45 })).status, 200);
   assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.settings.trip_min, 45);
   // destination changée pour une visite : l'icône et le défaut ne bougent pas
@@ -115,7 +115,7 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.route, 'Soumagne → Herve', 'à la réouverture : le trajet par défaut');
   // nouveau défaut : le titre suit
   await api('PUT', `/api/pcms/${p.id}/settings`, { dest: { name: 'Verviers', lat: 50.5896, lon: 5.8636 } });
-  assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'PCMS · Soumagne → Verviers');
+  assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'P.CM.S. · Soumagne → Verviers');
   // liste des lieux du menu : ajout, doublon ignoré, retrait
   const base = (await api('GET', `/api/pcms/${p.id}`)).body.settings.places; assert.ok(base.some((x) => x.name === 'Liège'));
   await api('PUT', `/api/pcms/${p.id}/settings`, { places: [...base, { name: 'Aubel', lat: 50.7, lon: 5.85 }, { name: 'aubel', lat: 50.7, lon: 5.85 }, { name: 'Faux', lat: 'x', lon: 1 }] });
@@ -128,7 +128,7 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   // page créée sous l'ancien nom (clé dw_monoroue, titre « Monoroue ») : migrée au passage
   const old = (await api('POST', '/api/pages', { title: 'Monoroue' })).body; DB.db.prepare('UPDATE pages SET props=? WHERE id=?').run(JSON.stringify({ dw_monoroue: { enabled: true } }), old.id);
   await api('GET', `/api/pcms/${old.id}`); const mrow = DB.db.prepare('SELECT title, props FROM pages WHERE id=?').get(old.id);
-  assert.equal(mrow.title, 'PCMS · Soumagne → Herve'); assert.equal(JSON.parse(mrow.props).dw_pcms.enabled, true); assert.equal(JSON.parse(mrow.props).dw_monoroue, undefined);
+  assert.equal(mrow.title, 'P.CM.S. · Soumagne → Herve'); assert.equal(JSON.parse(mrow.props).dw_pcms.enabled, true); assert.equal(JSON.parse(mrow.props).dw_monoroue, undefined);
   await api('POST', `/api/pcms/${p.id}/disable`);
   assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.enabled, false);
   const db = (await api('POST', '/api/pages', { title: 'Base', kind: 'database' })).body;

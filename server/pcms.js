@@ -1,6 +1,6 @@
 /**
- * PCMS — Plateforme d'estimation de Condition Météorologique Situationnelle : tableau d'évaluation des conditions de route (verglas, pluie, vent…)
- * pour un trajet, ici Soumagne → Herve en Inmotion V10. La commande cachée « /pcms » de la console transforme une page en ce tableau ;
+ * P.CM.S. — Plateforme d'estimation de Condition Météorologique Situationnelle : tableau d'évaluation des conditions de route (verglas, pluie, vent…)
+ * pour un trajet, ici Soumagne → Herve en Inmotion V10. La commande cachée « /p.cm.s » (ou « /pcms ») de la console transforme une page en ce tableau ;
  * réglage rangé dans `props.dw_pcms` (l'ancienne clé `dw_monoroue` est lue puis migrée).
  *
  *  - Météo : Open-Meteo (gratuit, sans clé), mise en cache 20 min. L'évaluation est un conseil, pas une garantie : en cas de doute, le bus.
@@ -219,11 +219,11 @@ const setCfg = (pageId, cfg) => {
   const row = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); const props = parse(row?.props, {}) || {};
   props.dw_pcms = cfg; delete props.dw_monoroue; db.prepare('UPDATE pages SET props=?, updated_at=? WHERE id=?').run(JSON.stringify(props), now(), pageId);
 };
-const AUTO_TITLE = /^\s*(pcms|monoroue|🛴\s*monoroue)\s*(·.*)?$/i;
-/** Le titre de la page indique le trajet par défaut (« PCMS · Soumagne → Herve ») tant qu'il n'a pas été personnalisé. */
+const AUTO_TITLE = /^\s*(p\.?cm\.?s\.?|monoroue|🛴\s*monoroue)\s*(·.*)?$/i;
+/** Le titre de la page indique le trajet par défaut (« P.CM.S. · Soumagne → Herve ») tant qu'il n'a pas été personnalisé. */
 const syncTitle = (pageId, cfg) => {
-  const p = db.prepare('SELECT title FROM pages WHERE id=?').get(pageId); const s = cleanSettings(cfg), t = `PCMS · ${s.origin.name} → ${s.dest.name}`;
-  if (p && p.title !== t && (!p.title || AUTO_TITLE.test(p.title) || /^(PCMS|Monoroue) · .+ → .+$/.test(p.title))) db.prepare('UPDATE pages SET title=?, updated_at=? WHERE id=?').run(t, now(), pageId);
+  const p = db.prepare('SELECT title FROM pages WHERE id=?').get(pageId); const s = cleanSettings(cfg), t = `P.CM.S. · ${s.origin.name} → ${s.dest.name}`;
+  if (p && p.title !== t && (!p.title || AUTO_TITLE.test(p.title) || /^(P\.?CM\.?S\.?|Monoroue) · .+ → .+$/i.test(p.title))) db.prepare('UPDATE pages SET title=?, updated_at=? WHERE id=?').run(t, now(), pageId);
 };
 const setIcon = (pageId, icon) => { if (db.prepare('SELECT icon FROM pages WHERE id=?').get(pageId)?.icon !== icon) db.prepare('UPDATE pages SET icon=?, updated_at=? WHERE id=?').run(icon, now(), pageId); };
 
@@ -268,7 +268,7 @@ const own = (req, res) => {
   if (!can(accessFor(req.user, p.id), 'edit')) { res.status(403).json({ error: 'Droits insuffisants' }); return null; }
   return p;
 };
-/** Transforme la page en tableau PCMS (commande « /pcms »). */
+/** Transforme la page en tableau P.CM.S. (commande « /p.cm.s »). */
 pcmsRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
   try {
     const p = own(req, res); if (!p) return;

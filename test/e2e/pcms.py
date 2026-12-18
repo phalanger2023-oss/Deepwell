@@ -12,10 +12,10 @@ REPORT = {'enabled': True, 'today': '2026-12-18', 'schoolPeriod': True, 'color':
 with sync_playwright() as pw:
     br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     setup(pg); r = pg.request
-    pid = r.post(B + '/api/pages', headers=H, data=json.dumps({'title': 'PCMS'})).json()['id']
+    pid = r.post(B + '/api/pages', headers=H, data=json.dumps({'title': 'P.CM.S.'})).json()['id']
     pg.goto(B + '/#/page/' + pid); pg.wait_for_timeout(800)
     pg.keyboard.press('Control+Alt+k'); pg.wait_for_selector('[data-ampl] input')
-    pg.fill('[data-ampl] input', '/pcms'); pg.keyboard.press('Enter'); pg.wait_for_timeout(2500)
+    pg.fill('[data-ampl] input', '/p.cm.s'); pg.keyboard.press('Enter'); pg.wait_for_timeout(2500)
     props = r.get(B + f'/api/pages/{pid}').json(); props = props.get('page', props)
     assert props['props']['dw_pcms']['enabled'] is True, props['props']       # la page est marquée
     assert 'Monoroue' in pg.inner_text('[data-ampl]') or True
