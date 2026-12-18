@@ -5,10 +5,11 @@ from dwh import *
 from playwright.sync_api import sync_playwright
 def trip(kind, a, b, lvl, why):
     return {'kind': kind, 'from': a, 'to': b, 'level': lvl, 'color': '🟢🟡🟠🔴'[lvl] if False else ['🟢', '🟡', '🟠', '🔴'][lvl], 'label': 'X', 'reasons': [{'level': lvl, 'text': t} for t in why], 'temp': [-1, 2], 'rain': 0.3, 'gust': 20, 'ice': lvl >= 2, 'dark': True}
-REPORT = {'enabled': True, 'today': '2026-12-18', 'schoolPeriod': True, 'color': '🔴', 'next': {'kind': 'aller', 'level': 3}, 'updated': 0, 'place': 'Herve',
+REPORT = {'enabled': True, 'today': '2026-12-18', 'schoolPeriod': True, 'color': '🔴', 'next': {'kind': 'aller', 'level': 3, 'date': '2026-12-18', 'from': '07:45', 'to': '08:25'}, 'updated': 0, 'place': 'Herve',
           'dest': {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, 'isDefaultDest': True, 'settings': {'source': 'week', 'week': {str(i): ['08:25', '14:40'] for i in range(1, 6)}, 'origin': {'name': 'Soumagne', 'lat': 50.6122, 'lon': 5.7467}, 'dest': {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, 'places': [{'name': 'Soumagne', 'lat': 50.6122, 'lon': 5.7467}, {'name': 'Herve', 'lat': 50.6376, 'lon': 5.7938}, {'name': 'Liège', 'lat': 50.6326, 'lon': 5.5797}], 'trip_min': 30, 'days': 5, 'periods': {str(i): ['08:20', '09:10'] for i in range(1, 11)}},
           'days': [{'date': '2026-12-18', 'name': 'vendredi', 'today': True, 'start': '08:20', 'end': '15:30', 'assumed': False, 'level': 3, 'trips': [trip('aller', '07:40', '08:20', 3, ['verglas probable (sol ≤ 0 °C et humide)']), trip('retour', '15:30', '16:10', 0, [])]},
-                   {'date': '2026-12-21', 'name': 'lundi', 'noClass': True}]}
+                   {'date': '2026-12-21', 'name': 'lundi', 'noClass': True},
+                   {'date': '2026-12-22', 'name': 'mardi', 'start': '08:25', 'end': '15:40', 'assumed': False, 'level': 1, 'trips': [trip('aller', '07:45', '08:25', 1, ['froid : autonomie réduite']), trip('retour', '15:40', '16:20', 0, [])]}]}
 with sync_playwright() as pw:
     br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     setup(pg); r = pg.request
@@ -38,6 +39,11 @@ with sync_playwright() as pw:
     assert 'par défaut : Herve' in pg.inner_text('.mono-route') and pg.locator('button', has_text='Définir Liège par défaut').count() == 1 and any('dname=' in u for u in seen)
     pg.locator('button', has_text='Revenir à Herve').click(); pg.wait_for_function("document.querySelector('.mono-title')?.innerText.includes('Herve')")
     pg.reload(); pg.wait_for_selector('.mono-title'); assert 'Soumagne → Herve' in pg.inner_text('.mono-title')       # réouverture : destination par défaut
+    assert pg.locator('.mono-chip').count() == 3 and pg.locator('.mono-chip.on').count() == 1
+    pg.locator('.mono-chip', has_text='22/12').click(); assert 'Mardi 22/12' in pg.inner_text('.mono-detail') and 'froid : autonomie' in pg.inner_text('.mono-detail') and 'verglas' not in pg.inner_text('.mono-detail')
+    pg.locator('.mono-chip', has_text='21/12').click(); assert 'pas de cours' in pg.inner_text('.mono-detail')
+    pg.screenshot(path='/tmp/pcms_desktop.png'); pg.set_viewport_size({'width': 400, 'height': 800}); pg.wait_for_timeout(300); pg.screenshot(path='/tmp/pcms_phone.png'); pg.set_viewport_size({'width': 1200, 'height': 900})
+    pg.locator('.mono-chip', has_text='18/12').click()
     pg.locator('button', has_text='Réglages').click(); pg.wait_for_selector('.modal'); assert pg.locator('.modal input[type=time]').count() == 30 and pg.locator('.modal select').count() == 3 and pg.locator('.modal summary', has_text='Lieux proposés').count() == 1
     pg.locator('.modal summary', has_text='Lieux proposés').click(); assert pg.locator('.mono-places input[aria-label="Nom du lieu"]').count() == 3
     pg.locator('.mono-places button[aria-label="Retirer Liège"]').click(); assert pg.locator('.mono-places input[aria-label="Nom du lieu"]').count() == 2

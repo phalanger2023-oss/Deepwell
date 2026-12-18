@@ -9,21 +9,28 @@ const TINTS = ['#2e7d32', '#b8860b', '#d9730d', '#c62828'];
 const dayLabel = (d) => `${d.name} ${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`;
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const LVL_WORD = ['favorable', 'prudence', 'risqué', 'déconseillé'];
+const short = (d) => d.name.slice(0, 3);
+const dm = (d) => `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`;
+const tempTxt = (t) => (t[0] === t[1] ? `${t[0]} °C` : `${t[0]} à ${t[1]} °C`);
+
+/** Un trajet : couleur, horaire, chiffres clés en pastilles, puis les raisons du niveau. */
 function tripRow(t) {
   const kind = t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : 'Sortie';
-  const facts = [`${t.temp[0] === t.temp[1] ? t.temp[0] : `${t.temp[0]} à ${t.temp[1]}`} °C`, t.rain > 0 ? `pluie ${t.rain} mm/h` : 'sec', `rafales ${t.gust} km/h`, t.ice ? 'gel possible' : null, t.dark ? 'nuit' : null].filter(Boolean).join(' · ');
-  const per = t.places?.length > 1 ? h('div', { class: 'muted small' }, t.places.map((x) => `${x.name} : ${['🟢', '🟡', '🟠', '🔴'][x.level]} ${x.temp[0] === x.temp[1] ? x.temp[0] : `${x.temp[0]} à ${x.temp[1]}`} °C`).join(' · ')) : null;
-  return h('div', { class: 'mono-trip', style: `border-left:4px solid ${TINTS[t.level]}` },
-    h('div', { class: 'mono-trip-h' }, h('span', { class: 'mono-dot' }, t.color), h('b', {}, kind), h('span', { class: 'muted' }, ` ${t.from}–${t.to}`), h('span', { class: 'mono-label', style: `color:${TINTS[t.level]}` }, t.label)),
-    h('div', { class: 'muted small' }, facts), per,
-    t.reasons.length ? h('ul', { class: 'mono-why' }, ...t.reasons.map((r) => h('li', { style: r.level >= 2 ? `color:${TINTS[r.level]}` : '' }, r.text))) : h('div', { class: 'small' }, 'Rien à signaler.'));
+  const chips = [`🌡️ ${tempTxt(t.temp)}`, t.rain > 0 ? `🌧️ ${t.rain} mm/h` : '☀️ sec', `💨 ${t.gust} km/h`, t.ice ? '❄️ gel possible' : null, t.dark ? '🌙 nuit' : null].filter(Boolean);
+  const per = t.places?.length > 1 ? h('div', { class: 'mono-places-line' }, t.places.map((x) => `${x.name} ${COLOR(x.level)} ${tempTxt(x.temp)}`).join('  ·  ')) : null;
+  return h('div', { class: 'mono-trip', style: `--tint:${TINTS[t.level]}` },
+    h('div', { class: 'mono-trip-h' }, h('span', { class: 'mono-dot' }, t.color), h('b', {}, kind), h('span', { class: 'muted' }, `${t.from} – ${t.to}`), h('span', { class: 'mono-label' }, t.label)),
+    h('div', { class: 'mono-chips' }, ...chips.map((c) => h('span', { class: 'mono-chip-m' }, c))), per,
+    t.reasons.length ? h('ul', { class: 'mono-why' }, ...t.reasons.map((r) => h('li', { class: r.level >= 2 ? 'hot' : '' }, r.text))) : h('div', { class: 'mono-ok' }, 'Rien à signaler.'));
 }
 
+/** Détail d'un jour : en-tête puis aller et retour côte à côte. */
 function dayCard(d) {
-  if (d.noClass) return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('b', {}, cap(dayLabel(d))), h('span', { class: 'muted' }, ' pas de cours')));
-  const sub = d.free ? 'sortie libre (9 h – 17 h)' : `cours ${d.start}–${d.end}${d.assumed ? ' (horaire supposé : pas de page de journal)' : ''}`;
-  return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('span', { class: 'mono-dot big' }, COLOR(d.level)), h('b', {}, cap(d.today ? `aujourd’hui, ${dayLabel(d)}` : dayLabel(d))), h('span', { class: 'muted small' }, ` ${sub}`)),
-    ...d.trips.map(tripRow));
+  if (d.noClass) return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('b', {}, cap(`${d.name} ${dm(d)}`)), h('span', { class: 'muted' }, 'pas de cours')));
+  const sub = d.free ? 'sortie libre (9 h – 17 h)' : `cours ${d.start} – ${d.end}${d.assumed ? ' (horaire supposé)' : ''}`;
+  return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('span', { class: 'mono-dot big' }, COLOR(d.level)), h('b', {}, cap(d.today ? `aujourd’hui, ${d.name} ${dm(d)}` : `${d.name} ${dm(d)}`)), h('span', { class: 'muted small' }, sub)),
+    h('div', { class: 'mono-trips' }, ...d.trips.map(tripRow)));
 }
 const COLOR = (n) => ['🟢', '🟡', '🟠', '🔴'][n];
 
@@ -93,27 +100,40 @@ function settingsDialog(page, s, done) {
 const samePl = (a, b) => Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
 
 export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
-  let extra = 0, tmp = null; // tmp : destination choisie pour cette visite seulement (à la réouverture : la destination par défaut)
+  let extra = 0, tmp = null, selDate = null; // tmp : destination choisie pour cette visite seulement ; selDate : jour affiché en détail
   const draw = async () => {
     host.replaceChildren(h('div', { class: 'mono muted' }, 'Chargement de la météo…'));
     let r; try { r = await api.get(`/api/pcms/${page.id}?extra=${extra}${tmp ? `&dname=${encodeURIComponent(tmp.name)}&dlat=${tmp.lat}&dlon=${tmp.lon}` : ''}`); } catch (e) { return host.replaceChildren(h('div', { class: 'mono banner' }, `Météo indisponible : ${e.message || 'réessaie dans un instant'}`, h('button', { class: 'btn small', onclick: draw }, 'Réessayer'))); }
     if (!r.enabled) return host.replaceChildren();
     if (r.isDefaultDest) onIcon?.(r.color);
-    const dd = r.settings.dest;
-    const route = h('div', { class: 'mono-route' }, h('span', { class: 'muted small', title: 'Plateforme d’estimation de Condition Météorologique Situationnelle' }, 'P.CM.S.'), h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
-      r.isDefaultDest ? h('span', { class: 'muted small' }, 'destination par défaut') : h('span', { class: 'muted small' }, `pour cette visite · par défaut : ${dd.name}`),
-      h('span', { class: 'mono-pick' }, h('span', { class: 'muted small' }, 'Changer la destination : '), placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, async (pl) => { try { await api.put(`/api/pcms/${page.id}/settings`, { places: [...r.settings.places, pl] }); toast(`${pl.name} ajouté au menu`); draw(); } catch (e) { toast(e.message || 'Échec'); } })),
-      r.isDefaultDest ? null : h('span', { style: 'display:flex;gap:6px' },
+    const dd = r.settings.dest, days = r.days;
+    if (!days.some((d) => d.date === selDate)) selDate = (days.find((d) => d.trips?.length) || days[0])?.date;
+    const addPlace = async (pl) => { try { await api.put(`/api/pcms/${page.id}/settings`, { places: [...r.settings.places, pl] }); toast(`${pl.name} ajouté au menu`); draw(); } catch (e) { toast(e.message || 'Échec'); } };
+    const route = h('div', { class: 'mono-route' },
+      h('div', { class: 'mono-route-l' }, h('span', { class: 'mono-tag', title: 'Plateforme d’estimation de Condition Météorologique Situationnelle' }, 'P.CM.S.'), h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
+        h('span', { class: 'muted small' }, r.isDefaultDest ? 'destination par défaut' : `pour cette visite · par défaut : ${dd.name}`)),
+      h('div', { class: 'mono-route-r' }, h('button', { class: 'btn small', onclick: draw, title: 'Actualiser la météo', 'aria-label': 'Actualiser' }, '↻'), h('button', { class: 'btn small', onclick: () => settingsDialog(page, r.settings, draw) }, '⚙ Réglages')));
+    const dest = h('div', { class: 'mono-dest' }, h('span', { class: 'muted small' }, 'Destination'), h('span', { class: 'mono-pick' }, placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, addPlace)),
+      r.isDefaultDest ? null : h('span', { class: 'mono-dest-act' },
         h('button', { class: 'btn small', onclick: async () => { try { await api.put(`/api/pcms/${page.id}/settings`, { dest: tmp }); tmp = null; toast('Nouvelle destination par défaut'); onTitle?.(); draw(); } catch (e) { toast(e.message || 'Échec'); } } }, `Définir ${tmp.name} par défaut`),
         h('button', { class: 'btn small', onclick: () => { tmp = null; draw(); } }, `Revenir à ${dd.name}`)));
-    const head = h('div', { class: 'mono-head' }, h('span', { class: 'mono-big' }, r.color), h('div', {},
-      h('b', {}, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : 'Prochaine sortie'} : ${['favorable', 'prudence', 'risqué', 'déconseillé'][r.next.level]}` : 'Pas de trajet à évaluer'),
-      h('div', { class: 'muted small' }, `Inmotion V10 · mis à jour à ${new Date(r.updated).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}${r.schoolPeriod ? '' : ' · hors période de cours : aujourd’hui seulement'}`)),
-      h('div', { style: 'margin-left:auto;display:flex;gap:6px' },
-        !r.schoolPeriod && extra < 8 ? h('button', { class: 'btn small', onclick: () => { extra = Math.min(8, extra + 3); draw(); } }, 'Voir plus de jours') : null,
-        h('button', { class: 'btn small', onclick: draw, title: 'Actualiser' }, '↻'), h('button', { class: 'btn small', onclick: () => settingsDialog(page, r.settings, draw) }, 'Réglages')));
+    const nx = r.next && days.find((d) => d.date === r.next.date), nt = nx?.trips?.find((t) => t.kind === r.next.kind);
+    const head = h('div', { class: 'mono-head', style: r.next ? `--tint:${TINTS[r.next.level]}` : '' }, h('span', { class: 'mono-big' }, r.color),
+      h('div', { class: 'mono-head-t' },
+        h('b', { class: 'mono-head-h' }, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : 'Prochaine sortie'} : ${LVL_WORD[r.next.level]}` : 'Pas de trajet à évaluer'),
+        r.next && nx ? h('div', { class: 'small' }, `${cap(nx.today ? 'aujourd’hui' : `${nx.name} ${dm(nx)}`)} · ${r.next.from} – ${r.next.to}${nt?.reasons?.length ? ` · ${nt.reasons.slice(0, 2).map((x) => x.text.split(' (')[0]).join(', ')}` : ' · rien à signaler'}`) : null,
+        h('div', { class: 'muted small' }, `Inmotion V10 · mis à jour à ${new Date(r.updated).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}${r.schoolPeriod ? '' : ' · hors période de cours : aujourd’hui seulement'}`)));
+    // bandeau des jours : un clic sur un jour affiche son détail (aller + retour) juste en dessous
+    const strip = h('div', { class: 'mono-strip', role: 'tablist', 'aria-label': 'Jours' },
+      ...days.map((d) => h('button', { class: `mono-chip ${d.date === selDate ? 'on' : ''} ${d.noClass ? 'off' : ''}`, role: 'tab', 'aria-selected': String(d.date === selDate), title: cap(`${d.name} ${dm(d)}`), onclick: () => { selDate = d.date; show(); } },
+        h('span', { class: 'mono-chip-d' }, d.today ? 'Auj.' : short(d)), h('span', { class: 'mono-chip-n' }, dm(d)),
+        d.noClass ? h('span', { class: 'mono-chip-x' }, 'pas de cours') : h('span', { class: 'mono-chip-dots' }, ...d.trips.map((t) => h('span', { title: t.kind }, t.color))))),
+      !r.schoolPeriod && extra < 8 ? h('button', { class: 'mono-chip more', onclick: () => { extra = Math.min(8, extra + 3); draw(); } }, h('span', { class: 'mono-chip-d' }, '＋'), h('span', { class: 'mono-chip-n' }, 'jours')) : null);
+    const detail = h('div', { class: 'mono-detail' });
+    const show = () => { strip.querySelectorAll('.mono-chip:not(.more)').forEach((b, i) => { const on = days[i].date === selDate; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }); const d = days.find((x) => x.date === selDate); detail.replaceChildren(...(d ? [dayCard(d)] : [])); };
+    show();
     const legend = h('div', { class: 'muted small mono-legend' }, '🟢 favorable · 🟡 prudence · 🟠 risqué · 🔴 déconseillé. Conseil indicatif d’après la météo prévue (V10 : pneu route 16″, IP55 = éclaboussures oui, flaques profondes non, limite −10 °C). En cas de doute, prends le bus.');
-    host.replaceChildren(h('div', { class: 'mono' }, route, head, ...r.days.map(dayCard), legend));
+    host.replaceChildren(h('div', { class: 'mono' }, route, dest, head, strip, detail, legend));
   };
   await draw();
 }
