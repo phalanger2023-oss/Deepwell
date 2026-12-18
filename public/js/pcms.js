@@ -15,20 +15,23 @@ const dm = (d) => `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`;
 const tempTxt = (t) => (t[0] === t[1] ? `${t[0]} °C` : `${t[0]} à ${t[1]} °C`);
 
 /** Un trajet : couleur, horaire, chiffres clés en pastilles, puis les raisons du niveau. */
-function tripRow(t) {
-  const kind = t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : 'Sortie';
-  const chips = [`🌡️ ${tempTxt(t.temp)}`, t.rain > 0 ? `🌧️ ${t.rain} mm/h` : '☀️ sec', `💨 ${t.gust} km/h`, t.ice ? '❄️ gel possible' : null, t.dark ? '🌙 nuit' : null].filter(Boolean);
+function tripRow(t, { onUnpin, onPin } = {}) {
+  if (t.error) return h('div', { class: 'mono-trip', style: '--tint:var(--border)' }, h('div', { class: 'mono-trip-h' }, h('b', {}, `${t.A?.name || '?'} → ${t.B?.name || '?'}`), h('span', { class: 'muted' }, `${t.date} ${t.from || ''}`)), h('div', { class: 'mono-ok' }, t.error), onUnpin ? h('button', { class: 'btn small', onclick: onUnpin }, 'Retirer') : null);
+  const kind = t.kind === 'perso' ? `${t.A.name} → ${t.B.name}` : t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : 'Journée';
+  const chips = [`🌡️ ${tempTxt(t.temp)}`, t.rain > 0 ? `🌧️ ${t.rain} mm/h` : '☀️ sec', `💨 ${t.gust} km/h`, t.ice ? '❄️ gel possible' : null, t.dark ? '🌙 nuit' : null, t.km != null ? `📏 ${t.km} km · ${t.estimated ? '≈ ' : ''}${t.dur} min` : null].filter(Boolean);
   const per = t.places?.length > 1 ? h('div', { class: 'mono-places-line' }, t.places.map((x) => `${x.name} ${COLOR(x.level)} ${tempTxt(x.temp)}`).join('  ·  ')) : null;
   return h('div', { class: 'mono-trip', style: `--tint:${TINTS[t.level]}` },
-    h('div', { class: 'mono-trip-h' }, h('span', { class: 'mono-dot' }, t.color), h('b', {}, kind), h('span', { class: 'muted' }, `${t.from} – ${t.to}`), h('span', { class: 'mono-label' }, t.label)),
+    h('div', { class: 'mono-trip-h' }, h('span', { class: 'mono-dot' }, t.color), h('b', {}, kind), h('span', { class: 'muted' }, t.kind === 'perso' ? `${cap(t.name)} ${dm(t)} · ${t.from} – ${t.to}` : `${t.from} – ${t.to}`), h('span', { class: 'mono-label' }, t.label)),
     h('div', { class: 'mono-chips' }, ...chips.map((c) => h('span', { class: 'mono-chip-m' }, c))), per,
+    onPin ? h('div', { class: 'mono-actions' }, h('button', { class: 'btn small primary', onclick: onPin }, '📌 Épingler ce trajet'), h('span', { class: 'muted small' }, 'cette date précise seulement ; supprimé tout seul une fois passé')) : null,
+    onUnpin ? h('div', { class: 'mono-actions' }, h('button', { class: 'btn small', onclick: onUnpin }, '✕ Retirer'), h('span', { class: 'muted small' }, 'supprimé automatiquement après le trajet')) : null,
     t.reasons.length ? h('ul', { class: 'mono-why' }, ...t.reasons.map((r) => h('li', { class: r.level >= 2 ? 'hot' : '' }, r.text))) : h('div', { class: 'mono-ok' }, 'Rien à signaler.'));
 }
 
 /** Détail d'un jour : en-tête puis aller et retour côte à côte. */
 function dayCard(d) {
   if (d.noClass) return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('b', {}, cap(`${d.name} ${dm(d)}`)), h('span', { class: 'muted' }, 'pas de cours')));
-  const sub = d.free ? 'sortie libre (9 h – 17 h)' : `cours ${d.start} – ${d.end}${d.assumed ? ' (horaire supposé)' : ''}`;
+  const sub = d.free ? 'journée dans son ensemble (6 h – 22 h)' : `cours ${d.start} – ${d.end}${d.assumed ? ' (horaire supposé)' : ''}`;
   return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('span', { class: 'mono-dot big' }, COLOR(d.level)), h('b', {}, cap(d.today ? `aujourd’hui, ${d.name} ${dm(d)}` : `${d.name} ${dm(d)}`)), h('span', { class: 'muted small' }, sub)),
     h('div', { class: 'mono-trips' }, ...d.trips.map(tripRow)));
 }
@@ -74,6 +77,28 @@ function placesEditor(places, onChange) {
   draw(); return box;
 }
 
+/** Trajet personnalisé : estime les conditions de A vers B à une date et une heure ; peut épingler CE trajet-là (une seule date). */
+function routeDialog(page, s, done) {
+  let A = s.origin, B = s.dest, result = null;
+  const now = new Date(), pad = (n) => String(n).padStart(2, '0');
+  const date = h('input', { type: 'date', value: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` }), time = h('input', { type: 'time', value: `${pad((now.getHours() + 1) % 24)}:00` });
+  const dur = h('input', { type: 'number', min: 5, max: 600, placeholder: 'auto', style: 'width:80px' }), out = h('div', { class: 'mono-route-out' });
+  const body = () => ({ from: A, to: B, date: date.value, time: time.value, dur: dur.value ? Number(dur.value) : null });
+  const estimate = async () => {
+    out.replaceChildren(h('div', { class: 'muted' }, 'Estimation…'));
+    try {
+      result = await api.post(`/api/pcms/${page.id}/route`, body());
+      out.replaceChildren(tripRow(result, { onPin: async () => { try { await api.post(`/api/pcms/${page.id}/pins`, { ...body(), dur: result.dur }); toast('Trajet épinglé'); m.close(); done(); } catch (e) { toast(e.message || 'Échec'); } } }));
+    } catch (e) { out.replaceChildren(h('div', { class: 'banner' }, e.message || 'Estimation impossible')); }
+  };
+  const m = modal('Trajet personnalisé', h('div', { class: 'btn-dlg' },
+    h('div', {}, h('b', {}, 'De (A) '), placePicker(s.places, A, (pl) => { A = pl; })),
+    h('div', {}, h('b', {}, 'Vers (B) '), placePicker(s.places, B, (pl) => { B = pl; })),
+    h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px' }, h('label', {}, 'Date ', date), h('label', {}, 'Départ ', time), h('label', {}, 'Durée (min) ', dur)),
+    h('p', { class: 'muted small' }, 'Durée vide : estimée d’après la distance (≈ 20 km/h). Prévisions jusqu’à 9 jours.'),
+    h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px;margin:6px 0' }, h('button', { class: 'btn primary', onclick: estimate }, 'Estimer')), out), { wide: true });
+}
+
 function settingsDialog(page, s, done) {
   let origin = s.origin, dest = s.dest; const places = s.places.map((x) => ({ ...x }));
   const trip = h('input', { type: 'number', min: 5, max: 120, value: s.trip_min, style: 'width:80px' }), days = h('input', { type: 'number', min: 1, max: 9, value: s.days, style: 'width:80px' });
@@ -112,7 +137,7 @@ export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
     const route = h('div', { class: 'mono-route' },
       h('div', { class: 'mono-route-l' }, h('span', { class: 'mono-tag', title: 'Plateforme d’estimation de Condition Météorologique Situationnelle' }, 'P.CM.S.'), h('b', { class: 'mono-title' }, `${r.settings.origin.name} → ${r.dest.name}`),
         h('span', { class: 'muted small' }, r.isDefaultDest ? 'destination par défaut' : `pour cette visite · par défaut : ${dd.name}`)),
-      h('div', { class: 'mono-route-r' }, h('button', { class: 'btn small', onclick: draw, title: 'Actualiser la météo', 'aria-label': 'Actualiser' }, '↻'), h('button', { class: 'btn small', onclick: () => settingsDialog(page, r.settings, draw) }, '⚙ Réglages')));
+      h('div', { class: 'mono-route-r' }, h('button', { class: 'btn small', onclick: draw, title: 'Actualiser la météo', 'aria-label': 'Actualiser' }, '↻'), h('button', { class: 'btn small', onclick: () => routeDialog(page, r.settings, draw) }, '＋ Trajet personnalisé'), h('button', { class: 'btn small', onclick: () => settingsDialog(page, r.settings, draw) }, '⚙ Réglages')));
     const dest = h('div', { class: 'mono-dest' }, h('span', { class: 'muted small' }, 'Destination'), h('span', { class: 'mono-pick' }, placePicker(r.settings.places, r.dest, (pl) => { tmp = samePl(pl, dd) ? null : pl; draw(); }, addPlace)),
       r.isDefaultDest ? null : h('span', { class: 'mono-dest-act' },
         h('button', { class: 'btn small', onclick: async () => { try { await api.put(`/api/pcms/${page.id}/settings`, { dest: tmp }); tmp = null; toast('Nouvelle destination par défaut'); onTitle?.(); draw(); } catch (e) { toast(e.message || 'Échec'); } } }, `Définir ${tmp.name} par défaut`),
@@ -120,7 +145,7 @@ export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
     const nx = r.next && days.find((d) => d.date === r.next.date), nt = nx?.trips?.find((t) => t.kind === r.next.kind);
     const head = h('div', { class: 'mono-head', style: r.next ? `--tint:${TINTS[r.next.level]}` : '' }, h('span', { class: 'mono-big' }, r.color),
       h('div', { class: 'mono-head-t' },
-        h('b', { class: 'mono-head-h' }, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : 'Prochaine sortie'} : ${LVL_WORD[r.next.level]}` : 'Pas de trajet à évaluer'),
+        h('b', { class: 'mono-head-h' }, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : 'Prochaine journée'} : ${LVL_WORD[r.next.level]}` : 'Pas de trajet à évaluer'),
         r.next && nx ? h('div', { class: 'small' }, `${cap(nx.today ? 'aujourd’hui' : `${nx.name} ${dm(nx)}`)} · ${r.next.from} – ${r.next.to}${nt?.reasons?.length ? ` · ${nt.reasons.slice(0, 2).map((x) => x.text.split(' (')[0]).join(', ')}` : ' · rien à signaler'}`) : null,
         h('div', { class: 'muted small' }, `Inmotion V10 · mis à jour à ${new Date(r.updated).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}${r.schoolPeriod ? '' : ' · hors période de cours : aujourd’hui seulement'}`)));
     // bandeau des jours : un clic sur un jour affiche son détail (aller + retour) juste en dessous
@@ -133,7 +158,9 @@ export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
     const show = () => { strip.querySelectorAll('.mono-chip:not(.more)').forEach((b, i) => { const on = days[i].date === selDate; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }); const d = days.find((x) => x.date === selDate); detail.replaceChildren(...(d ? [dayCard(d)] : [])); };
     show();
     const legend = h('div', { class: 'muted small mono-legend' }, '🟢 favorable · 🟡 prudence · 🟠 risqué · 🔴 déconseillé. Conseil indicatif d’après la météo prévue (V10 : pneu route 16″, IP55 = éclaboussures oui, flaques profondes non, limite −10 °C). En cas de doute, prends le bus.');
-    host.replaceChildren(h('div', { class: 'mono' }, route, dest, head, strip, detail, legend));
+    const pinBox = r.pins?.length ? h('div', { class: 'mono-pins' }, h('div', { class: 'mono-pins-h' }, h('b', {}, '📌 Trajets épinglés'), h('span', { class: 'muted small' }, 'une date précise, supprimés automatiquement une fois passés')),
+      h('div', { class: 'mono-trips' }, ...r.pins.map((t) => tripRow(t, { onUnpin: async () => { try { await api.del(`/api/pcms/${page.id}/pins/${t.pinId || t.id}`); draw(); } catch (e) { toast(e.message || 'Échec'); } } })))) : null;
+    host.replaceChildren(h('div', { class: 'mono' }, route, dest, head, strip, detail, pinBox, legend));
   };
   await draw();
 }

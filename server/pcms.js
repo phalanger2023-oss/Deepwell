@@ -9,7 +9,7 @@
  *  - Code couleur : 🟢 favorable · 🟡 prudence · 🟠 risqué · 🔴 déconseillé, écrit dans l'icône de la page (aussi quand elle n'est pas ouverte).
  */
 import express from 'express';
-import { db, now, parse } from './db.js';
+import { db, now, parse, uid } from './db.js';
 import { requireAuth } from './auth.js';
 import { accessFor, can } from './access.js';
 import { pdmDays } from './pdm.js';
@@ -182,20 +182,23 @@ export function dayTimes(courses, settings) {
 }
 
 /** Rapport complet pour `today` (AAAA-MM-JJ) à `nowHM` : une entrée par jour, avec trajet aller et retour. `sched` : date → cours ('none' = pas de cours). */
+/** Hors cours (congés, week-ends) : la journée est évaluée dans son ensemble. */
+const DAY_FROM = '06:00', DAY_TO = '22:00';
 export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, settings = DEFAULT_SETTINGS, extraDays = 0 }) {
   const trip = Math.max(5, Math.min(120, Number(settings.trip_min) || 30)), margin = 10;
   sets = sets || [{ name: '', hours }];
-  const schoolPeriod = isSchoolDay(today) || (isWeekend(today) && isSchoolDay(addDays(today, weekday(today) === 6 ? 2 : 1)));
+  const schoolPeriod = isSchoolDay(today); // jour de cours : les prochains jours de cours ; congé ou week-end : la journée dans son ensemble (plus d'autres jours à la demande)
   const days = []; const want = schoolPeriod ? Math.max(1, Math.min(9, Number(settings.days) || 5)) : 1 + Math.max(0, Math.min(8, extraDays));
   for (let i = 0; days.length < want && i < 10; i++) {
     const date = addDays(today, i);
-    if (schoolPeriod && !isSchoolDay(date)) continue;
+    const school = isSchoolDay(date);
+    if (schoolPeriod && !school) continue;
     const wk = settings.source === 'journal' ? null : (settings.week || DEFAULT_WEEK)[weekday(date)];
-    const times = schoolPeriod ? (settings.source === 'journal' ? dayTimes(sched[date], settings) : wk ? { start: wk[0], end: wk[1], assumed: false } : null) : { start: '09:00', end: '17:00', assumed: true, free: true };
+    const times = school ? (settings.source === 'journal' ? dayTimes(sched[date], settings) : wk ? { start: wk[0], end: wk[1], assumed: false } : null) : { start: DAY_FROM, end: DAY_TO, assumed: false, free: true };
     if (!times) { if (i === 0 || isSchoolDay(date)) days.push({ date, name: DAY_NAMES[weekday(date)], noClass: true }); continue; }
     const mk = (kind, a, b) => { const w = assessRoute(sets, date, a, b); return w ? { kind, ...w } : null; };
     const trips = times.free
-      ? [mk('sortie', '09:00', '17:00')]
+      ? [mk('journee', DAY_FROM, DAY_TO)]
       : [mk('aller', toHM(toMin(times.start) - trip - margin), times.start), mk('retour', times.end, toHM(toMin(times.end) + trip + margin))];
     const list = trips.filter(Boolean);
     days.push({ date, name: DAY_NAMES[weekday(date)], today: i === 0, start: times.free ? null : times.start, end: times.free ? null : times.end, assumed: !!times.assumed, free: !!times.free, trips: list, level: list.reduce((m, t) => Math.max(m, t.level), 0) });
@@ -207,13 +210,48 @@ export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, s
   return { today, schoolPeriod, days, level: next ? next.level : null, color: next ? COLORS[next.level] : '⚪', next: next && { kind: next.kind, date: next.date, from: next.from, to: next.to, level: next.level } };
 }
 
+// ---------- trajet personnalisé (A → B) et trajets épinglés ----------
+const rad = (x) => (x * Math.PI) / 180;
+export function distanceKm(a, b) { // à vol d'oiseau ×1,3 : ordre de grandeur de la route
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon), q = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * 6371 * Math.asin(Math.sqrt(q)) * 1.3 * 10) / 10;
+}
+/** Durée estimée à ~20 km/h de moyenne (V10 : 25 km/h par défaut, moins en côte, au froid ou avec du trafic). */
+export const estimateMinutes = (km) => Math.max(5, Math.round((km / 20) * 60));
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/, DATE = /^\d{4}-\d{2}-\d{2}$/;
+export function cleanPin(v) {
+  const from = normalizePlace(v?.from), to = normalizePlace(v?.to), date = String(v?.date || ''), time = String(v?.time || ''), dur = Math.round(Number(v?.dur));
+  if (!from || !to || !DATE.test(date) || !TIME.test(time) || !Number.isFinite(dur)) return null;
+  return { id: String(v?.id || '').replace(/[^\w-]/g, '').slice(0, 40) || uid(), from, to, date, time, dur: Math.max(5, Math.min(600, dur)) };
+}
+const endHM = (time, dur) => { const m = toMin(time) + dur; return m >= 1440 ? '23:59' : toHM(m); };
+const pinEnd = (p) => minutesOf(p.date, p.time) + p.dur;
+/** Un trajet épinglé n'existe que pour UNE date : il disparaît quand il est passé. */
+export const pinExpired = (p, at = Date.now()) => { const { date, hm } = localParts(at); return pinEnd(p) < minutesOf(date, hm); };
+
+/** Estimation d'un trajet A → B à une date et une heure précises (météo de A, de B et du milieu si le trajet est long). */
+export async function routeReport({ from, to, date, time, dur }) {
+  const A = normalizePlace(from), B = normalizePlace(to);
+  if (!A || !B) throw Object.assign(new Error('Départ ou arrivée invalide'), { status: 400 });
+  if (!DATE.test(String(date)) || !TIME.test(String(time))) throw Object.assign(new Error('Date ou heure invalide'), { status: 400 });
+  const km = distanceKm(A, B), minutes = Math.max(5, Math.min(600, Math.round(Number(dur)) || estimateMinutes(km)));
+  const pts = [A]; if (km > 8) pts.push({ name: 'milieu du trajet', lat: (A.lat + B.lat) / 2, lon: (A.lon + B.lon) / 2 }); if (!samePlace(A, B)) pts.push(B);
+  const sets = await Promise.all(pts.map(async (pl) => ({ name: pl.name, hours: (await forecast(pl)).hours })));
+  const w = assessRoute(sets, date, time, endHM(time, minutes));
+  if (!w) throw Object.assign(new Error('Pas de prévision pour cette date (9 jours maximum, et pas dans le passé)'), { status: 400 });
+  const extra = km > 60 ? [3, 'très long pour la V10 (autonomie ~70 km, moins par temps froid ou venteux)'] : km > 40 ? [1, 'long trajet : surveille la batterie (autonomie ~70 km, moins par temps froid)'] : null;
+  if (extra) { w.reasons = [...w.reasons, { level: extra[0], text: extra[1] }].sort((a, b) => b.level - a.level).slice(0, 6); w.level = Math.max(w.level, extra[0]); w.color = COLORS[w.level]; w.label = LABELS[w.level]; }
+  return { ...w, kind: 'perso', from: time, to: endHM(time, minutes), date, name: DAY_NAMES[weekday(date)], A, B, km, dur: minutes, estimated: !Number(dur) };
+}
+
 // ---------- page ----------
 const getCfg = (pageId) => { const p = db.prepare('SELECT props FROM pages WHERE id=?').get(pageId); if (!p) return null; const pr = parse(p.props, {}) || {}; return pr.dw_pcms || pr.dw_monoroue || null; };
 export function cleanSettings(v) {
   const seen = new Set(), places = (Array.isArray(v?.places) ? v.places : []).map(normalizePlace).filter((x) => x && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase())).slice(0, 40);
   const TM = /^([01]\d|2[0-3]):[0-5]\d$/, week = {};
   for (let d = 1; d <= 5; d++) { const r = v?.week?.[d]; week[d] = Array.isArray(r) && TM.test(r[0]) && TM.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : DEFAULT_WEEK[d]; }
-  const out = { source: v?.source === 'journal' ? 'journal' : 'week', week, places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
+  const pins = (Array.isArray(v?.pins) ? v.pins : []).map(cleanPin).filter(Boolean).slice(0, 20);
+  const out = { pins, source: v?.source === 'journal' ? 'journal' : 'week', week, places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
   for (let p = 1; p <= 10; p++) {
     const r = v?.periods?.[p], d = DEFAULT_PERIODS[p];
     out.periods[p] = Array.isArray(r) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[0]) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : d;
@@ -230,6 +268,8 @@ const syncTitle = (pageId, cfg) => {
   const p = db.prepare('SELECT title FROM pages WHERE id=?').get(pageId); const s = cleanSettings(cfg), t = `P.CM.S. · ${s.origin.name} → ${s.dest.name}`;
   if (p && p.title !== t && (!p.title || AUTO_TITLE.test(p.title) || /^(P\.?CM\.?S\.?|Monoroue) · .+ → .+$/i.test(p.title))) db.prepare('UPDATE pages SET title=?, updated_at=? WHERE id=?').run(t, now(), pageId);
 };
+/** Retire les trajets épinglés dont la date est dépassée. */
+const prunePins = (pageId) => { const cfg = getCfg(pageId); if (!cfg?.pins?.length) return; const keep = cfg.pins.filter((p) => !pinExpired(p)); if (keep.length !== cfg.pins.length) setCfg(pageId, { ...cfg, pins: keep }); };
 const setIcon = (pageId, icon) => { if (db.prepare('SELECT icon FROM pages WHERE id=?').get(pageId)?.icon !== icon) db.prepare('UPDATE pages SET icon=?, updated_at=? WHERE id=?').run(icon, now(), pageId); };
 
 const schedCache = new Map(); // pageId → { at, sched }
@@ -252,7 +292,7 @@ export async function reportFor(user, cfg, { extraDays = 0, at = Date.now(), des
 
 // Mise à jour de l'icône toutes les 30 min (la page n'a pas besoin d'être ouverte)
 const iconJob = async ({ page_id, user_id }) => {
-  const cfg = getCfg(page_id); if (!cfg?.enabled) return;
+  const cfg = getCfg(page_id); if (!cfg?.enabled) return; prunePins(page_id);
   const u = user_id ? db.prepare('SELECT id,role FROM users WHERE id=?').get(user_id) : null;
   const r = await reportFor(u, cfg); setIcon(page_id, r.color);
 };
@@ -283,6 +323,19 @@ pcmsRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
     res.json({ ok: true, report: r });
   } catch (e) { next(e); }
 });
+/** Estimation d'un trajet personnalisé (rien n'est enregistré). */
+pcmsRouter.post('/:id/route', requireAuth, async (req, res, next) => { try { if (!own(req, res)) return; res.json(await routeReport(req.body || {})); } catch (e) { next(e); } });
+/** Épingle UN trajet précis (date et heure) ; il est supprimé tout seul une fois passé. */
+pcmsRouter.post('/:id/pins', requireAuth, (req, res) => {
+  const p = own(req, res); if (!p) return; const cfg = getCfg(p.id); if (!cfg?.enabled) return res.status(409).json({ error: 'Page non activée' });
+  const pin = cleanPin({ ...req.body, id: uid() }); if (!pin) return res.status(400).json({ error: 'Trajet invalide' });
+  if (pinExpired(pin)) return res.status(400).json({ error: 'Ce trajet est déjà passé' });
+  const pins = cleanSettings(cfg).pins; if (pins.length >= 20) return res.status(400).json({ error: '20 trajets épinglés au maximum' });
+  setCfg(p.id, { ...cfg, pins: [...pins, pin] }); res.json({ ok: true, id: pin.id });
+});
+pcmsRouter.delete('/:id/pins/:pid', requireAuth, (req, res) => {
+  const p = own(req, res); if (!p) return; const cfg = getCfg(p.id); if (cfg) setCfg(p.id, { ...cfg, pins: cleanSettings(cfg).pins.filter((x) => x.id !== req.params.pid) }); res.json({ ok: true });
+});
 pcmsRouter.post('/:id/disable', requireAuth, (req, res) => {
   const p = own(req, res); if (!p) return; const cfg = getCfg(p.id); if (cfg) setCfg(p.id, { ...cfg, enabled: false }); res.json({ ok: true });
 });
@@ -301,14 +354,17 @@ pcmsRouter.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const p = own(req, res); if (!p) return; const cfg = getCfg(p.id);
     if (!cfg?.enabled) return res.json({ enabled: false });
+    prunePins(p.id);
     if (parse(db.prepare('SELECT props FROM pages WHERE id=?').get(p.id)?.props, {})?.dw_monoroue) { setCfg(p.id, cfg); syncTitle(p.id, cfg); } // page créée sous l'ancien nom : migration au passage
     const dest = req.query.dlat ? { name: req.query.dname, lat: req.query.dlat, lon: req.query.dlon } : null; // destination choisie pour cette visite seulement
     const r = await reportFor(req.user, cfg, { extraDays: Math.max(0, Math.min(8, Number(req.query.extra) || 0)), dest });
     if (r.isDefaultDest) setIcon(p.id, r.color); // l'icône reste celle du trajet par défaut
-    res.json({ enabled: true, ...r });
+    const pins = []; for (const pin of cleanSettings(getCfg(p.id)).pins) pins.push({ id: pin.id, ...(await routeReport(pin).catch((e) => ({ error: e.message, A: pin.from, B: pin.to, date: pin.date, from: pin.time }))), pinId: pin.id });
+    res.json({ enabled: true, ...r, pins });
   } catch (e) { next(e); }
 });
 pcmsRouter.put('/:id/settings', requireAuth, (req, res) => {
   const p = own(req, res); if (!p) return; const cfg = getCfg(p.id) || { enabled: true };
-  const next = { ...cfg, ...cleanSettings({ ...cfg, ...req.body }) }; setCfg(p.id, next); syncTitle(p.id, next); res.json({ ok: true });
+  const body = { ...req.body }; delete body.pins; // les trajets épinglés se gèrent par leurs propres routes
+  const next = { ...cfg, ...cleanSettings({ ...cfg, ...body }) }; setCfg(p.id, next); syncTitle(p.id, next); res.json({ ok: true });
 });

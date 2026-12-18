@@ -66,7 +66,9 @@ test('horaire fixe de la semaine : 8h25 chaque jour, fin selon le jour (lun 14h4
 test('hors période de cours : seulement le jour même, puis « voir plus »', () => {
   const hours = M.parseHourly(merge(...['21', '22', '23', '24', '25'].map((d) => mkDay(`2026-12-${d}`))));
   const r = M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00' });
-  assert.equal(r.schoolPeriod, false); assert.equal(r.days.length, 1); assert.equal(r.days[0].free, true);
+  assert.equal(r.schoolPeriod, false); assert.equal(r.days.length, 1); assert.equal(r.days[0].free, true); assert.equal(r.days[0].trips[0].kind, 'journee'); assert.equal(r.days[0].trips[0].from, '06:00');
+  const we = M.buildReport({ hours: M.parseHourly(merge(...['19', '20', '21'].map((d) => mkDay(`2026-12-${d}`)))), today: '2026-12-19', nowHM: '10:00' });
+  assert.equal(we.schoolPeriod, false); assert.equal(we.days.length, 1, 'week-end : seulement la journée'); assert.equal(we.days[0].trips[0].kind, 'journee');
   assert.equal(M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00', extraDays: 2 }).days.length, 3);
 });
 
@@ -80,6 +82,15 @@ test('trajet entre deux lieux : le pire des deux compte, la raison est attribué
   const dry = M.parseHourly(merge(mkDay('2026-12-18'))), ice = M.parseHourly(merge(mkDay('2026-12-18', () => ({ temperature_2m: -1, soil_temperature_0cm: -1.5, precipitation: 0.3, weather_code: 61 }))));
   const w = M.assessRoute([{ name: 'Soumagne', hours: dry }, { name: 'Herve', hours: ice }], '2026-12-18', '09:00', '10:00');
   assert.equal(w.level, 3); assert.ok(w.reasons.some((r) => /\(Herve\)/.test(r.text))); assert.deepEqual(w.places.map((x) => x.level).sort(), [0, 3]);
+});
+
+test('trajet personnalisé : distance, durée estimée, péremption d’un trajet épinglé', () => {
+  const km = M.distanceKm(M.SOUMAGNE, M.HERVE); assert.ok(km > 3 && km < 6, `km ${km}`);
+  assert.equal(M.estimateMinutes(20), 60); assert.equal(M.estimateMinutes(0.2), 5);
+  const pin = M.cleanPin({ from: M.SOUMAGNE, to: M.HERVE, date: '2026-12-18', time: '08:00', dur: 20 });
+  assert.equal(M.pinExpired(pin, Date.parse('2026-12-18T08:10:00+01:00')), false);
+  assert.equal(M.pinExpired(pin, Date.parse('2026-12-18T08:21:00+01:00')), true);
+  assert.equal(M.cleanPin({ from: M.SOUMAGNE, to: M.HERVE, date: 'demain', time: '08:00', dur: 20 }), null);
 });
 
 test('réglages : valeurs invalides ramenées aux valeurs par défaut', () => {
@@ -116,6 +127,22 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   assert.equal(DB.db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title, 'P.CM.S. · Soumagne → Herve');
   assert.equal((await api('PUT', `/api/pcms/${p.id}/settings`, { trip_min: 45 })).status, 200);
   assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.settings.trip_min, 45);
+  // trajet personnalisé A → B + épingle d'UNE date précise, supprimée une fois passée
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10), pl = { name: 'Aubel', lat: 50.7, lon: 5.85 };
+  const est = await api('POST', `/api/pcms/${p.id}/route`, { from: M.SOUMAGNE, to: pl, date: tomorrow, time: '09:00' });
+  assert.equal(est.status, 200); assert.equal(est.body.kind, 'perso'); assert.ok(est.body.km > 0 && est.body.dur >= 5 && est.body.estimated); assert.ok(est.body.places.length >= 2);
+  assert.equal((await api('POST', `/api/pcms/${p.id}/route`, { from: M.SOUMAGNE, to: pl, date: '2020-01-01', time: '09:00' })).status, 400, 'passé : pas de prévision');
+  assert.equal((await api('POST', `/api/pcms/${p.id}/pins`, { from: M.SOUMAGNE, to: pl, date: '2020-01-01', time: '09:00', dur: 30 })).status, 400, 'trajet déjà passé refusé');
+  const pinned = await api('POST', `/api/pcms/${p.id}/pins`, { from: M.SOUMAGNE, to: pl, date: tomorrow, time: '09:00', dur: 30 }); assert.equal(pinned.status, 200);
+  let g2 = (await api('GET', `/api/pcms/${p.id}`)).body; assert.equal(g2.pins.length, 1); assert.equal(g2.pins[0].pinId, pinned.body.id); assert.ok(g2.pins[0].color);
+  await api('PUT', `/api/pcms/${p.id}/settings`, { trip_min: 40, pins: [] }); assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.pins.length, 1, 'les réglages ne touchent pas aux épingles');
+  await api('PUT', `/api/pcms/${p.id}/settings`, { trip_min: 45 });
+  // péremption : on recule la date de l'épingle dans la base, elle disparaît à la lecture suivante
+  const cfgRow = JSON.parse(DB.db.prepare('SELECT props FROM pages WHERE id=?').get(p.id).props); cfgRow.dw_pcms.pins[0].date = '2020-01-01';
+  DB.db.prepare('UPDATE pages SET props=? WHERE id=?').run(JSON.stringify(cfgRow), p.id);
+  assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.pins.length, 0, 'épingle passée : supprimée automatiquement');
+  const pinned2 = await api('POST', `/api/pcms/${p.id}/pins`, { from: M.SOUMAGNE, to: pl, date: tomorrow, time: '10:00', dur: 30 });
+  assert.equal((await api('DELETE', `/api/pcms/${p.id}/pins/${pinned2.body.id}`)).status, 200); assert.equal((await api('GET', `/api/pcms/${p.id}`)).body.pins.length, 0);
   // destination changée pour une visite : l'icône et le défaut ne bougent pas
   const icon0 = DB.db.prepare('SELECT icon FROM pages WHERE id=?').get(p.id).icon;
   const o = (await api('GET', `/api/pcms/${p.id}?dname=Li%C3%A8ge&dlat=50.6326&dlon=5.5797`)).body;
