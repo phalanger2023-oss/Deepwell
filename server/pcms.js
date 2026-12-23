@@ -9,11 +9,12 @@
  *  - Code couleur : 🟢 favorable · 🟡 prudence · 🟠 risqué · 🔴 déconseillé, écrit dans l'icône de la page (aussi quand elle n'est pas ouverte).
  */
 import express from 'express';
-import { db, now, parse, uid } from './db.js';
+import { db, now, parse, uid, getSetting, setSetting } from './db.js';
 import { requireAuth } from './auth.js';
 import { accessFor, can } from './access.js';
 import { pdmDays } from './pdm.js';
 import { enqueueJob, registerJob, runDueJobs } from './jobs.js';
+import { notifyUsers } from './push.js';
 
 /** Ce qui compte pour la V10 (fiche constructeur) : pneu route 16″ × 2,5, 1800 W, 650 Wh, ~21 kg, IP55 (jets d'eau, pas d'immersion),
  *  garde au sol des pédales 172 mm, limite de fonctionnement −10 °C. */
@@ -258,7 +259,7 @@ export function cleanSettings(v) {
   const TM = /^([01]\d|2[0-3]):[0-5]\d$/, week = {};
   for (let d = 1; d <= 5; d++) { const r = v?.week?.[d]; week[d] = Array.isArray(r) && TM.test(r[0]) && TM.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : DEFAULT_WEEK[d]; }
   const pins = (Array.isArray(v?.pins) ? v.pins : []).map(cleanPin).filter(Boolean).slice(0, 20);
-  const out = { pins, source: v?.source === 'journal' ? 'journal' : 'week', week, places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {} };
+  const out = { pins, source: v?.source === 'journal' ? 'journal' : 'week', week, places: places.length ? places : PLACES, origin: normalizePlace(v?.origin) || SOUMAGNE, dest: normalizePlace(v?.dest) || HERVE, trip_min: Math.max(5, Math.min(120, Math.round(Number(v?.trip_min) || DEFAULT_SETTINGS.trip_min))), days: Math.max(1, Math.min(9, Math.round(Number(v?.days) || DEFAULT_SETTINGS.days))), periods: {}, notify_morning: v?.notify_morning !== false };
   for (let p = 1; p <= 10; p++) {
     const r = v?.periods?.[p], d = DEFAULT_PERIODS[p];
     out.periods[p] = Array.isArray(r) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[0]) && /^([01]\d|2[0-3]):[0-5]\d$/.test(r[1]) && r[0] < r[1] ? [r[0], r[1]] : d;
@@ -313,6 +314,42 @@ export function startPcmsSweep() {
   setTimeout(sweep, 90_000).unref(); return setInterval(sweep, 30 * 60_000).unref();
 }
 
+// ---------- notification du matin (7 h, jours de cours) ----------
+export const MORNING_AT = '07:00', MORNING_UNTIL = '08:00'; // au-delà, l'aller est déjà parti : inutile
+const short = (t) => `${t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : 'Trajet'} ${t.from}–${t.to} ${COLORS[t.level]}`;
+/** Texte de la notification pour la journée `day` d'un rapport (null s'il n'y a rien à annoncer). */
+export function morningMessage(report, route = '') {
+  const day = report?.days?.find((d) => d.today && d.trips?.length); if (!day) return null;
+  const worst = day.trips.reduce((a, b) => (b.level > a.level ? b : a));
+  const lines = day.trips.map((t) => {
+    const bits = [`${t.temp[0] === t.temp[1] ? t.temp[0] : `${t.temp[0]} à ${t.temp[1]}`} °C`];
+    if (t.rain >= 0.1) bits.push(`pluie ${t.rain} mm/h`); if (t.gust >= 42) bits.push(`rafales ${t.gust} km/h`); if (t.ice) bits.push('gel possible');
+    return `${short(t)} · ${bits.join(', ')}`;
+  });
+  const top = worst.reasons?.find((r) => !/cumulés/.test(r.text)) || worst.reasons?.[0], why = worst.level > 0 && top ? ` — ${top.text}` : '';
+  return { title: `🛴 ${COLORS[worst.level]} ${LABELS[worst.level]}${route ? ` · ${route}` : ''}`, body: `${lines.join('\n')}${why}`.slice(0, 290), level: worst.level };
+}
+const morningKey = (pageId) => `pcms_morning_${pageId}`;
+/** Envoie la notification du matin pour chaque page P.CM.S. activée (une fois par jour de cours, entre 7 h et 8 h ; retente tant que la météo n'a pas pu être lue). */
+export async function morningSweep({ at = Date.now(), force = false } = {}) {
+  const { date, hm } = localParts(at), out = [];
+  if (!force && (!isSchoolDay(date) || hm < MORNING_AT || hm >= MORNING_UNTIL)) return out;
+  for (const p of db.prepare("SELECT id,owner_id,props FROM pages WHERE (props LIKE '%dw_pcms%') AND archived=0").all()) {
+    const cfg = parse(p.props, {})?.dw_pcms; if (!cfg?.enabled || cfg.notify_morning === false) continue;
+    if (!force && getSetting(morningKey(p.id), '') === date) continue;
+    try {
+      const u = db.prepare('SELECT id,role FROM users WHERE id=?').get(p.owner_id); if (!u) continue;
+      const r = await reportFor(u, cfg, { at }), msg = morningMessage(r, `${r.settings.origin.name} → ${r.settings.dest.name}`);
+      if (!force) setSetting(morningKey(p.id), date); // même sans cours ce jour-là : on ne réessaie pas
+      if (!msg) { out.push({ page: p.id, sent: 0, none: true }); continue; }
+      const res = await notifyUsers([u.id], { ...msg, tag: 'pcms-matin', url: `/#/page/${p.id}` }, { ttl: 3600, urgency: 'high' });
+      out.push({ page: p.id, level: msg.level, ...res, title: msg.title, body: msg.body });
+    } catch (e) { out.push({ page: p.id, error: e.message }); } // météo injoignable : retentera au prochain passage
+  }
+  return out;
+}
+export function startMorningSweep() { const t = setInterval(() => morningSweep().catch(() => {}), 5 * 60_000); t.unref(); setTimeout(() => morningSweep().catch(() => {}), 60_000).unref(); return t; }
+
 export const pcmsRouter = express.Router();
 const own = (req, res) => {
   const p = db.prepare('SELECT id,kind FROM pages WHERE id=?').get(req.params.id);
@@ -331,6 +368,15 @@ pcmsRouter.post('/:id/enable', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 /** Estimation d'un trajet personnalisé (rien n'est enregistré). */
+/** Envoie tout de suite la notification du matin (essai), sur les appareils du propriétaire de la page. */
+pcmsRouter.post('/:id/morning-test', requireAuth, async (req, res, next) => {
+  try {
+    const p = own(req, res); if (!p) return; const cfg = getCfg(p.id); if (!cfg?.enabled) return res.status(400).json({ error: 'Page P.CM.S. non activée' });
+    const r = await reportFor(req.user, cfg, {}), msg = morningMessage(r, `${r.settings.origin.name} → ${r.settings.dest.name}`) || { title: '🛴 Pas de trajet aujourd’hui', body: 'Aucun cours prévu : rien à annoncer.', level: 0 };
+    const sent = await notifyUsers([req.user.id], { ...msg, tag: 'pcms-matin', url: `/#/page/${p.id}` }, { ttl: 600 });
+    res.json({ ok: true, ...sent, title: msg.title, body: msg.body });
+  } catch (e) { next(e); }
+});
 pcmsRouter.post('/:id/route', requireAuth, async (req, res, next) => { try { if (!own(req, res)) return; res.json(await routeReport(req.body || {})); } catch (e) { next(e); } });
 /** Épingle UN trajet précis (date et heure) ; il est supprimé tout seul une fois passé. */
 pcmsRouter.post('/:id/pins', requireAuth, (req, res) => {

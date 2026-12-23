@@ -101,6 +101,7 @@ function routeDialog(page, s, done) {
 
 function settingsDialog(page, s, done) {
   let origin = s.origin, dest = s.dest; const places = s.places.map((x) => ({ ...x }));
+  const notif = h('input', { type: 'checkbox', checked: s.notify_morning !== false });
   const trip = h('input', { type: 'number', min: 5, max: 120, value: s.trip_min, style: 'width:80px' }), days = h('input', { type: 'number', min: 1, max: 9, value: s.days, style: 'width:80px' });
   const WD = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'], wk = {}, wkRows = [];
   for (let d = 1; d <= 5; d++) { const a = h('input', { type: 'time', value: s.week[d][0] }), b = h('input', { type: 'time', value: s.week[d][1] }); wk[d] = [a, b]; wkRows.push(h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { style: 'width:80px' }, WD[d]), 'début', a, 'fin', b)); }
@@ -113,12 +114,14 @@ function settingsDialog(page, s, done) {
     h('details', {}, h('summary', {}, `Lieux proposés dans le menu (${places.length})`), placesEditor(places, () => {})),
     h('label', {}, 'Source de l’horaire ', source),
     h('p', { class: 'muted small' }, 'Horaire fixe : début et fin des cours chaque jour de la semaine.'), ...wkRows,
+    h('label', { class: 'row', style: 'gap:8px;align-items:center' }, notif, 'Notification à 7 h les jours de cours (météo de l’aller et du retour)'),
+    h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn', onclick: async () => { try { const r = await api.post(`/api/pcms/${page.id}/morning-test`, {}); toast(r.sent ? 'Notification envoyée sur ton téléphone' : 'Aucun appareil : active d’abord les notifications (cloche, Absences des professeurs)'); } catch (e) { toast(e.message, 'error'); } } }, 'Envoyer un essai maintenant')),
     h('label', {}, 'Durée du trajet (minutes) ', trip), h('label', {}, 'Nombre de jours de cours affichés ', days),
     h('details', {}, h('summary', {}, 'Heures des périodes (seulement pour la source « journal de classe »)'), ...rows),
     h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px;margin-top:10px' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Annuler'),
       h('button', { class: 'btn primary', onclick: async () => {
         const periods = {}; for (const p in per) periods[p] = [per[p][0].value, per[p][1].value];
-        try { await api.put(`/api/pcms/${page.id}/settings`, { origin, dest, places, source: source.value, week: Object.fromEntries(Object.entries(wk).map(([d, [a, b]]) => [d, [a.value, b.value]])), trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
+        try { await api.put(`/api/pcms/${page.id}/settings`, { origin, dest, places, source: source.value, week: Object.fromEntries(Object.entries(wk).map(([d, [a, b]]) => [d, [a.value, b.value]])), notify_morning: notif.checked, trip_min: Number(trip.value), days: Number(days.value), periods }); m.close(); toast('Réglages enregistrés'); done(); } catch (e) { toast(e.message || 'Échec'); }
       } }, 'Enregistrer'))));
 }
 

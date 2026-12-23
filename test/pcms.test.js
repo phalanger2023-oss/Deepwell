@@ -178,3 +178,37 @@ test('API : /pcms transforme la page, l’icône reçoit la couleur, la météo 
   const db = (await api('POST', '/api/pages', { title: 'Base', kind: 'database' })).body;
   assert.equal((await api('POST', `/api/pcms/${db.id}/enable`)).status, 404);
 });
+
+// ---------- notification du matin (7 h, jours de cours) ----------
+test('notification du matin : message clair, seulement les jours de cours, une fois par jour, retente si la météo est injoignable', async () => {
+  const P = await import('../server/push.js'); const DB = await import('../server/db.js');
+  const sent = []; P.setSender(async (sub, body) => { const m = JSON.parse(body); if (m.url.endsWith('pg-morning')) sent.push(m); }); // (d'autres pages P.CM.S. de ce fichier de test existent aussi)
+  const u = DB.db.prepare("INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES('u1','m@x.fr','M','admin','x',?)"); try { u.run(Date.now()); } catch { /* colonnes différentes : on reprend un utilisateur existant */ }
+  const owner = DB.db.prepare('SELECT id FROM users LIMIT 1').get()?.id;
+  assert.ok(owner, 'utilisateur de test');
+  DB.db.prepare("INSERT INTO push_subs(id,user_id,endpoint,p256dh,auth,label,created_at) VALUES('s1',?,'https://push.test/1','k','a','Tél',?)").run(owner, Date.now());
+  const pid = 'pg-morning'; DB.db.prepare("INSERT INTO pages(id,title,owner_id,props,created_at,updated_at,archived) VALUES(?,?,?,?,?,?,0)").run(pid, 'P.CM.S.', owner, JSON.stringify({ dw_pcms: { enabled: true } }), Date.now(), Date.now());
+  const at = Date.parse('2026-12-18T07:05:00+01:00'); // vendredi 18/12 : jour de cours (congés d'hiver dès le 22)
+  const day = (d, f) => mkDay(d, f);
+  let fail = true;
+  M.setFetcher(async () => { if (fail) throw new Error('réseau'); return new Response(JSON.stringify(merge(day('2026-12-17'), day('2026-12-18', (h) => ({ precipitation: h >= 7 && h <= 8 ? 1.5 : 0, weather_code: 61 })), day('2026-12-19'))), { status: 200 }); });
+  assert.deepEqual(await M.morningSweep({ at: Date.parse('2026-12-18T06:30:00+01:00') }), [], 'trop tôt');
+  assert.equal((await M.morningSweep({ at: Date.parse('2026-12-18T08:30:00+01:00') })).length, 0, 'trop tard');
+  assert.equal((await M.morningSweep({ at: Date.parse('2026-12-19T07:05:00+01:00') })).length, 0, 'samedi');
+  const mine = (r) => r.find((x) => x.page === pid); const r1 = await M.morningSweep({ at }); assert.ok(mine(r1).error, 'météo injoignable : erreur, pas de notification'); assert.equal(sent.length, 0);
+  fail = false;
+  const r2 = await M.morningSweep({ at }); assert.equal(mine(r2).sent, 1, JSON.stringify(r2)); assert.equal(sent.length, 1, JSON.stringify(sent));
+  assert.match(sent[0].title, /🛴/); assert.match(sent[0].body, /Aller/); assert.match(sent[0].body, /Retour/); assert.match(sent[0].body, /pluie/);
+  assert.equal(sent[0].url, `/#/page/${pid}`);
+  assert.ok(!mine(await M.morningSweep({ at: at + 60_000 })), 'une seule fois par jour');
+  // désactivable
+  DB.db.prepare('UPDATE pages SET props=? WHERE id=?').run(JSON.stringify({ dw_pcms: { enabled: true, notify_morning: false } }), pid); DB.setSetting(`pcms_morning_${pid}`, '');
+  assert.ok(!mine(await M.morningSweep({ at })), 'désactivée');
+  assert.equal(M.cleanSettings({}).notify_morning, true); assert.equal(M.cleanSettings({ notify_morning: false }).notify_morning, false);
+});
+test('morningMessage : résumé court, pire trajet en titre', () => {
+  const trip = (kind, level, extra = {}) => ({ kind, from: '07:45', to: '08:25', level, temp: [2, 4], rain: 0, gust: 20, ice: false, reasons: level ? [{ level, text: 'pluie (1.5 mm/h)' }] : [], ...extra });
+  const m = M.morningMessage({ days: [{ today: true, trips: [trip('aller', 0), trip('retour', 2, { rain: 1.5 })] }] }, 'Soumagne → Herve');
+  assert.match(m.title, /🟠/); assert.match(m.title, /Soumagne → Herve/); assert.match(m.body, /Aller 07:45–08:25 🟢/); assert.match(m.body, /Retour .* 🟠.*pluie 1.5 mm\/h/); assert.ok(m.body.length < 300);
+  assert.equal(M.morningMessage({ days: [{ today: true, noClass: true }] }), null);
+});

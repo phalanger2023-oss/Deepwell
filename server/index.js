@@ -23,7 +23,7 @@ import { bugsRouter, bugsIntegration } from './bugs.js';
 import { pdmRouter, pdmPushLogo, pdmSyncAtStart, readCredits, cleanCredits, pdmPushCredits } from './pdm.js';
 import { pingRouter, activityRouter } from './activity.js';
 import { gcalRouter, startGcalSweep } from './gcal.js';
-import { pcmsRouter, startPcmsSweep } from './pcms.js';
+import { pcmsRouter, startPcmsSweep, startMorningSweep } from './pcms.js';
 import { absencesRouter, startAbsencesSweep } from './absences.js';
 import { pushRouter } from './push.js';
 import { appiconsRouter, appIconPublic } from './appicons.js';
@@ -198,7 +198,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     catch (e) { console.error('[censure] conversion impossible :', e.message); }
   })();
   startJobWorker();
-  startGcalSweep(); startPcmsSweep(); startAbsencesSweep();
+  startGcalSweep(); startPcmsSweep(); startMorningSweep(); startAbsencesSweep();
   localizeRemoteIcons().then((n) => n && console.log(`Icônes Notion rapatriées : ${n}`)).catch(() => {});
   app.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Deepwell : http://localhost:${port}`));
 }
