@@ -974,7 +974,7 @@ dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; 
 .sw-redact { display: inline-block; width: 18px; height: 14px; background: #111; border-radius: 3px; vertical-align: -2px; box-shadow: 0 0 0 1px rgba(150,150,150,.55); }
 
 /* Classes (menu « // ») : pastille + définition au survol */
-.atom-dw_class { position: relative; display: inline-block; padding: 0 7px; border-radius: 999px; font-size: .88em; font-weight: 600; letter-spacing: .02em; border: 1px solid currentColor; cursor: help; user-select: all; line-height: 1.5; }
+.atom-dw_class { position: relative; display: inline-block; padding: 0 5px; border-radius: 4px; font-size: .9em; font-weight: 600; letter-spacing: .01em; border: 0; cursor: help; user-select: all; line-height: 1.5; }
 .atom-dw_class[data-cat="neutre"] { color: #8a8f98; background: rgba(138,143,152,.14); } .atom-dw_class[data-cat="situation"] { color: #3b82f6; background: rgba(59,130,246,.13); }
 .atom-dw_class[data-cat="positif"] { color: #d99a00; background: rgba(217,154,0,.15); } .atom-dw_class[data-cat="danger"] { color: #e5484d; background: rgba(229,72,77,.14); }
 .atom-dw_class[data-cat="fait"] { color: #14a58a; background: rgba(20,165,138,.14); } .atom-dw_class[data-cat="valeur"] { color: #a05bd8; background: rgba(160,91,216,.14); }

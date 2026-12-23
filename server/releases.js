@@ -12,7 +12,9 @@ export const RELEASES = [
       'DeepWell s’installe comme application (Android, Chromebook, ordinateur : menu ⋮ de Chrome → « Installer DeepWell ») et peut t’envoyer des notifications même fermé : bouton « Activer sur cet appareil » dans la fenêtre des absences, avec un essai et la liste des appareils. Chaque nouvelle absence de ta classe arrive en une notification (groupée s’il y en a plusieurs) ; un clic ouvre la fenêtre des absences. L’icône de l’application, des notifications et de l’écran d’accueil est celle que tu as choisie dans Réglages → Apparence.',
       'Zones de censure : les anciens « REDACTED » et le surlignage noir ne font plus qu’un. Le texte caché est chiffré sur le serveur (il n’apparaît plus ni dans la page, ni dans la recherche, ni dans l’historique) et seul son créateur peut le lire, par double-clic. Le créateur a aussi un clic droit : voir, modifier le texte, retirer la censure, supprimer. Pour en créer une : sélectionne du texte puis le bouton noir de la barre, ou tape « / » puis « censure ». Toutes les anciennes zones REDACTED sont converties automatiquement (une sauvegarde est faite juste avant).',
     ],
-    ameliorations: [],
+    ameliorations: [
+      'Les classes insérées avec « // » (Neutra, Thaumiel…) passent de l’ovale à contour à un petit rectangle arrondi, sans contour, plus sobre.',
+    ],
     corrections: [],
   },
   {
