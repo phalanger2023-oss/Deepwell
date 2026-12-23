@@ -9,6 +9,7 @@ export const RELEASES = [
     version: '3.2.2', date: '2026-12-23',
     nouveautes: [
       'Absences des professeurs (administrateur) : DeepWell lit lui-même la page « Informations du jour » de l’école (une seule lecture toutes les 15 min, seulement les jours d’école de 6 h 30 à 18 h 30, et rien n’est enregistré tant que la page ne change pas). Il te prévient de ce qui concerne ta classe (5A6 au départ, réglable) : cloche dans la barre latérale avec pastille, message à l’ouverture, fenêtre avec la ligne exacte, ses mentions (RA, AT, étude…), ce qui disparaît en cours de journée et l’état actuel de la page. Si le site ne répond plus ou change de forme, une alerte te le dit. Commande de la console : /absences.',
+      'DeepWell s’installe comme application (Android, Chromebook, ordinateur : menu ⋮ de Chrome → « Installer DeepWell ») et peut t’envoyer des notifications même fermé : bouton « Activer sur cet appareil » dans la fenêtre des absences, avec un essai et la liste des appareils. Chaque nouvelle absence de ta classe arrive en une notification (groupée s’il y en a plusieurs) ; un clic ouvre la fenêtre des absences. L’icône de l’application, des notifications et de l’écran d’accueil est celle que tu as choisie dans Réglages → Apparence.',
     ],
     ameliorations: [],
     corrections: [],

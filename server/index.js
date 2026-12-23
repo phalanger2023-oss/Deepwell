@@ -25,6 +25,8 @@ import { pingRouter, activityRouter } from './activity.js';
 import { gcalRouter, startGcalSweep } from './gcal.js';
 import { pcmsRouter, startPcmsSweep } from './pcms.js';
 import { absencesRouter, startAbsencesSweep } from './absences.js';
+import { pushRouter } from './push.js';
+import { appiconsRouter, appIconPublic } from './appicons.js';
 import { pingRouter as latencyRouter, statusRouter, timingMiddleware } from './status.js';
 import { piRouter } from './pi.js';
 import { linkmetaRouter } from './linkmeta.js';
@@ -82,6 +84,8 @@ pdmSyncAtStart();
 app.use('/api/gcal', gcalRouter);
 app.use('/api/pcms', pcmsRouter);
 app.use('/api/absences', absencesRouter);
+app.use('/api/push', pushRouter);
+app.use('/api/appicons', appiconsRouter);
 app.use('/api/activity', pingRouter);
 app.use('/api/admin/activity', activityRouter);
 app.use('/api/admin/status', statusRouter);
@@ -168,6 +172,7 @@ const offlineFiles = () => {
   return out;
 };
 app.get('/offline-manifest.json', (req, res) => { res.set('Cache-Control', 'no-cache'); res.json({ files: offlineFiles() }); });
+appIconPublic(app); // manifeste de l'application + icônes personnalisées (avant les fichiers statiques)
 app.use('/icons', express.static(path.join(here, '..', 'public', 'icons'), { maxAge: '7d' })); // icônes : cache long
 app.use("/fonts", express.static(path.join(here, "..", "public", "fonts"), { maxAge: "30d" })); // police d emojis : cache long
 app.use("/vendor", express.static(path.join(here, "..", "public", "vendor"), { maxAge: "1d" })); // données emoji et bibliothèques : cache d un jour (revalidé ensuite)

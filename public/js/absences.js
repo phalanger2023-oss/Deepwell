@@ -4,6 +4,7 @@
  */
 import { h, modal, toast } from './util.js';
 import { api } from './api.js';
+import { pushState, enablePush, disablePush, removeDevice, testPush, installApp, canInstall } from './push.js';
 
 const when = (ms) => (ms ? new Date(ms).toLocaleString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const ago = (ms) => { if (!ms) return 'jamais'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
@@ -21,6 +22,27 @@ function alertRow(a, fresh) {
     h('div', { class: 'abs-text' }, a.text),
     conseq.length ? h('div', { class: 'abs-chips' }, h('span', { class: 'muted' }, 'Mentionné : '), conseq.map((c) => h('span', { class: 'abs-chip' }, c))) : null,
     lines.length > 1 ? h('div', { class: 'abs-ctx muted' }, lines.filter((l) => l !== a.text).join('  ·  ')) : null);
+}
+
+/** Bloc « Notifications sur cet appareil » : installer l'application, autoriser, essayer, retirer. */
+function pushBox() {
+  const box = h('div', { class: 'abs-push' });
+  const run = (fn, ok) => async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn(); if (ok) toast(ok); } catch (x) { toast(x.message || String(x), 'error'); } await draw(); };
+  async function draw() {
+    const st = await pushState(), kids = [h('h4', {}, 'Notifications sur cet appareil')];
+    if (!st.supported) kids.push(h('div', { class: 'muted' }, 'Ce navigateur ne sait pas recevoir de notifications. Sur Android ou Chromebook, utilise Chrome.'));
+    else {
+      kids.push(h('div', { class: 'abs-status' + (st.permission === 'denied' ? ' bad' : '') }, st.subscribed ? '✅ Activées sur cet appareil : tu seras prévenu même quand DeepWell est fermé.' : st.permission === 'denied' ? '⛔ Refusées par ce navigateur : autorise-les dans les réglages du site (cadenas à côté de l’adresse).' : 'Pas encore activées sur cet appareil.',
+        !st.installed ? h('div', { class: 'muted' }, 'Conseil : installe d’abord DeepWell comme application (menu ⋮ de Chrome → « Installer DeepWell » ou « Ajouter à l’écran d’accueil »). Les notifications sont plus fiables ainsi.') : null));
+      kids.push(h('div', { class: 'abs-actions' },
+        !st.installed && canInstall() ? h('button', { class: 'btn', onclick: run(async () => { await installApp(); }) }, 'Installer l’application') : null,
+        st.subscribed ? [h('button', { class: 'btn', onclick: run(async () => { const r = await testPush(); if (!r.sent) throw new Error('Rien n’a pu être envoyé : réactive les notifications'); }, 'Notification d’essai envoyée') }, 'Envoyer un essai'), h('button', { class: 'btn', onclick: run(disablePush, 'Notifications désactivées ici') }, 'Désactiver sur cet appareil')]
+          : h('button', { class: 'btn primary', onclick: run(enablePush, 'Notifications activées') }, 'Activer sur cet appareil')));
+      if (st.devices.length) kids.push(h('div', { class: 'muted abs-devs' }, 'Appareils enregistrés : ', st.devices.map((d) => h('span', { class: 'abs-dev' }, d.label || 'Appareil', h('button', { class: 'icon-btn', title: 'Retirer cet appareil', 'aria-label': 'Retirer cet appareil', onclick: run(() => removeDevice(d.id), 'Appareil retiré') }, '✕')))));
+    }
+    box.replaceChildren(...kids);
+  }
+  draw(); return box;
 }
 
 /** Ouvre la fenêtre des absences. `onChange(unseen)` est appelé quand le nombre d'alertes non lues change. */
@@ -45,7 +67,7 @@ export async function openAbsences(onChange = () => {}) {
     const sets = h('details', { class: 'abs-sets' }, h('summary', {}, 'Réglages'),
       h('label', {}, 'Adresse de la page', url), h('label', {}, 'Classe (plusieurs : 5A6, 6B2)', klass), h('label', { class: 'abs-check' }, on, ' Lecture automatique'),
       h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: async () => { try { const r = await api.put('/api/absences/settings', { url: url.value, klass: klass.value, enabled: on.checked }); Object.assign(d, r); toast('Réglages enregistrés'); await reload(); } catch (x) { toast(x.message, 'error'); } } }, 'Enregistrer')));
-    body.replaceChildren(status, actions, h('h4', {}, 'Alertes'), h('div', { class: 'abs-list' }, list), h('h4', {}, 'La page de l’école en ce moment'), h('div', { class: 'abs-now' }, cur,
+    body.replaceChildren(status, actions, pushBox(), h('h4', {}, 'Alertes'), h('div', { class: 'abs-list' }, list), h('h4', {}, 'La page de l’école en ce moment'), h('div', { class: 'abs-now' }, cur,
       h('div', { class: 'muted abs-hint' }, 'Les lignes qui mentionnent ta classe sont surlignées.')), sets);
   };
   async function reload(read = false) {

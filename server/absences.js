@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { db, uid, now, getSetting, setSetting, parse } from './db.js';
 import { requireAuth, requireAdmin } from './auth.js';
 import { isSchoolDay } from './pcms.js';
+import { notifyAdmins } from './push.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS absence_snaps(id TEXT PRIMARY KEY, at INTEGER NOT NULL, hash TEXT NOT NULL, text TEXT NOT NULL, matches TEXT NOT NULL DEFAULT '[]', html TEXT NOT NULL DEFAULT '');
@@ -116,20 +117,34 @@ const addAlert = (kind, text, { section = null, ctx = null, key = null, seen = 0
   db.prepare('INSERT INTO absence_alerts(id,at,kind,section,text,ctx,key,seen) VALUES(?,?,?,?,?,?,?,?)').run(uid(), now(), kind, section, text, ctx ? JSON.stringify(ctx) : null, key, seen);
   db.prepare('DELETE FROM absence_alerts WHERE id NOT IN (SELECT id FROM absence_alerts ORDER BY at DESC LIMIT ?)').run(KEEP_ALERTS);
 };
+/** Enregistre un échec de lecture ; à partir du 2e échec de suite, une alerte « problème » (une seule). Renvoie son texte si elle vient d'être créée. */
 const problem = (msg) => {
   setSetting('absences_last_error', msg); const n = Number(getSetting('absences_fails', '0')) + 1; setSetting('absences_fails', String(n));
-  if (n >= 2 && getSetting('absences_problem', '0') !== '1') { setSetting('absences_problem', '1'); addAlert('problem', `Lecture impossible depuis ${n} essais : ${msg}`); }
+  if (n >= 2 && getSetting('absences_problem', '0') !== '1') { setSetting('absences_problem', '1'); const t = `Lecture impossible depuis ${n} essais : ${msg}`; addAlert('problem', t); return t; }
+  return null;
 };
+const URL_ALERTS = '/#/absences';
+/** Notifications push (téléphone, Chromebook…) : une par catégorie, jamais bloquantes. */
+async function pushAbsences(klass, { added = [], removed = [], problemText = null } = {}) {
+  const lineOf = (m) => m.line + (m.conseq?.length ? ` (${m.conseq.join(', ')})` : '');
+  const many = (title1, titleN, list, tag) => list.length ? notifyAdmins({ title: list.length === 1 ? title1 : `${titleN} (${list.length})`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag, url: URL_ALERTS }) : null;
+  try {
+    await many(`Absence · ${klass}`, `Absences · ${klass}`, added, 'abs-new');
+    await many(`Absence retirée · ${klass}`, `Absences retirées · ${klass}`, removed, 'abs-removed');
+    if (problemText) await notifyAdmins({ title: 'Absences : lecture impossible', body: problemText, tag: 'abs-problem', url: URL_ALERTS });
+  } catch (e) { console.error('[absences/push]', e.message); }
+}
 
 /** Une lecture : télécharge, compare, enregistre une copie si le texte a changé, crée les alertes. Renvoie un résumé. */
-export async function checkNow() {
+export async function checkNow({ notify = true } = {}) {
   const cfg = settings(), url = safeUrl(cfg.url);
   setSetting('absences_last_check', String(now()));
-  if (!url) { problem('adresse non autorisée'); return { ok: false, error: 'adresse non autorisée' }; }
+  const fail = async (m) => { const t = problem(m); if (t && notify) await pushAbsences(cfg.klass, { problemText: t }); return { ok: false, error: m }; };
+  if (!url) return fail('adresse non autorisée');
   let html;
-  try { html = await download(url); } catch (e) { const m = String(e.message || e); problem(m); return { ok: false, error: m }; }
+  try { html = await download(url); } catch (e) { return fail(String(e.message || e)); }
   const { lines, found } = htmlToLines(html), sections = sectionsOf(lines);
-  if (!found || !sections.some((s) => s.name)) { const m = 'la page a changé de forme (zones « Aujourd’hui » / « Jours suivants » introuvables)'; problem(m); return { ok: false, error: m }; }
+  if (!found || !sections.some((s) => s.name)) return fail('la page a changé de forme (zones « Aujourd’hui » / « Jours suivants » introuvables)');
   // lecture correcte : fin d'un éventuel problème
   if (getSetting('absences_problem', '0') === '1') addAlert('info', 'La lecture du tableau fonctionne de nouveau.');
   setSetting('absences_problem', '0'); setSetting('absences_fails', '0'); setSetting('absences_last_error', ''); setSetting('absences_last_ok', String(now()));
@@ -144,6 +159,7 @@ export async function checkNow() {
   db.prepare('DELETE FROM absence_snaps WHERE id NOT IN (SELECT id FROM absence_snaps ORDER BY at DESC LIMIT ?)').run(KEEP_SNAPS);
   for (const m of added) addAlert('new', m.line, { section: m.section, ctx: { lines: m.ctx, conseq: m.conseq }, key: m.key });
   for (const m of removed) addAlert('removed', m.line, { section: m.section, ctx: { lines: m.ctx, conseq: m.conseq }, key: m.key, seen: sameDay ? 0 : 1 });
+  if (notify) await pushAbsences(cfg.klass, { added, removed: sameDay ? removed : [] });
   return { ok: true, changed: true, added: added.length, removed: removed.length, matches: matches.length };
 }
 
@@ -169,7 +185,7 @@ absencesRouter.get('/', (req, res) => {
     alerts: db.prepare('SELECT id,at,kind,section,text,ctx,seen FROM absence_alerts ORDER BY at DESC LIMIT 60').all().map((a) => ({ ...a, ctx: parse(a.ctx, null) })),
   });
 });
-absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow()); } catch (e) { next(e); } });
+absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow({ notify: false })); } catch (e) { next(e); } });
 absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); res.json({ ok: true }); });
 absencesRouter.put('/settings', (req, res) => {
   const b = req.body || {};

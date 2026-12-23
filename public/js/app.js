@@ -23,6 +23,7 @@ import { setClassAuto } from './dwclasses.js';
 import { syncPrefs, stopPrefSync } from './prefsync.js';
 import { consoleUpdate } from './consoleupdate.js';
 import { absencesBadge, openAbsences } from './absences.js';
+import { syncAppIcons } from './appicons.js';
 import { startWebMentions } from './webmention.js';
 
 /** Dernières erreurs JavaScript (jointes aux signalements de bugs). */
@@ -177,6 +178,7 @@ async function startShell(publicOnly) {
   window.matchMedia('(max-width: 800px)').addEventListener?.('change', applySidebarState);
   if (showSidebar) await refreshTree(); // l'arbre doit être chargé avant le routage (page d'accueil, liens/mentions)
   window.addEventListener('hashchange', route);
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open') { const h2 = new URL(e.data.url, location.origin).hash; if (h2) location.hash = h2; } }); // clic sur une notification alors que DeepWell est déjà ouvert
   if (S.me) import('./shortcuts.js').then((m) => m.installShortcutKey()).catch(() => {});
   if (showSidebar && S.me?.role === 'admin') { // alertes d'absences : pastille de la cloche et message à l'ouverture (puis au retour sur l'onglet, au plus toutes les 10 min)
     let lastAbs = 0;
@@ -187,6 +189,7 @@ async function startShell(publicOnly) {
       if (b.unseen && (first || more)) toast(`🔔 Absences : ${b.unseen} nouveauté${b.unseen > 1 ? 's' : ''} pour ta classe`);
       else if (b.problem && first) toast('⚠️ Absences : la lecture de la page de l’école ne fonctionne plus', 'error');
     };
+    setTimeout(() => syncAppIcons({ favicon: S.settings.favicon, accent: S.settings.accent }, faviconHref), 2500); // icônes de l'application = icône du site (réglages)
     checkAbs(true); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAbs(false); });
   }
   document.addEventListener('keydown', (e) => {
@@ -218,6 +221,7 @@ async function route() {
   }
   if (!S.me) return renderAuth(await api.get('/api/auth/me'));
   if (parts[0] === 'page' && parts[1]) return showPage(parts[1]);
+  if (parts[0] === 'absences') { history.replaceState(null, '', '#/'); route(); openAbsences((n) => { S.absUnseen = n; drawSidebar(); }); return; } // lien d'une notification
   if (parts[0] === 'settings') return showSettings(parts[1] || 'profile');
   if (parts[0] === 'trash') return showTrash();
   if (parts[0] === 'releases') return showReleases();
