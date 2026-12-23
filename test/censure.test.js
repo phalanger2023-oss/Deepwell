@@ -80,3 +80,29 @@ test('enregistrement : un ancien REDACTED envoyé par un onglet resté ouvert es
   const z = got.body.blocks[0].content.rich_text[1].mention.dw_censure; assert.equal(C.open(idA, z), 'Très secret');
   const found = await api('GET', '/api/search?q=secret'); assert.ok(!JSON.stringify(found.body).includes('Très secret'), 'la recherche ne le trouve pas');
 });
+
+test('historique des versions : aucun moyen de lire une zone de censure (liste, lecture, restauration, export, autre utilisateur)', async () => {
+  const page = (await api('POST', '/api/pages', { title: 'Histoire' })).body;
+  const seal = (await api('POST', '/api/censure/seal', { text: 'CodeNucleaire-0042' })).body;
+  const zone = { type: 'mention', mention: { type: 'dw_censure', dw_censure: seal }, annotations: {}, plain_text: '[censuré]' };
+  const save = (extra) => api('PUT', `/api/pages/${page.id}/blocks`, { blocks: [{ id: 'h1', parent_id: null, type: 'paragraph', content: { rich_text: [rt('Début '), zone, rt(extra)] } }] });
+  // l'ancien texte en clair, puis la zone, puis encore une modification : chaque enregistrement crée un instantané
+  await api('PUT', `/api/pages/${page.id}/blocks`, { blocks: [{ id: 'h1', parent_id: null, type: 'paragraph', content: { rich_text: [rt('Début '), rt('CodeNucleaire-0042', 'redacted')] } }] });
+  await save(' un'); await save(' deux'); await save(' trois');
+  const list = await api('GET', `/api/pages/${page.id}/versions`); assert.equal(list.status, 200); assert.ok(list.body.length >= 1);
+  assert.ok(!JSON.stringify(list.body).includes('CodeNucleaire'), 'la liste ne dévoile rien');
+  for (const v of list.body) { const one = await api('GET', `/api/pages/${page.id}/versions/${v.id}`); assert.ok(!JSON.stringify(one.body).includes('CodeNucleaire'), 'une version ne contient jamais le texte en clair'); }
+  const oldest = list.body[list.body.length - 1];
+  assert.equal((await api('POST', `/api/pages/${page.id}/versions/${oldest.id}/restore`, {})).status, 200);
+  const after = await api('GET', `/api/pages/${page.id}`); assert.ok(!JSON.stringify(after.body).includes('CodeNucleaire'), 'restauration');
+  const list2 = await api('GET', `/api/pages/${page.id}/versions`);
+  for (const v of list2.body) assert.ok(!JSON.stringify((await api('GET', `/api/pages/${page.id}/versions/${v.id}`)).body).includes('CodeNucleaire'));
+  const exp = await api('GET', '/api/export'); assert.ok(!JSON.stringify(exp.body).includes('CodeNucleaire'), 'export JSON');
+  // le contenu d'une version reste scellé pour un autre utilisateur, même s'il le lit dans l'historique
+  const z = after.body.blocks[0].content.rich_text.find((x) => x.mention?.type === 'dw_censure').mention.dw_censure;
+  assert.equal((await api('POST', '/api/censure/reveal', z, cookieB)).status, 403);
+  assert.equal((await api('POST', '/api/censure/reveal', z)).body.text, 'CodeNucleaire-0042');
+  // et un fichier de sauvegarde (copie brute de la base) ne contient plus le texte
+  assert.ok(!fs.readFileSync(path.join(process.env.DATA_DIR, 'deepwell.db')).includes('CodeNucleaire'), 'base de données');
+  assert.ok(!fs.readdirSync(process.env.DATA_DIR).some((f) => f.endsWith('-wal') && fs.readFileSync(path.join(process.env.DATA_DIR, f)).includes('CodeNucleaire')), 'journal de la base');
+});

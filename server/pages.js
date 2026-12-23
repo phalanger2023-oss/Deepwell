@@ -359,7 +359,7 @@ pagesRouter.post('/:id/versions/:vid/restore', requireAuth, (req, res) => {
   if (!r) return res.status(404).json({ error: 'Version introuvable' });
   tx(() => {
     snapshot(pageId, req.user, 'Avant restauration', 0);
-    writeBlocks(pageId, r.blocks);
+    writeBlocks(pageId, r.blocks.map((b) => (b && b.content ? { ...b, content: convertTree(b.content, req.user.id).value } : b))); // même une très vieille version ne peut pas remettre un texte caviardé en clair
     db.prepare('UPDATE pages SET title=?, icon=?, updated_at=? WHERE id=?').run(r.v.title, r.v.icon, now(), pageId);
   });
   res.json({ ok: true });
