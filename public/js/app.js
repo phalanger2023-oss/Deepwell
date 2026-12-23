@@ -189,7 +189,7 @@ async function startShell(publicOnly) {
       if (b.unseen && (first || more)) toast(`🔔 Absences : ${b.unseen} nouveauté${b.unseen > 1 ? 's' : ''} pour ta classe`);
       else if (b.problem && first) toast('⚠️ Absences : la lecture de la page de l’école ne fonctionne plus', 'error');
     };
-    setTimeout(() => syncAppIcons({ favicon: S.settings.favicon, accent: S.settings.accent }, faviconHref), 2500); // icônes de l'application = icône du site (réglages)
+    setTimeout(() => syncAppIcons({ favicon: S.settings.favicon, accent: S.settings.accent }), 2500); // icônes de l'application = icône du site (réglages)
     checkAbs(true); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAbs(false); });
   }
   document.addEventListener('keydown', (e) => {

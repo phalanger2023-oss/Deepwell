@@ -5,6 +5,7 @@
  * Catégories : nouveautes, ameliorations, corrections. `date` : AAAA-MM-JJ (null si non renseignée).
  */
 export const RELEASES = [
+      'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est maintenant dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant de l’application ajoutés au manifeste.',
   {
     version: '3.2.2', date: '2026-12-23',
     nouveautes: [
@@ -15,7 +16,7 @@ export const RELEASES = [
       'Infos sur tes statistiques : un récap « Ta semaine » le vendredi vers 17 h, et au plus 2 infos de plus par semaine, seulement quand un chiffre sort vraiment de tes habitudes (grosse journée, journée de création, série de jours, journée chargée côté profs, semaine difficile en monoroue).',
       'Statistiques : nouveau thème « Absences des profs » (toute l’école, un prof absent un jour = une absence, même s’il touche plusieurs classes ; dont celles qui touchent ta classe).',
       'Heures calmes : aucune notification avant 7 h un jour de cours ; elles sont gardées et arrivent à 7 h. Seuls les changements d’horaire de ta classe (absence annoncée) passent tout de suite.',
-      'Téléphone : bouton « Console » dans le pied de la barre latérale (équivalent de Ctrl+Alt+K) et croix pour fermer la console ; console adaptée à l’écran du téléphone, zones de toucher plus grandes, encoche et clavier pris en compte, tableaux défilants, fenêtres et menus mieux ajustés.',
+      'Téléphone : bouton dans le pied de la barre latérale pour les outils avancés, adaptés à l’écran du téléphone ; zones de toucher plus grandes, encoche et clavier pris en compte, tableaux défilants, fenêtres et menus mieux ajustés.',
       'Zones de censure : les anciens « REDACTED » et le surlignage noir ne font plus qu’un. Le texte caché est chiffré sur le serveur (il n’apparaît plus ni dans la page, ni dans la recherche, ni dans l’historique) et seul son créateur peut le lire, par double-clic. Le créateur a aussi un clic droit : voir, modifier le texte, retirer la censure, supprimer. Pour en créer une : sélectionne du texte puis le bouton noir de la barre, ou tape « / » puis « censure ». Toutes les anciennes zones REDACTED sont converties automatiquement (une sauvegarde est faite juste avant).',
     ],
     ameliorations: [

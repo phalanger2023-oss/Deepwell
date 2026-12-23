@@ -33,6 +33,17 @@ with sync_playwright() as pw:
     assert i192 != base_icon, 'icône personnalisée, pas celle de base'
     open('/tmp/app-icon-site.png', 'wb').write(i512)
     man = r.get(B + '/manifest.webmanifest').json(); assert f'?v={s}' in man['icons'][0]['src'], man
+    # emoji et vectorielle : une icône d'application valide et différente de celle de base
+    for fav, out in [('🛴', '/tmp/app-icon-emoji.png'), ('lucide:graduation-cap:purple', '/tmp/app-icon-vector.png')]:
+        before = r.get(B + '/api/appicons').json()['sig']
+        r.put(B + '/api/settings', headers=H, data=json.dumps({'favicon': fav})); pg.reload(); pg.wait_for_selector('.abs-bell', timeout=8000)
+        for _ in range(40):
+            s2 = r.get(B + '/api/appicons').json()['sig']
+            if s2 and s2 != before: break
+            time.sleep(0.25)
+        assert s2 and s2 != before, f'icône {fav} non générée'
+        i = r.get(B + '/app-icon-512.png').body(); m2 = r.get(B + '/app-icon-maskable-512.png').body(); assert dims(i) == (512, 512) and dims(m2) == (512, 512); open(out, 'wb').write(i); open(out.replace('.png', '-mask.png'), 'wb').write(m2)
+    man = r.get(B + '/manifest.webmanifest').json(); assert man['id'] == '/' and man['shortcuts'] and any(x['purpose'] == 'maskable' for x in man['icons']), man
     # le logo est retiré : retour aux icônes de base
     r.put(B + '/api/settings', headers=H, data=json.dumps({'favicon': ''})); pg.reload(); pg.wait_for_selector('.abs-bell', timeout=8000)
     for _ in range(40):
