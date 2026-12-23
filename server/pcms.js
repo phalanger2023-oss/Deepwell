@@ -341,6 +341,7 @@ export async function morningSweep({ at = Date.now(), force = false } = {}) {
       const u = db.prepare('SELECT id,role FROM users WHERE id=?').get(p.owner_id); if (!u) continue;
       const r = await reportFor(u, cfg, { at }), msg = morningMessage(r, `${r.settings.origin.name} → ${r.settings.dest.name}`);
       if (!force) setSetting(morningKey(p.id), date); // même sans cours ce jour-là : on ne réessaie pas
+      if (!force && msg) setSetting(`fun_mono_${date}`, String(msg.level)); // mémorisé pour le récap du vendredi et les infos fun
       if (!msg) { out.push({ page: p.id, sent: 0, none: true }); continue; }
       const res = await notifyUsers([u.id], { ...msg, tag: 'pcms-matin', url: `/#/page/${p.id}` }, { ttl: 3600, urgency: 'high' });
       out.push({ page: p.id, level: msg.level, ...res, title: msg.title, body: msg.body });

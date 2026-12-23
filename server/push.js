@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS push_subs(
   endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, last_ok INTEGER, fails INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs(user_id);
+CREATE TABLE IF NOT EXISTS push_held(id TEXT PRIMARY KEY, user_ids TEXT NOT NULL, payload TEXT NOT NULL, opts TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL);
 `);
 
 export function vapid() {
@@ -31,10 +32,34 @@ export const setSender = (f) => { sender = f || ((sub, payload, opts) => { const
 const MAX_PER_USER = 8;
 export const devicesOf = (userId) => db.prepare('SELECT id,label,created_at,last_ok FROM push_subs WHERE user_id=? ORDER BY created_at').all(userId);
 
+// ---------- heures calmes : jamais de notification avant 7 h un jour de cours, sauf changement d'horaire (opts.bypassQuiet) ----------
+export const QUIET_UNTIL = '07:00';
+let clock = () => Date.now(); export const setClock = (f) => { clock = f || (() => Date.now()); };
+let cal = null; const calendar = async () => (cal ||= await import('./pcms.js')); // chargé à l'usage (pcms.js dépend lui-même de ce module)
+export async function isQuiet(at = clock()) {
+  if (process.env.PUSH_QUIET === '0' || getSetting('push_quiet', '1') !== '1') return false;
+  const { localParts, isSchoolDay } = await calendar(), { date, hm } = localParts(at);
+  return isSchoolDay(date) && hm < QUIET_UNTIL;
+}
+/** Envoie les notifications retenues pendant la nuit (une seule par « tag » : la plus récente), dès que les heures calmes sont finies. */
+export async function releaseHeld() {
+  if (await isQuiet()) return 0;
+  const rows = db.prepare('SELECT * FROM push_held ORDER BY at').all(); if (!rows.length) return 0;
+  db.prepare('DELETE FROM push_held').run();
+  const last = new Map(); for (const r of rows) { const p = JSON.parse(r.payload); last.set(p.tag || r.id, r); }
+  for (const r of last.values()) { const o = JSON.parse(r.opts); await notifyUsers(JSON.parse(r.user_ids), JSON.parse(r.payload), { ...o, bypassQuiet: true, ttl: Math.min(o.ttl || 3600, 6 * 3600) }); }
+  return last.size;
+}
+export const startPushRelease = () => { const t = setInterval(() => releaseHeld().catch((e) => console.error('[push/retenues]', e.message)), 60_000); t.unref(); return t; };
+
 /** Envoie une notification à tous les appareils d'une liste d'utilisateurs. payload : { title, body, tag, url }. Renvoie { sent, removed, failed }. */
-export async function notifyUsers(userIds, payload, { ttl = 6 * 3600, urgency = 'high' } = {}) {
+export async function notifyUsers(userIds, payload, { ttl = 6 * 3600, urgency = 'high', bypassQuiet = false } = {}) {
   const out = { sent: 0, removed: 0, failed: 0 };
   if (!userIds.length) return out;
+  if (!bypassQuiet && await isQuiet()) { // nuit d'un jour de cours : on garde pour 7 h
+    db.prepare('INSERT INTO push_held(id,user_ids,payload,opts,at) VALUES(?,?,?,?,?)').run(uid(), JSON.stringify(userIds), JSON.stringify(payload), JSON.stringify({ ttl, urgency }), now());
+    return { ...out, held: 1 };
+  }
   const subs = db.prepare(`SELECT * FROM push_subs WHERE user_id IN (${userIds.map(() => '?').join(',')})`).all(...userIds);
   const body = JSON.stringify({ title: String(payload.title || 'DeepWell').slice(0, 80), body: String(payload.body || '').slice(0, 300), tag: payload.tag || undefined, url: payload.url || '/' });
   for (const s of subs) {

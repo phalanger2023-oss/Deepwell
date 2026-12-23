@@ -7,6 +7,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-'));
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = dir;
 process.env.NOTION_MIN_GAP_MS = '0';
 

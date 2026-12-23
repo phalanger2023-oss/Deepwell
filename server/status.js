@@ -58,3 +58,15 @@ statusRouter.get('/', (_req, res) => {
     env: { cookie_secure: process.env.COOKIE_SECURE === '1', trust_proxy: process.env.TRUST_PROXY === '1' },
   });
 });
+
+/** Instantané allégé pour les alertes (alerts.js) : disque, requêtes des 10 dernières minutes, boucle d'événements, mémoire, tâches en échec. */
+export function healthSnapshot() {
+  let disk_free_pct = null;
+  try { const s = fs.statfsSync(DATA_DIR); if (s.blocks) disk_free_pct = Math.round((s.bavail / s.blocks) * 1000) / 10; } catch { /* non disponible */ }
+  const recent = RING.filter((r) => Date.now() - r.at < 10 * 60_000), ms = recent.map((r) => r.ms);
+  return {
+    disk_free_pct, req_n: recent.length, req_5xx: recent.filter((r) => r.status >= 500).length, p95_ms: Math.round(pct(ms, 0.95)),
+    lag_ms: Math.round(lag), lag_max_ms: Math.round(lagMax), rss_pct: Math.round((process.memoryUsage().rss / os.totalmem()) * 1000) / 10,
+    failed_jobs: count("SELECT COUNT(*) c FROM jobs WHERE status='failed' AND updated_at>?", Date.now() - 86400_000),
+  };
+}

@@ -1292,3 +1292,28 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .atom-dw_censure { display: inline-block; vertical-align: bottom; background-color: #000 !important; background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(255,255,255,.10) 5px 6px); color: transparent !important; border-radius: 2px; min-width: 6ch; line-height: 1.3; cursor: default; user-select: none; white-space: pre; }
 .editor:not(.readonly) .atom-dw_censure.mine { cursor: help; }
 .editor:not(.readonly) .atom-dw_censure.rv { background: #2b2b2b !important; background-image: none; color: #fff !important; user-select: text; white-space: pre-wrap; }
+
+/* ===== Téléphone : confort tactile (zones de toucher, encoche, clavier, console) ===== */
+.mob-only { display: none; }
+@media (max-width: 800px), (hover: none) and (pointer: coarse) { .mob-only { display: inline-flex; } }
+@media (hover: none) and (pointer: coarse) { .si-btn kbd, .palette-foot { display: none; } }
+@media (max-width: 800px) {
+  body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .sidebar { padding-bottom: env(safe-area-inset-bottom); }
+  .topbar { padding-top: calc(6px + env(safe-area-inset-top)); gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .topbar .btn.small { padding: 0 10px; min-height: 40px; }
+  .crumbs { min-width: 40px; }
+  .title { margin-top: 0; line-height: 1.15; word-break: break-word; }
+  .page { padding-bottom: calc(30vh + env(safe-area-inset-bottom)); }
+  .si-btn, .si-title { min-height: 40px; }
+  .sb-foot { padding-bottom: calc(4px + env(safe-area-inset-bottom)); gap: 4px; }
+  .modal input, .modal select, .modal textarea, .palette-input, .inp, input.input { font-size: 16px; }
+  .palette { padding-top: calc(env(safe-area-inset-top) + 8px); }
+  .palette-box { max-height: 82vh; }
+  .block table, .t-table, .table-wrap { display: block; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .fmt-bar { max-width: calc(100vw - 12px); overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; } .fmt-bar button { min-width: 38px; height: 38px; flex: none; }
+  .ctx-menu { max-width: calc(100vw - 16px); } .ctx-menu button, .ctx-menu .ctx-item { min-height: 40px; }
+  .stats-root .st-two, .st-two { grid-template-columns: 1fr; }
+  [data-ampl] { left: 8px !important; right: 8px !important; width: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)) !important; height: min(300px, 45vh) !important; }
+  [data-ampl] input { font-size: 16px !important; }
+}

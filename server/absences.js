@@ -20,6 +20,7 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS absence_snaps(id TEXT PRIMARY KEY, at INTEGER NOT NULL, hash TEXT NOT NULL, text TEXT NOT NULL, matches TEXT NOT NULL DEFAULT '[]', html TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS absence_alerts(id TEXT PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, section TEXT, text TEXT NOT NULL, ctx TEXT, key TEXT, seen INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS absence_alerts_at ON absence_alerts(at);
+CREATE TABLE IF NOT EXISTS absence_days(day TEXT NOT NULL, key TEXT NOT NULL, line TEXT NOT NULL, first_at INTEGER NOT NULL, mine INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,key));
 `);
 
 export const DEFAULT_URL = 'https://crmt-herve.be/professeur/InformationsTv2/';
@@ -102,6 +103,40 @@ export function matchesOf(sections, klass) {
   return out;
 }
 
+// ---------- toutes les absences de l'école (statistiques) : un professeur absent un jour = UNE absence, quel que soit le nombre de classes touchées ----------
+const CLASS_CELL = /^(\d\s?-?\s?[a-z]\s?-?\s?\d{1,2}[\s,;/et&+-]*)+$/;
+const NOISE_CELL = /^(\d{1,2}([:h.]\d{2})?|p[ée]riodes?\s*\d+.*|\d+\s*(h|e|eme|ème)\b.*|toute la journee|journee|matin|apres-?midi)$/;
+/** Clé du professeur d'une ligne : la première cellule qui n'est ni une classe, ni une heure/période, ni une conséquence (RA, AT, étude…). null s'il n'y en a pas. */
+export function profKeyOf(line) {
+  for (const cell of String(line).split('|').map((c) => c.trim()).filter(Boolean)) {
+    const f = fold(cell).replace(/\s+/g, ' ').trim();
+    if (CLASS_CELL.test(f) || NOISE_CELL.test(f) || !/[a-z]{2}/.test(f)) continue;
+    const rest = f.replace(CONSEQ, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); if (!rest) continue;
+    return rest;
+  }
+  return null;
+}
+/** Enregistre les absences du jour (zone « Aujourd'hui », toute l'école) : le même professeur n'est compté qu'une fois dans la journée, même s'il apparaît sur plusieurs lignes ou plusieurs lectures. */
+function recordDay(sections, klass, at = now()) {
+  const day = brussels(at).date, re = classRegex(klass);
+  for (const sec of sections) {
+    if (!/aujourd/.test(fold(sec.name))) continue;
+    for (const line of sec.lines) {
+      const key = profKeyOf(line); if (!key) continue;
+      const mine = re && re.test(fold(line)) ? 1 : 0;
+      db.prepare('INSERT INTO absence_days(day,key,line,first_at,mine) VALUES(?,?,?,?,?) ON CONFLICT(day,key) DO UPDATE SET mine=MAX(mine,excluded.mine)').run(day, key, line.slice(0, 300), at, mine);
+    }
+  }
+}
+export { recordDay };
+/** Chiffres pour les statistiques : absences par jour (professeurs distincts), dont celles qui touchent ta classe. */
+export function absenceStats(days = 60, at = now()) {
+  const from = brussels(at - days * 86400_000).date;
+  const per = db.prepare('SELECT day, COUNT(*) n, SUM(mine) mine FROM absence_days WHERE day>=? GROUP BY day ORDER BY day').all(from).map((r) => ({ day: r.day, n: r.n, mine: r.mine || 0 }));
+  const sum = (a) => a.reduce((t, r) => t + r.n, 0);
+  return { since: from, days: per, total: sum(per), mine: per.reduce((t, r) => t + r.mine, 0), school_days_seen: per.length, avg: per.length ? Math.round((sum(per) / per.length) * 10) / 10 : 0, max: per.reduce((m, r) => (r.n > (m?.n || 0) ? r : m), null) };
+}
+
 // ---------- lecture réseau ----------
 let fetcher = (url, opts) => fetch(url, opts);
 /** Pour les tests : remplace la lecture réseau. */
@@ -127,7 +162,7 @@ const URL_ALERTS = '/#/absences';
 /** Notifications push (téléphone, Chromebook…) : une par catégorie, jamais bloquantes. */
 async function pushAbsences(klass, { added = [], removed = [], problemText = null } = {}) {
   const lineOf = (m) => m.line + (m.conseq?.length ? ` (${m.conseq.join(', ')})` : '');
-  const many = (title1, titleN, list, tag) => list.length ? notifyAdmins({ title: list.length === 1 ? title1 : `${titleN} (${list.length})`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag, url: URL_ALERTS }) : null;
+  const many = (title1, titleN, list, tag) => list.length ? notifyAdmins({ title: list.length === 1 ? title1 : `${titleN} (${list.length})`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag, url: URL_ALERTS }, { bypassQuiet: true }) : null; // un changement d'horaire pour ta classe passe même avant 7 h
   try {
     await many(`Absence · ${klass}`, `Absences · ${klass}`, added, 'abs-new');
     await many(`Absence retirée · ${klass}`, `Absences retirées · ${klass}`, removed, 'abs-removed');
@@ -148,6 +183,7 @@ export async function checkNow({ notify = true } = {}) {
   // lecture correcte : fin d'un éventuel problème
   if (getSetting('absences_problem', '0') === '1') addAlert('info', 'La lecture du tableau fonctionne de nouveau.');
   setSetting('absences_problem', '0'); setSetting('absences_fails', '0'); setSetting('absences_last_error', ''); setSetting('absences_last_ok', String(now()));
+  try { recordDay(sections, cfg.klass); } catch (e) { console.error('[absences/jour]', e.message); } // statistiques de l'école, même si le tableau n'a pas changé
   const text = lines.join('\n'), hash = crypto.createHash('sha256').update(text).digest('hex');
   const last = db.prepare('SELECT id,hash,at,matches FROM absence_snaps ORDER BY at DESC LIMIT 1').get();
   if (last && last.hash === hash) return { ok: true, changed: false, matches: parse(last.matches, []).length };
@@ -203,6 +239,7 @@ absencesRouter.get('/', (req, res) => {
     alerts: db.prepare('SELECT id,at,kind,section,text,ctx,seen FROM absence_alerts ORDER BY at DESC LIMIT 60').all().map((a) => ({ ...a, ctx: parse(a.ctx, null) })),
   });
 });
+absencesRouter.get('/stats', (req, res) => res.json(absenceStats(Math.max(7, Math.min(365, Number(req.query.days) || 60)))));
 absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow({ notify: false })); } catch (e) { next(e); } });
 absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); res.json({ ok: true }); });
 absencesRouter.put('/settings', (req, res) => {

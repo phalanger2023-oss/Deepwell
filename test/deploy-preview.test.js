@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-prev-'));
 const { parseReleases, previewNotes } = await import('../server/deploy.js');
 

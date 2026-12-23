@@ -182,6 +182,18 @@ const THEMES = [
         cardN('Hypothèses de calcul (modifiables)', 'Tout part de ces valeurs : change-les puis enregistre, les chiffres se recalculent.', form),
       ];
     } },
+  { key: 'absences', icon: 'users', title: 'Absences des profs', blurb: 'Toute l’école, un jour = une absence',
+    tile: (d) => (d.kpis.since ? `${nf(d.kpis.total)} absence${d.kpis.total > 1 ? 's' : ''} · ${nf(d.kpis.mine)} pour ta classe` : 'Pas encore de données'),
+    page(d) {
+      const k = d.kpis;
+      return [
+        h('p', { class: 'muted small' }, k.since ? `Les chiffres commencent le ${fullDay(k.since)} (début de la lecture du tableau de l’école). Un professeur absent une journée compte pour UNE absence, quel que soit le nombre de classes concernées. Le nom du professeur est déduit de la ligne : à vérifier quand il y aura de vraies absences.` : 'Aucune absence enregistrée pour le moment : le tableau de l’école est lu pendant les jours de cours et les chiffres apparaîtront ici dès qu’il y aura des absences.'),
+        h('div', { class: 'st-kpis' }, kpi('users', nf(k.total), 'absences', 'tous les professeurs', ''), kpi('graduation-cap', nf(k.mine), 'touchent ta classe', null, ''), kpi('calendar-days', nf(k.daysWithAbsences), 'jours avec absences', `${nf(k.avg, 1)} en moyenne ces jours-là`, ''), kpi('trophy', k.record ? nf(k.record.n) : '—', 'record sur un jour', k.record ? longDay(k.record.day) : null, '')),
+        cardN('Absences par jour', 'Barres : professeurs différents absents ce jour-là (bleu) et, parmi eux, ceux qui touchent ta classe (rouge).', chart('bar', lab(d.labels), [{ name: 'Absences (tous les professeurs)', values: d.perDay }, { name: 'Touchent ta classe', values: d.mine }])),
+        h('div', { class: 'st-two' }, cardN('Quel jour de la semaine ?', 'Moyenne d’absences par jour de la semaine, sur les jours où il y en a eu.', chart('bar', d.weekdays, [{ name: 'Absences en moyenne', values: d.weekdayAvg }])),
+          cardN('Les plus souvent absents', 'Les 10 professeurs avec le plus de jours d’absence sur la période (dont combien touchent ta classe).', rank(d.profs.map((p) => [p.name, `${p.n} jour${p.n > 1 ? 's' : ''}${p.mine ? ` · ${p.mine} pour toi` : ''}`])))),
+      ];
+    } },
   { key: 'system', icon: 'server', title: 'Système', blurb: 'Espace, sauvegardes, comptes',
     tile: (d) => `${bytes(d.sizes.reduce((a, s) => a + s[1], 0))} utilisés · ${d.counts.users} compte${d.counts.users > 1 ? 's' : ''}`,
     page(d) {

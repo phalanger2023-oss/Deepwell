@@ -25,7 +25,9 @@ import { pingRouter, activityRouter } from './activity.js';
 import { gcalRouter, startGcalSweep } from './gcal.js';
 import { pcmsRouter, startPcmsSweep, startMorningSweep } from './pcms.js';
 import { absencesRouter, startAbsencesSweep } from './absences.js';
-import { pushRouter } from './push.js';
+import { pushRouter, startPushRelease } from './push.js';
+import { startAlerts } from './alerts.js';
+import { startFunStats } from './funstats.js';
 import { appiconsRouter, appIconPublic } from './appicons.js';
 import { censureRouter, migrateCensure, needsMigration } from './censure.js';
 import { pingRouter as latencyRouter, statusRouter, timingMiddleware } from './status.js';
@@ -198,7 +200,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     catch (e) { console.error('[censure] conversion impossible :', e.message); }
   })();
   startJobWorker();
-  startGcalSweep(); startPcmsSweep(); startMorningSweep(); startAbsencesSweep();
+  startGcalSweep(); startPcmsSweep(); startMorningSweep(); startAbsencesSweep(); startAlerts(); startFunStats(); startPushRelease();
   localizeRemoteIcons().then((n) => n && console.log(`Icônes Notion rapatriées : ${n}`)).catch(() => {});
   app.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Deepwell : http://localhost:${port}`));
 }

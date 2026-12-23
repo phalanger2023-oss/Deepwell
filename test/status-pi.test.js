@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-status-'));
 let server, base; const cookies = {};
 async function api(who, method, url, body) {

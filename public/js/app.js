@@ -399,6 +399,7 @@ function drawSidebar() {
     })(),
     h('div', { class: 'sb-foot' },
       S.me?.role === 'admin' && !S.token ? h('button', { class: `si-btn ico abs-bell ${S.absProblem ? 'bad' : ''}`, title: S.absUnseen ? `Absences : ${S.absUnseen} nouveauté(s)` : 'Absences des professeurs', 'aria-label': 'Absences des professeurs', onclick: () => openAbsences((n) => { S.absUnseen = n; drawSidebar(); }) }, vi(S.absUnseen ? 'bell-ring' : 'bell', 15), S.absUnseen ? h('span', { class: 'abs-badge' }, S.absUnseen > 9 ? '9+' : S.absUnseen) : null) : null,
+      h('button', { class: 'si-btn ico mob-only', title: 'Console (équivalent de Ctrl+Alt+K)', 'aria-label': 'Console', onclick: () => { document.body.classList.remove('sidebar-open'); window.__amplToggle?.(); } }, vi('terminal', 15)),
       h('a', { href: '#/trash', class: 'si-btn ico', title: 'Corbeille', 'aria-label': 'Corbeille' }, vi('trash-2', 15)),
       h('a', { href: '#/settings', class: 'si-btn ico', title: 'Réglages', 'aria-label': 'Réglages' }, vi('settings', 15)),
       h('button', { class: 'si-btn ico', title: 'Se déconnecter', 'aria-label': 'Se déconnecter', onclick: async () => { await clearOffline(); stopPrefSync(); await api.post('/api/auth/logout'); S.me = null; location.hash = ''; location.reload(); } }, vi('log-out', 15)),

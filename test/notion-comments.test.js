@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-nc-'));
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = dir; process.env.NOTION_MIN_GAP_MS = '0';
 
 let server, base, cookie = '', notion, nbase, denyAll = false;

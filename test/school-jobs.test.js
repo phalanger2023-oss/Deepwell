@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-s1-'));
 process.env.JOB_BASE_DELAY_MS = '1'; // nouvelles tentatives quasi immédiates pour les tests
 

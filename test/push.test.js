@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-push-'));
 const P = await import('../server/push.js');
 const A = await import('../server/absences.js');
@@ -110,4 +111,27 @@ test('icônes : réservées à l’administrateur', async () => {
   const bob = await api('POST', '/api/auth/register', { email: 'b@x.fr', password: 'motdepasse1', name: 'B' });
   if (bob.status === 200 && bob.cookie) { assert.equal((await api('PUT', '/api/appicons', { sig: 'x' }, bob.cookie)).status, 403); assert.equal((await api('GET', '/api/absences', null, bob.cookie)).status, 403); }
   assert.equal((await api('PUT', '/api/appicons', { sig: 'x' }, '')).status, 401);
+});
+
+test('heures calmes : rien avant 7 h un jour de cours (retenu puis envoyé à 7 h, la plus récente par sujet), sauf changement d’horaire ; libre le week-end et en congé', async () => {
+  const admin = DB.db.prepare('SELECT id FROM users LIMIT 1').get()?.id || (() => { DB.db.prepare("INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES('adm','a@x.fr','A','admin','x',?)").run(Date.now()); return 'adm'; })();
+  DB.db.prepare("INSERT OR IGNORE INTO push_subs(id,user_id,endpoint,p256dh,auth,label,created_at) VALUES('sq',?,'https://push.test/quiet','k','a','Tél',?)").run(admin, Date.now());
+  const out = []; P.setSender(async (sub, body) => { out.push(JSON.parse(body)); });
+  process.env.PUSH_QUIET = '1';
+  try {
+    const at = (s) => Date.parse(s);
+    P.setClock(() => at('2026-12-18T03:30:00+01:00')); // vendredi, jour de cours, 3 h 30
+    assert.equal(await P.isQuiet(), true);
+    const r1 = await P.notifyUsers([admin], { title: 'Disque', body: 'a', tag: 'srv-disk' }); assert.equal(r1.held, 1); assert.equal(out.length, 0);
+    const nOf = (t) => out.filter((m) => m.title === t).length; // (plusieurs appareils peuvent exister dans ce fichier de test)
+    await P.notifyUsers([admin], { title: 'Disque (2)', body: 'b', tag: 'srv-disk' });
+    const r3 = await P.notifyUsers([admin], { title: 'Cours supprimé', body: '5A6', tag: 'abs-new' }, { bypassQuiet: true }); assert.ok(r3.sent >= 1, 'changement d’horaire : tout de suite'); assert.ok(nOf('Cours supprimé') >= 1); assert.equal(nOf('Disque') + nOf('Disque (2)'), 0);
+    assert.equal(await P.releaseHeld(), 0, 'toujours la nuit : rien ne part'); assert.equal(nOf('Disque (2)'), 0);
+    P.setClock(() => at('2026-12-18T07:00:00+01:00')); assert.equal(await P.isQuiet(), false);
+    assert.equal(await P.releaseHeld(), 1, 'une seule notification par sujet'); assert.ok(nOf('Disque (2)') >= 1); assert.equal(nOf('Disque'), 0);
+    assert.equal(await P.releaseHeld(), 0);
+    P.setClock(() => at('2026-12-19T03:30:00+01:00')); assert.equal(await P.isQuiet(), false, 'samedi');
+    P.setClock(() => at('2026-12-23T03:30:00+01:00')); assert.equal(await P.isQuiet(), false, 'congés d’hiver');
+    P.setClock(() => at('2026-12-18T22:30:00+01:00')); assert.equal(await P.isQuiet(), false, 'le soir');
+  } finally { process.env.PUSH_QUIET = '0'; P.setClock(null); }
 });

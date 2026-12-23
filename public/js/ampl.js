@@ -54,6 +54,7 @@
     const ps = document.createElement("span"); const inp = document.createElement("input");
     inp.type = "text"; inp.spellcheck = false; inp.autocomplete = "off"; inp.style.cssText = "flex:1;background:transparent;border:0;outline:0;color:#ffd9a0;font:inherit;min-width:0";
     row.append(ps, inp); term.append(out, row); document.body.append(term);
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "\u2715"; x.setAttribute("aria-label", "Fermer la console"); x.style.cssText = "position:absolute;top:2px;right:4px;width:34px;height:34px;background:transparent;border:0;color:#b8793a;font:16px/1 inherit;cursor:pointer"; x.onclick = () => closeTerm(); term.append(x);
     const prompt = (t) => { ps.textContent = t || (unlocked ? "memo#" : "memo$"); };
     const say = (t, c) => { const d = document.createElement("div"); d.textContent = t; if (c) d.style.color = c; out.append(d); out.scrollTop = out.scrollHeight; };
     prompt();
@@ -167,6 +168,7 @@
     inp.focus(); load(true); setTimeout(() => inp.focus(), 0);
   }
   function closeTerm() { if (!term) return; term.remove(); term = null; sendHook = null; }
+  window.__amplToggle = () => (term ? closeTerm() : openTerm()); // bouton « Console » visible sur téléphone (pas de Ctrl+Alt+K au tactile)
   // Proposé par l'application (menu clic droit d'une zone de texte) : seulement en mode mémo
   window.AMPL = {
     isOn: () => unlocked,

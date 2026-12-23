@@ -112,6 +112,18 @@ export function aiImpact(entries, deploys, c, labels, startDay) {
 }
 
 const CATS = {
+  /** Absences des professeurs de toute l'école (lues sur la page « Informations du jour ») : un professeur absent un jour = une absence, même s'il touche plusieurs classes. */
+  absences(c) {
+    const from = c.labels[0], rows = db.prepare('SELECT day, key, line, mine FROM absence_days WHERE day>=?').all(from);
+    const perDay = c.perDay('SELECT day d, COUNT(*) v FROM absence_days WHERE day>=? GROUP BY day', from), mine = c.perDay('SELECT day d, SUM(mine) v FROM absence_days WHERE day>=? GROUP BY day', from);
+    const seen = perDay.filter((n, i) => n > 0 || mine[i] > 0).length, total = sum(perDay), byProf = new Map();
+    for (const r of rows) { const o = byProf.get(r.key) || { name: r.key, n: 0, mine: 0 }; o.n++; o.mine += r.mine; byProf.set(r.key, o); }
+    const wd = new Array(7).fill(0), wdN = new Array(7).fill(0); c.labels.forEach((d, i) => { if (perDay[i] > 0) { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); wd[w] += perDay[i]; wdN[w]++; } });
+    const first = one('SELECT MIN(day) d FROM absence_days').d || null, rec = perDay.reduce((m, n, i) => (n > m.n ? { n, day: c.labels[i] } : m), { n: 0, day: null });
+    return { labels: c.labels, perDay, mine, kpis: { total, mine: sum(mine), daysWithAbsences: seen, avg: seen ? Math.round((total / seen) * 10) / 10 : 0, record: rec.n ? rec : null, since: first },
+      weekdays: WD.map((n, i) => n), weekdayAvg: wd.map((v, i) => (wdN[i] ? Math.round((v / wdN[i]) * 10) / 10 : 0)),
+      profs: [...byProf.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 10) };
+  },
   usage(c) {
     const vis = `FROM visits WHERE started_at>=?`, hours = c.perDay(`SELECT ${c.dayOf('started_at')} d, SUM(seconds)/3600.0 v ${vis} GROUP BY d`, c.since).map((x) => Math.round(x * 100) / 100);
     const visits = c.perDay(`SELECT ${c.dayOf('started_at')} d, COUNT(*) v ${vis} GROUP BY d`, c.since);

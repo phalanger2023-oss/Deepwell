@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.PUSH_QUIET = '0'; // les tests ne dépendent pas de l'heure réelle
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-abs-'));
 const A = await import('../server/absences.js');
 const VIDE = fs.readFileSync(new URL('./fixtures/crmt-vide.html', import.meta.url), 'utf8'); // vraie page de l'école (copie du 23/12/2026, aucune information)
@@ -145,4 +146,23 @@ test('rappel du matin : seulement les absences du jour dont on n’a pas déjà 
   // jour sans rien à rappeler : pas de notification
   DB.setSetting('absences_morning_date', ''); DB.db.exec('DELETE FROM absence_snaps'); snap([m('Jours suivants', '5A6 demain')]); fresh();
   assert.equal((await A.morningReminder({ at })).why, 'rien à rappeler'); assert.equal(out.length, 1);
+});
+
+test('statistiques de l’école : un professeur absent un jour = une absence, même avec plusieurs classes ou plusieurs lignes', async () => {
+  reset(); DB.db.exec('DELETE FROM absence_days');
+  assert.equal(A.profKeyOf('M. Dupont | 5A6, 5A7 | période 3 | RA'), 'm dupont');
+  assert.equal(A.profKeyOf('5A6 | Mme Étienne | 08:25 | étude'), 'mme etienne');
+  assert.equal(A.profKeyOf('5A6 | RA | 3'), null, 'aucun nom : ignoré');
+  assert.equal(A.profKeyOf('Mme Étienne | 3B2'), A.profKeyOf('Mme Etienne | 5A6 | RA'), 'accents et classes ne changent pas la clé');
+  mock(page([['M. Dupont', '5A6', 'RA'], ['M. Dupont', '3B2', 'AT'], ['M. Dupont', '4C1', 'étude'], ['Mme Martin', '6A1', 'RA']]));
+  await A.checkNow({ notify: false }); await A.checkNow({ notify: false }); // relu : pas de double comptage
+  const st = A.absenceStats(30); assert.equal(st.days.length, 1); assert.equal(st.days[0].n, 2, 'Dupont (3 classes) + Martin = 2 absences'); assert.equal(st.days[0].mine, 1, 'dont 1 touche 5A6');
+  assert.equal(st.total, 2); assert.equal(st.mine, 1);
+  mock(page([['M. Dupont', '5A6', 'RA'], ['M. Leroy', '2A1', 'RA']])); await A.checkNow({ notify: false });
+  assert.equal(A.absenceStats(30).days[0].n, 3, 'un nouveau professeur s’ajoute au total du jour, un retiré reste compté (il avait été annoncé)');
+  const r = await fetch(base + '/api/absences/stats', { headers: { 'x-dw': '1' } }); assert.equal(r.status, 401);
+  // route des statistiques (thème « Absences des profs ») : réservée à l'administrateur
+  const anon = await fetch(base + '/api/stats/absences', { headers: { 'x-dw': '1' } }); assert.ok([401, 403].includes(anon.status));
+  const st2 = await api('GET', '/api/stats/absences?days=30&tz=0'); assert.equal(st2.status, 200, JSON.stringify(st2.body));
+  assert.equal(st2.body.kpis.total, 3); assert.equal(st2.body.kpis.record.n, 3); assert.equal(st2.body.profs[0].name, 'm dupont'); assert.equal(st2.body.labels.length, 30);
 });
