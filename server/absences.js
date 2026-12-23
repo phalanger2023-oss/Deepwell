@@ -1,0 +1,180 @@
+/**
+ * Absences des professeurs : DeepWell lit le tableau « Informations du jour » de l'école et te prévient de ce qui concerne ta classe.
+ *
+ * Principe (économe et sans surprise) :
+ *  - une seule lecture toutes les 15 min, seulement les jours d'école (calendrier FWB) entre 6 h 30 et 18 h 30 ;
+ *  - rien n'est enregistré tant que le texte de la page ne change pas (une copie par changement, 80 copies gardées) ;
+ *  - la page est lue sans connaître son format exact : on garde les lignes qui mentionnent la classe (réglage, « 5A6 » au départ)
+ *    avec la ligne avant et après, et on les compare à la lecture précédente ;
+ *  - si le site est injoignable ou change de forme, une alerte « problème » est créée (une seule, jusqu'au retour à la normale).
+ * Réservé aux administrateurs (le réglage d'adresse fait faire des requêtes au serveur).
+ */
+import express from 'express';
+import crypto from 'node:crypto';
+import { db, uid, now, getSetting, setSetting, parse } from './db.js';
+import { requireAuth, requireAdmin } from './auth.js';
+import { isSchoolDay } from './pcms.js';
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS absence_snaps(id TEXT PRIMARY KEY, at INTEGER NOT NULL, hash TEXT NOT NULL, text TEXT NOT NULL, matches TEXT NOT NULL DEFAULT '[]', html TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS absence_alerts(id TEXT PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, section TEXT, text TEXT NOT NULL, ctx TEXT, key TEXT, seen INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS absence_alerts_at ON absence_alerts(at);
+`);
+
+export const DEFAULT_URL = 'https://crmt-herve.be/professeur/InformationsTv2/';
+export const DEFAULT_CLASS = '5A6';
+const KEEP_SNAPS = 80, KEEP_ALERTS = 300, MAX_BYTES = 1_500_000;
+const TZ = 'Europe/Brussels';
+const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export function brussels(ms = Date.now()) {
+  const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
+}
+/** Lecture automatique : jour d'école, de 6 h 30 à 18 h 30 (heure de Bruxelles). */
+export const inWindow = (ms = Date.now()) => { const b = brussels(ms); return isSchoolDay(b.date) && b.hm >= '06:30' && b.hm <= '18:30'; };
+
+// ---------- réglages ----------
+export const settings = () => ({
+  enabled: getSetting('absences_on', '1') !== '0',
+  url: getSetting('absences_url', DEFAULT_URL) || DEFAULT_URL,
+  klass: getSetting('absences_class', DEFAULT_CLASS) || DEFAULT_CLASS,
+});
+/** Adresse autorisée : http(s) vers un nom de site public (pas d'adresse locale ou privée). */
+export function safeUrl(u) {
+  let x; try { x = new URL(String(u).trim()); } catch { return null; }
+  if (!/^https?:$/.test(x.protocol) || x.username || x.password) return null;
+  const host = x.hostname.toLowerCase();
+  if (!host.includes('.') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || /^[\d.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return null;
+  return x.toString();
+}
+
+// ---------- lecture de la page ----------
+const ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", eacute: 'é', egrave: 'è', ecirc: 'ê', agrave: 'à', acirc: 'â', ccedil: 'ç', ocirc: 'ô', ucirc: 'û', icirc: 'î', euml: 'ë', iuml: 'ï', rsquo: '’', lsquo: '‘', laquo: '«', raquo: '»', hellip: '…', ndash: '–', mdash: '—', deg: '°' };
+const decode = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+  if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; }
+  return ENT[e.toLowerCase()] ?? m;
+});
+/** HTML → lignes de texte (une par bloc ou par rangée de tableau). `found` dit si le bloc « informationsContent » existe. */
+export function htmlToLines(html) {
+  let s = String(html || '');
+  const i = s.search(/id\s*=\s*["']informationsContent["']/i);
+  const found = i >= 0;
+  if (found) s = s.slice(s.lastIndexOf('<', i));
+  s = s.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<\/(td|th)\s*>/gi, ' | ').replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(div|p|tr|li|ul|ol|table|h[1-6]|section|article|header|footer)\s*>/gi, '\n').replace(/<(div|p|tr|li|h[1-6]|section|article)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '');
+  const lines = decode(s).replace(/[\u200b-\u200d\ufeff]/g, '').split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').replace(/(\s*\|\s*)+$/, '').replace(/^(\s*\|\s*)+/, '').trim()).filter(Boolean);
+  return { lines, found };
+}
+const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const SECTION = [[/^aujourd.{0,3}hui$/, 'Aujourd’hui'], [/^jours? suivants?$/, 'Jours suivants']];
+const EMPTY = /^aucune (information|absence|donnee)/;
+/** Découpe les lignes en sections (Aujourd'hui / Jours suivants) ; les lignes « Aucune information disponible » ne comptent pas. */
+export function sectionsOf(lines) {
+  const out = []; let cur = null;
+  for (const l of lines) {
+    const f = fold(l).trim(), sec = SECTION.find(([re]) => re.test(f));
+    if (sec) { cur = { name: sec[1], lines: [], empty: false }; out.push(cur); continue; }
+    if (!cur) { cur = { name: '', lines: [], empty: false }; out.push(cur); }
+    if (EMPTY.test(f)) { cur.empty = true; continue; }
+    cur.lines.push(l);
+  }
+  return out;
+}
+/** Expression qui reconnaît la classe dans une ligne : « 5A6 », « 5 A 6 », « 5-A-6 »… mais pas « 15A6 » ni « 5A60 ». Plusieurs classes : séparées par des virgules. */
+export function classRegex(klass) {
+  const parts = String(klass || '').split(/[,;/]+/).map((x) => fold(x).replace(/[^a-z0-9]/g, '')).filter(Boolean);
+  if (!parts.length) return null;
+  return new RegExp(parts.map((p) => `(?<![a-z0-9])${[...p].join('[\\s.\\-/]*')}(?![a-z0-9])`).join('|'));
+}
+/** Conséquences notées sur le site (RA, AT, étude…), repérées telles qu'elles sont écrites : leur sens exact sera précisé avec de vraies lignes. */
+export const CONSEQ = /(?<![a-z0-9])(ra|at|etude|etudes|libre|supprime|supprimes|remplace|remplacement|cours supprime)(?![a-z0-9])/g;
+export const consequencesOf = (...lines) => [...new Set(lines.flatMap((l) => (fold(l).match(CONSEQ) || []).map((x) => x.toUpperCase())))];
+/** Lignes qui concernent la classe : { section, line, ctx:[avant, ligne, après] }. */
+export function matchesOf(sections, klass) {
+  const re = classRegex(klass), out = []; if (!re) return out;
+  for (const sec of sections) sec.lines.forEach((line, i) => {
+    if (re.test(fold(line))) out.push({ section: sec.name, line, ctx: [sec.lines[i - 1], line, sec.lines[i + 1]].filter((x) => x != null), conseq: consequencesOf(line), key: fold(line).replace(/[^a-z0-9]+/g, ' ').trim() });
+  });
+  return out;
+}
+
+// ---------- lecture réseau ----------
+let fetcher = (url, opts) => fetch(url, opts);
+/** Pour les tests : remplace la lecture réseau. */
+export const setFetcher = (f) => { fetcher = f || ((url, opts) => fetch(url, opts)); };
+async function download(url) {
+  const r = await fetcher(url, { headers: { 'User-Agent': 'DeepWell-absences/1 (usage personnel, 1 lecture / 15 min)', Accept: 'text/html' }, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+  if (!r.ok) throw new Error(`le site répond « ${r.status} »`);
+  const t = await r.text(); if (t.length > MAX_BYTES) throw new Error('page trop volumineuse');
+  return t;
+}
+
+const addAlert = (kind, text, { section = null, ctx = null, key = null, seen = 0 } = {}) => {
+  db.prepare('INSERT INTO absence_alerts(id,at,kind,section,text,ctx,key,seen) VALUES(?,?,?,?,?,?,?,?)').run(uid(), now(), kind, section, text, ctx ? JSON.stringify(ctx) : null, key, seen);
+  db.prepare('DELETE FROM absence_alerts WHERE id NOT IN (SELECT id FROM absence_alerts ORDER BY at DESC LIMIT ?)').run(KEEP_ALERTS);
+};
+const problem = (msg) => {
+  setSetting('absences_last_error', msg); const n = Number(getSetting('absences_fails', '0')) + 1; setSetting('absences_fails', String(n));
+  if (n >= 2 && getSetting('absences_problem', '0') !== '1') { setSetting('absences_problem', '1'); addAlert('problem', `Lecture impossible depuis ${n} essais : ${msg}`); }
+};
+
+/** Une lecture : télécharge, compare, enregistre une copie si le texte a changé, crée les alertes. Renvoie un résumé. */
+export async function checkNow() {
+  const cfg = settings(), url = safeUrl(cfg.url);
+  setSetting('absences_last_check', String(now()));
+  if (!url) { problem('adresse non autorisée'); return { ok: false, error: 'adresse non autorisée' }; }
+  let html;
+  try { html = await download(url); } catch (e) { const m = String(e.message || e); problem(m); return { ok: false, error: m }; }
+  const { lines, found } = htmlToLines(html), sections = sectionsOf(lines);
+  if (!found || !sections.some((s) => s.name)) { const m = 'la page a changé de forme (zones « Aujourd’hui » / « Jours suivants » introuvables)'; problem(m); return { ok: false, error: m }; }
+  // lecture correcte : fin d'un éventuel problème
+  if (getSetting('absences_problem', '0') === '1') addAlert('info', 'La lecture du tableau fonctionne de nouveau.');
+  setSetting('absences_problem', '0'); setSetting('absences_fails', '0'); setSetting('absences_last_error', ''); setSetting('absences_last_ok', String(now()));
+  const text = lines.join('\n'), hash = crypto.createHash('sha256').update(text).digest('hex');
+  const last = db.prepare('SELECT id,hash,at,matches FROM absence_snaps ORDER BY at DESC LIMIT 1').get();
+  if (last && last.hash === hash) return { ok: true, changed: false, matches: parse(last.matches, []).length };
+  const matches = matchesOf(sections, cfg.klass), prev = last ? parse(last.matches, []) : [];
+  const prevKeys = new Set(prev.map((m) => m.key)), nowKeys = new Set(matches.map((m) => m.key));
+  const added = matches.filter((m) => !prevKeys.has(m.key)), removed = prev.filter((m) => !nowKeys.has(m.key));
+  const sameDay = last && brussels(last.at).date === brussels().date; // changement dans la journée = vrai retrait ; au changement de jour, les lignes d'hier disparaissent normalement
+  db.prepare('INSERT INTO absence_snaps(id,at,hash,text,matches,html) VALUES(?,?,?,?,?,?)').run(uid(), now(), hash, text, JSON.stringify(matches), html.slice(0, 200_000));
+  db.prepare('DELETE FROM absence_snaps WHERE id NOT IN (SELECT id FROM absence_snaps ORDER BY at DESC LIMIT ?)').run(KEEP_SNAPS);
+  for (const m of added) addAlert('new', m.line, { section: m.section, ctx: { lines: m.ctx, conseq: m.conseq }, key: m.key });
+  for (const m of removed) addAlert('removed', m.line, { section: m.section, ctx: { lines: m.ctx, conseq: m.conseq }, key: m.key, seen: sameDay ? 0 : 1 });
+  return { ok: true, changed: true, added: added.length, removed: removed.length, matches: matches.length };
+}
+
+// ---------- minuterie : 1 lecture / 15 min dans la plage utile ----------
+export function startAbsencesSweep() {
+  const tick = async () => { try { if (settings().enabled && inWindow()) await checkNow(); } catch (e) { console.error('[absences]', e.message); } };
+  setTimeout(tick, 120_000).unref(); return setInterval(tick, 15 * 60_000).unref();
+}
+
+// ---------- API (administrateur) ----------
+export const absencesRouter = express.Router();
+absencesRouter.use(requireAuth, requireAdmin);
+const unseen = () => db.prepare("SELECT COUNT(*) n FROM absence_alerts WHERE seen=0 AND kind!='info'").get().n;
+absencesRouter.get('/badge', (req, res) => res.json({ unseen: unseen(), problem: getSetting('absences_problem', '0') === '1' }));
+absencesRouter.get('/', (req, res) => {
+  const cfg = settings(), snap = db.prepare('SELECT at,text FROM absence_snaps ORDER BY at DESC LIMIT 1').get();
+  const sections = snap ? sectionsOf(snap.text.split('\n')) : [], re = classRegex(cfg.klass);
+  res.json({
+    ...cfg, default_url: DEFAULT_URL, unseen: unseen(), problem: getSetting('absences_problem', '0') === '1',
+    last_check: Number(getSetting('absences_last_check', '0')) || null, last_ok: Number(getSetting('absences_last_ok', '0')) || null, last_error: getSetting('absences_last_error', '') || null,
+    snapshot_at: snap?.at || null, window: inWindow(),
+    sections: sections.map((s) => ({ name: s.name, empty: s.empty && !s.lines.length, lines: s.lines.map((line) => ({ line, mine: !!(re && re.test(fold(line))) })) })),
+    alerts: db.prepare('SELECT id,at,kind,section,text,ctx,seen FROM absence_alerts ORDER BY at DESC LIMIT 60').all().map((a) => ({ ...a, ctx: parse(a.ctx, null) })),
+  });
+});
+absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow()); } catch (e) { next(e); } });
+absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); res.json({ ok: true }); });
+absencesRouter.put('/settings', (req, res) => {
+  const b = req.body || {};
+  if (b.url != null) { const u = String(b.url).trim() ? safeUrl(b.url) : DEFAULT_URL; if (!u) return res.status(400).json({ error: 'Adresse non valide (https://… vers un site public)' }); setSetting('absences_url', u); }
+  if (b.klass != null) { const k = String(b.klass).trim().slice(0, 40); if (!classRegex(k)) return res.status(400).json({ error: 'Classe non valide (exemple : 5A6)' }); setSetting('absences_class', k); }
+  if (b.enabled != null) setSetting('absences_on', b.enabled ? '1' : '0');
+  res.json({ ok: true, ...settings() });
+});

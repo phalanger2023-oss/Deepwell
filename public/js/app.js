@@ -22,6 +22,7 @@ import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
 import { setClassAuto } from './dwclasses.js';
 import { syncPrefs, stopPrefSync } from './prefsync.js';
 import { consoleUpdate } from './consoleupdate.js';
+import { absencesBadge, openAbsences } from './absences.js';
 import { startWebMentions } from './webmention.js';
 
 /** Dernières erreurs JavaScript (jointes aux signalements de bugs). */
@@ -177,6 +178,17 @@ async function startShell(publicOnly) {
   if (showSidebar) await refreshTree(); // l'arbre doit être chargé avant le routage (page d'accueil, liens/mentions)
   window.addEventListener('hashchange', route);
   if (S.me) import('./shortcuts.js').then((m) => m.installShortcutKey()).catch(() => {});
+  if (showSidebar && S.me?.role === 'admin') { // alertes d'absences : pastille de la cloche et message à l'ouverture (puis au retour sur l'onglet, au plus toutes les 10 min)
+    let lastAbs = 0;
+    const checkAbs = async (first) => {
+      if (Date.now() - lastAbs < 10 * 60_000) return; lastAbs = Date.now();
+      const b = await absencesBadge(); const more = b.unseen > (S.absUnseen || 0);
+      S.absUnseen = b.unseen; S.absProblem = b.problem; drawSidebar();
+      if (b.unseen && (first || more)) toast(`🔔 Absences : ${b.unseen} nouveauté${b.unseen > 1 ? 's' : ''} pour ta classe`);
+      else if (b.problem && first) toast('⚠️ Absences : la lecture de la page de l’école ne fonctionne plus', 'error');
+    };
+    checkAbs(true); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAbs(false); });
+  }
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && S.me) { e.preventDefault(); openSearch(); }
     if ((e.ctrlKey || e.metaKey) && e.key === '\\' && S.me) { e.preventDefault(); toggleSidebar(); }
@@ -382,6 +394,7 @@ function drawSidebar() {
       return sOrder.map((k) => { const nodes = groups[k] && [groups[k]].flat(2).filter(Boolean); if (!nodes?.length) return null; const g = h('div', { class: 'sb-group' }, nodes); return sbDraggable(g, 'sections', k, sOrder, true); });
     })(),
     h('div', { class: 'sb-foot' },
+      S.me?.role === 'admin' && !S.token ? h('button', { class: `si-btn ico abs-bell ${S.absProblem ? 'bad' : ''}`, title: S.absUnseen ? `Absences : ${S.absUnseen} nouveauté(s)` : 'Absences des professeurs', 'aria-label': 'Absences des professeurs', onclick: () => openAbsences((n) => { S.absUnseen = n; drawSidebar(); }) }, vi(S.absUnseen ? 'bell-ring' : 'bell', 15), S.absUnseen ? h('span', { class: 'abs-badge' }, S.absUnseen > 9 ? '9+' : S.absUnseen) : null) : null,
       h('a', { href: '#/trash', class: 'si-btn ico', title: 'Corbeille', 'aria-label': 'Corbeille' }, vi('trash-2', 15)),
       h('a', { href: '#/settings', class: 'si-btn ico', title: 'Réglages', 'aria-label': 'Réglages' }, vi('settings', 15)),
       h('button', { class: 'si-btn ico', title: 'Se déconnecter', 'aria-label': 'Se déconnecter', onclick: async () => { await clearOffline(); stopPrefSync(); await api.post('/api/auth/logout'); S.me = null; location.hash = ''; location.reload(); } }, vi('log-out', 15)),
@@ -499,6 +512,7 @@ function lockMenuItems(p, li) {
 // commande cachée de la console (non listée dans l'aide) : « codes » active/désactive l'option « Afficher le code » du clic droit (administrateur, session en cours)
 window.consoleExt = (cmd, arg, say) => {
   if (cmd === '/update' || cmd === 'update') { consoleUpdate(arg, say, S.me); return true; } // commande cachée : « /update all » (administrateur)
+  if (/^\/?absences?$/i.test(cmd) && S.me?.role === 'admin') { openAbsences((n) => { S.absUnseen = n; drawSidebar(); }); say('Absences des professeurs : fenêtre ouverte.'); return true; } // « /absences » (administrateur)
   if (/^\/?(p\.?cm\.?s\.?|monoroue)$/i.test(cmd)) { pcmsCommand(arg, say); return true; } // « /p.cm.s » (ou /pcms, ancien nom /monoroue) : la page ouverte devient le tableau d'évaluation de la route (V10) ; « /p.cm.s off » l'enlève
   if (cmd !== 'codes') return false;
   if (S.me?.role !== 'admin') { say('commande inconnue : ' + cmd); return true; }
