@@ -121,7 +121,12 @@ export function pickIcon(current, { title = 'Icône de la page' } = {}) {
           if (!file.files[0]) return;
           try { const up = await api.upload(file.files[0]); await keep(up.url, up.name || file.files[0].name); finish(up.url); } catch (e) { alert(e.message); }
         });
-        content.append(h('div', { class: 'ip-sub' }, 'Recolorer une icône SVG : choisissez une couleur, puis cliquez sur l’icône'), tintBar, saved,
+        const exportBtn = h('button', { class: 'btn small', type: 'button', title: 'Télécharge un ZIP : icônes importées, mes images et icônes DeepWell utilisées', onclick: async () => {
+          exportBtn.disabled = true; const t = exportBtn.textContent; exportBtn.textContent = 'Préparation…';
+          try { const r = await fetch('/api/pages/icons/export', { credentials: 'same-origin' }); if (!r.ok) throw new Error('Export impossible'); const u = URL.createObjectURL(await r.blob()); const a = h('a', { href: u, download: 'deepwell-icones.zip' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+          catch (e) { alert(e.message); } finally { exportBtn.disabled = false; exportBtn.textContent = t; }
+        } }, 'Télécharger toutes mes icônes (ZIP)');
+        content.append(h('div', { class: 'ip-sub' }, 'Recolorer une icône SVG : choisissez une couleur, puis cliquez sur l’icône'), tintBar, saved, h('div', { class: 'pad' }, exportBtn),
           h('div', { class: 'ip-sub' }, 'Ajouter'),
           h('div', { class: 'share-row' }, h('button', { class: 'btn', onclick: () => file.click() }, 'Importer une image'), file, h('span', { class: 'muted small' }, 'carrée de préférence ; elle est enregistrée dans votre collection')),
           h('div', { class: 'ip-sub' }, 'Icône Notion par son nom'),

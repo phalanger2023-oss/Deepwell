@@ -2,6 +2,7 @@ import { sortRanks } from './sortrank.js';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import express from 'express';
+import AdmZip from 'adm-zip';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, uid, now, tx, parse, textOf, norm, keepIcon, UPLOAD_DIR, getSetting } from './db.js';
@@ -368,6 +369,38 @@ pagesRouter.post('/:id/versions/:vid/restore', requireAuth, (req, res) => {
 // --- Icônes personnalisées (collection persistante, propre à chaque utilisateur) ---
 pagesRouter.get('/icons/collection', requireAuth, (req, res) =>
   res.json(db.prepare("SELECT c.id,c.url,c.name,c.created_at,c.source,(f.mime='image/svg+xml') AS svg FROM custom_icons c LEFT JOIN files f ON '/files/'||f.id=c.url WHERE c.owner_id=? ORDER BY c.created_at DESC").all(req.user.id)));
+/** Archive ZIP de toutes les icônes de l'utilisateur : importées, images envoyées, et icônes DeepWell (vectorielles) réellement utilisées par ses pages. */
+const EXT = { 'image/svg+xml': '.svg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif', 'image/heic': '.heic', 'image/x-icon': '.ico' };
+const ICONS_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'public', 'icons');
+export function buildIconsZip(ownerId) {
+  const zip = new AdmZip(), used = new Set(), counts = { import: 0, upload: 0, deepwell: 0 };
+  const put = (dir, name, buf) => { // noms uniques dans chaque dossier
+    const base = String(name || 'icone').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 120) || 'icone';
+    const m = /^(.*?)(\.[A-Za-z0-9]{1,5})?$/.exec(base); let n = base, k = 2;
+    while (used.has(dir + '/' + n)) n = `${m[1]}-${k++}${m[2] || ''}`;
+    used.add(dir + '/' + n); zip.addFile(`${dir}/${n}`, buf);
+  };
+  const rows = db.prepare("SELECT c.url, c.name, c.source, f.id AS fid, f.name AS fname, f.mime FROM custom_icons c JOIN files f ON '/files/'||f.id=c.url WHERE c.owner_id=? ORDER BY c.created_at").all(ownerId);
+  for (const r of rows) {
+    let buf; try { buf = fs.readFileSync(path.join(UPLOAD_DIR, r.fid)); } catch { continue; }
+    const ext = EXT[r.mime] || path.extname(r.fname || '') || '';
+    const label = (r.name || r.fname || 'icone').replace(/\.[A-Za-z0-9]{1,5}$/, '');
+    const src = r.source === 'import' ? 'import' : 'upload';
+    put(src === 'import' ? 'importees' : 'mes-images', label + ext, buf); counts[src]++;
+  }
+  const names = new Set();
+  for (const r of db.prepare("SELECT DISTINCT icon FROM pages WHERE owner_id=? AND icon LIKE 'lucide:%'").all(ownerId)) names.add(r.icon.split(':')[1]);
+  for (const n of names) {
+    if (!/^[a-z0-9-]+$/.test(n)) continue;
+    try { put('deepwell', n + '.svg', fs.readFileSync(path.join(ICONS_DIR, n + '.svg'))); counts.deepwell++; } catch { /* icône inconnue */ }
+  }
+  zip.addFile('LISEZ-MOI.txt', Buffer.from(`Icônes DeepWell\n\nimportees/  : ${counts.import} icône(s) importées (Notion et autres transferts)\nmes-images/ : ${counts.upload} image(s) envoyées\ndeepwell/   : ${counts.deepwell} icône(s) vectorielles de DeepWell utilisées par vos pages (SVG, couleur modifiable)\n`, 'utf8'));
+  return { buf: zip.toBuffer(), counts };
+}
+pagesRouter.get('/icons/export', requireAuth, (req, res) => {
+  const { buf, counts } = buildIconsZip(req.user.id);
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': "attachment; filename*=UTF-8''deepwell-icones.zip", 'X-Icons-Count': String(counts.import + counts.upload + counts.deepwell) }).send(buf);
+});
 pagesRouter.post('/icons/notion', requireAuth, async (req, res) => {
   try { res.json(await importNotionIcon(req.user.id, req.body?.name, req.body?.color || 'gray')); }
   catch (e) { res.status(e.status || 502).json({ error: e.status ? e.message : 'Notion est injoignable pour le moment' }); }
