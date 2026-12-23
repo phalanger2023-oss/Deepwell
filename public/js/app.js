@@ -518,13 +518,24 @@ function lockMenuItems(p, li) {
 // commande cachée de la console (non listée dans l'aide) : « codes » active/désactive l'option « Afficher le code » du clic droit (administrateur, session en cours)
 window.consoleExt = (cmd, arg, say) => {
   if (cmd === '/update' || cmd === 'update') { consoleUpdate(arg, say, S.me); return true; } // commande cachée : « /update all » (administrateur)
-  if (/^\/?absences?$/i.test(cmd) && S.me?.role === 'admin') { openAbsences((n) => { S.absUnseen = n; drawSidebar(); }); say('Absences des professeurs : fenêtre ouverte.'); return true; } // « /absences » (administrateur)
+  if (/^\/?absences?$/i.test(cmd) && S.me?.role === 'admin') { absencesCommand(arg, say); return true; } // « /absences » (administrateur) : la page ouverte devient la page des absences des professeurs ; « /absences off » l'enlève ; « /absences fenetre » ouvre la fenêtre
   if (/^\/?(p\.?cm\.?s\.?|monoroue)$/i.test(cmd)) { pcmsCommand(arg, say); return true; } // « /p.cm.s » (ou /pcms, ancien nom /monoroue) : la page ouverte devient le tableau d'évaluation de la route (V10) ; « /p.cm.s off » l'enlève
   if (cmd !== 'codes') return false;
   if (S.me?.role !== 'admin') { say('commande inconnue : ' + cmd); return true; }
   const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
   say(on ? 'codes : « Afficher le code » ajouté au clic droit des pages verrouillées (cette session)' : 'codes : option retirée'); return true;
 };
+async function absencesCommand(arg, say) {
+  const word = String(arg || '').trim();
+  if (/^(fen[eê]tre|popup|modal)$/i.test(word)) { openAbsences((n) => { S.absUnseen = n; drawSidebar(); }); return say('Absences des professeurs : fenêtre ouverte.'); }
+  const p = S.current; if (!p || p.kind === 'database') return say('Ouvre d’abord la page à transformer (pas une base de données), ou tape « /absences fenetre ».', '#e08f8f');
+  try {
+    if (/^(off|non|retirer|stop)$/i.test(word)) { await api.post(`/api/absences/page/${p.id}/disable`); say('Page des absences retirée de cette page.'); return showPage(p.id); }
+    await api.post(`/api/absences/page/${p.id}/enable`);
+    say('Page transformée : elle affiche les absences des professeurs. « /absences off » pour la remettre normale.');
+    p.props = { ...(p.props || {}), dw_absences: { enabled: true } }; await refreshTree().catch(() => {}); showPage(p.id);
+  } catch (e) { say(`Échec : ${e.message || e}`, '#e08f8f'); }
+}
 async function pcmsCommand(arg, say) {
   const p = S.current; if (!p || p.kind === 'database') return say('Ouvre d’abord la page à transformer (pas une base de données).', '#e08f8f');
   try {
@@ -809,6 +820,10 @@ async function showPage(id) {
   if (!S.token && (page.props?.dw_pcms?.enabled || page.props?.dw_monoroue?.enabled) && page.kind !== 'database') { // page P.CM.S. (commande « /p.cm.s »)
     const monoHost = h('div', { class: 'mono-host' }); parts[1].append(monoHost);
     import('./pcms.js').then((m) => m.mountPcms(monoHost, page, { onTitle: () => { refreshTree().then(() => showPage(page.id)).catch(() => {}); }, onIcon: (ic) => { if (page.icon !== ic) { page.icon = ic; refreshTree().then(() => drawSidebar()).catch(() => {}); } } })).catch(() => {});
+  }
+  if (!S.token && S.me?.role === 'admin' && page.props?.dw_absences?.enabled && page.kind !== 'database') { // page « Absences des professeurs » (commande « /absences »)
+    const absHost = h('div', { class: 'abs-host' }); parts[1].append(absHost);
+    import('./absences.js').then((m) => m.mountAbsencesPage(absHost, page, { onChange: (n) => { S.absUnseen = n; drawSidebar(); } })).catch(() => {});
   }
   let schoolPanel = null;
   if (!S.token && S.me && page.kind !== 'database' && page.kind !== 'template' && (data.parentSchema || crumbs.slice(-5).some((c) => c.kind === 'database'))) {

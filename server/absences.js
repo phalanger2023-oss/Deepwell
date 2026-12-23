@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { db, uid, now, getSetting, setSetting, parse } from './db.js';
 import { requireAuth, requireAdmin } from './auth.js';
 import { isSchoolDay } from './pcms.js';
+import { accessFor, can } from './access.js';
 import { notifyAdmins } from './push.js';
 
 db.exec(`
@@ -252,6 +253,28 @@ export function absenceHistory(days = 60, at = now()) {
   return { since: from, total: rows.length, days: [...byDay].map(([day, list]) => ({ day, list })), profs: [...byProf.values()].sort((x, y) => y.n - x.n || x.key.localeCompare(y.key)) };
 }
 absencesRouter.get('/history', (req, res) => res.json(absenceHistory(Math.max(7, Math.min(365, Number(req.query.days) || 60)))));
+/** Transforme une page en page « Absences des professeurs » (commande « /absences ») ou la remet normale. Réservé à l'administrateur (routeur). */
+const pageOf = (req, res) => {
+  const p = db.prepare('SELECT id,kind,title,icon,props FROM pages WHERE id=?').get(req.params.id);
+  if (!p || p.kind === 'database' || p.kind === 'template') { res.status(404).json({ error: 'Page introuvable' }); return null; }
+  if (!can(accessFor(req.user, p.id), 'edit')) { res.status(403).json({ error: 'Droits insuffisants' }); return null; }
+  return p;
+};
+const setPageProps = (p, fn, extra = {}) => {
+  const props = parse(p.props, {}) || {}; fn(props);
+  db.prepare('UPDATE pages SET props=?, title=COALESCE(?,title), icon=COALESCE(?,icon), updated_at=? WHERE id=?').run(JSON.stringify(props), extra.title ?? null, extra.icon ?? null, now(), p.id);
+};
+absencesRouter.post('/page/:id/enable', (req, res) => {
+  const p = pageOf(req, res); if (!p) return;
+  const blank = !String(p.title || '').trim() || /^(sans titre|untitled|nouvelle page)$/i.test(String(p.title).trim());
+  setPageProps(p, (pr) => { pr.dw_absences = { enabled: true }; }, { title: blank ? 'Absences des professeurs' : null, icon: p.icon ? null : 'lucide:users' });
+  res.json({ ok: true });
+});
+absencesRouter.post('/page/:id/disable', (req, res) => {
+  const p = pageOf(req, res); if (!p) return;
+  setPageProps(p, (pr) => { delete pr.dw_absences; });
+  res.json({ ok: true });
+});
 absencesRouter.get('/stats', (req, res) => res.json(absenceStats(Math.max(7, Math.min(365, Number(req.query.days) || 60)))));
 absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow({ notify: false })); } catch (e) { next(e); } });
 absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); res.json({ ok: true }); });

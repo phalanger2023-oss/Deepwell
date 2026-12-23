@@ -50,6 +50,19 @@ export async function openAbsences(onChange = () => {}) {
   let d; try { d = await api.get('/api/absences'); } catch (e) { toast(e.message || 'Absences indisponibles', 'error'); return; }
   const body = h('div', { class: 'abs' });
   const m = modal('Absences des professeurs', body, { wide: true });
+  await mountAbsences(body, { onChange, data: d });
+  return m;
+}
+
+/** Page « Absences des professeurs » (commande « /absences ») : même contenu que la fenêtre, directement dans la page. */
+export async function mountAbsencesPage(host, page, { onChange = () => {} } = {}) {
+  const body = h('div', { class: 'abs abs-page' }); host.append(body);
+  try { await mountAbsences(body, { onChange }); } catch (e) { body.replaceChildren(h('div', { class: 'form-err' }, e.message || 'Absences indisponibles')); }
+}
+
+/** Dessine tout le contenu dans `body` (fenêtre ou page) ; `data` : lecture déjà faite (sinon chargée ici). */
+async function mountAbsences(body, { onChange = () => {}, data = null } = {}) {
+  let d = data || await api.get('/api/absences');
   const fresh = new Set(d.alerts.filter((a) => !a.seen && a.kind !== 'info').map((a) => a.id)); // alertes nouvelles : surlignées pendant cette ouverture
   const draw = () => {
     const status = d.problem ? h('div', { class: 'abs-status bad' }, `⚠️ Lecture impossible : ${d.last_error || 'erreur inconnue'}`)
@@ -92,5 +105,4 @@ export async function openAbsences(onChange = () => {}) {
   }
   draw();
   if (d.unseen) { try { await api.post('/api/absences/seen'); onChange(0); } catch { /* le nombre se corrigera à la prochaine ouverture */ } }
-  return m;
 }
