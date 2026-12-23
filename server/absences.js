@@ -163,9 +163,27 @@ export async function checkNow({ notify = true } = {}) {
   return { ok: true, changed: true, added: added.length, removed: removed.length, matches: matches.length };
 }
 
+// ---------- rappel du matin : les absences du jour, annoncées la veille (ou avant) ----------
+export const MORNING_FROM = '07:00', MORNING_TO = '08:30';
+/** Une fois par jour de cours, à partir de 7 h : rappelle les absences de la zone « Aujourd'hui » dont tu n'as pas déjà été prévenu aujourd'hui (celles annoncées le jour même ont leur propre notification). */
+export async function morningReminder({ at = Date.now(), force = false } = {}) {
+  const b = brussels(at), cfg = settings();
+  if (!force && (!cfg.enabled || !isSchoolDay(b.date) || b.hm < MORNING_FROM || b.hm >= MORNING_TO || getSetting('absences_morning_date', '') === b.date)) return { sent: false, why: 'hors plage ou déjà fait' };
+  if (Number(getSetting('absences_last_ok', '0')) < at - 30 * 60_000) return { sent: false, why: 'lecture récente indisponible' }; // le tableau n'a pas pu être relu : on réessaie au prochain passage
+  const snap = db.prepare('SELECT matches FROM absence_snaps ORDER BY at DESC LIMIT 1').get();
+  const todays = parse(snap?.matches, []).filter((m) => /aujourd/.test(fold(m.section || '')));
+  const already = new Set(db.prepare("SELECT key,at FROM absence_alerts WHERE kind='new'").all().filter((a) => brussels(a.at).date === b.date).map((a) => a.key));
+  const list = todays.filter((m) => !already.has(m.key));
+  if (!force) setSetting('absences_morning_date', b.date);
+  if (!list.length) return { sent: false, why: 'rien à rappeler', total: todays.length };
+  const lineOf = (m) => m.line + (m.conseq?.length ? ` (${m.conseq.join(', ')})` : '');
+  const res = await notifyAdmins({ title: list.length === 1 ? `Aujourd’hui · ${cfg.klass}` : `Aujourd’hui · ${cfg.klass} (${list.length} absences)`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag: 'abs-morning', url: URL_ALERTS }, { ttl: 3600 });
+  return { ...res, devices: res.sent, sent: true, count: list.length };
+}
+
 // ---------- minuterie : 1 lecture / 15 min dans la plage utile ----------
 export function startAbsencesSweep() {
-  const tick = async () => { try { if (settings().enabled && inWindow()) await checkNow(); } catch (e) { console.error('[absences]', e.message); } };
+  const tick = async () => { try { if (settings().enabled && inWindow()) { await checkNow(); await morningReminder(); } } catch (e) { console.error('[absences]', e.message); } };
   setTimeout(tick, 120_000).unref(); return setInterval(tick, 15 * 60_000).unref();
 }
 

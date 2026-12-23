@@ -118,3 +118,31 @@ test('API : réservée à l’administrateur, lecture, marquer comme lu, réglag
   assert.equal((await api('PUT', '/api/absences/settings', { klass: '???' })).status, 400);
   const ok = await api('PUT', '/api/absences/settings', { klass: '6B2', enabled: false }); assert.equal(ok.status, 200); assert.equal(ok.body.klass, '6B2'); assert.equal(ok.body.enabled, false);
 });
+
+test('rappel du matin : seulement les absences du jour dont on n’a pas déjà été prévenu aujourd’hui, une fois par jour, après 7 h', async () => {
+  const P = await import('../server/push.js'); reset();
+  const out = []; P.setSender(async (sub, body) => { out.push(JSON.parse(body)); });
+  const admin = DB.db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()?.id || (() => { DB.db.prepare("INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES('adm','a@x.fr','A','admin','x',?)").run(Date.now()); return 'adm'; })();
+  DB.db.prepare("INSERT INTO push_subs(id,user_id,endpoint,p256dh,auth,label,created_at) VALUES('s1',?,'https://push.test/1','k','a','Tél',?)").run(admin, Date.now());
+  DB.setSetting('absences_on', '1');
+  const at = Date.parse('2026-12-18T07:10:00+01:00'), before7 = Date.parse('2026-12-18T06:45:00+01:00'); // vendredi 18/12, jour de cours
+  const m = (section, line, conseq = []) => ({ section, line, ctx: [line], conseq, key: line.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() });
+  const snap = (matches) => DB.db.prepare('INSERT INTO absence_snaps(id,at,hash,text,matches,html) VALUES(?,?,?,?,?,?)').run(`sn${Math.random()}`, at - 600_000, `h${Math.random()}`, '', JSON.stringify(matches), '');
+  const fresh = () => DB.setSetting('absences_last_ok', String(at - 60_000));
+  DB.setSetting('absences_last_ok', '0'); DB.setSetting('absences_morning_date', '');
+  snap([m('Aujourd’hui', '5A6 M. Dupont période 3 RA'), m('Aujourd’hui', '5A6 Mme Martin étude'), m('Jours suivants', '5A6 M. Leroy demain AT')]);
+  assert.equal((await A.morningReminder({ at: before7 })).sent, false, 'avant 7 h');
+  assert.equal((await A.morningReminder({ at })).why, 'lecture récente indisponible', 'tableau non relu récemment : on attend');
+  fresh();
+  // une des deux absences d'aujourd'hui a déjà été annoncée aujourd'hui (alerte « new » de ce jour) : pas de doublon
+  DB.db.prepare("INSERT INTO absence_alerts(id,at,kind,section,text,ctx,key,seen) VALUES('al1',?,'new','Aujourd’hui','5A6 Mme Martin étude',NULL,?,0)").run(at - 3_600_000, m('', '5A6 Mme Martin étude').key);
+  const r = await A.morningReminder({ at }); assert.equal(r.sent, true, JSON.stringify(r)); assert.equal(r.count, 1);
+  assert.equal(out.length, 1); assert.match(out[0].title, /Aujourd’hui/); assert.match(out[0].body, /Dupont/); assert.match(out[0].body, /RA/); assert.ok(!/Martin|Leroy/.test(out[0].body), 'ni le doublon, ni « jours suivants »');
+  assert.equal((await A.morningReminder({ at: at + 600_000 })).sent, false, 'une seule fois par jour');
+  // week-end ou congé : rien
+  assert.equal((await A.morningReminder({ at: Date.parse('2026-12-19T07:10:00+01:00') })).sent, false);
+  assert.equal((await A.morningReminder({ at: Date.parse('2026-12-23T07:10:00+01:00') })).sent, false, 'congés d’hiver');
+  // jour sans rien à rappeler : pas de notification
+  DB.setSetting('absences_morning_date', ''); DB.db.exec('DELETE FROM absence_snaps'); snap([m('Jours suivants', '5A6 demain')]); fresh();
+  assert.equal((await A.morningReminder({ at })).why, 'rien à rappeler'); assert.equal(out.length, 1);
+});
