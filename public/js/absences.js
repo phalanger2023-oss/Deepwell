@@ -67,8 +67,20 @@ export async function openAbsences(onChange = () => {}) {
     const sets = h('details', { class: 'abs-sets' }, h('summary', {}, 'Réglages'),
       h('label', {}, 'Adresse de la page', url), h('label', {}, 'Classe (plusieurs : 5A6, 6B2)', klass), h('label', { class: 'abs-check' }, on, ' Lecture automatique'),
       h('div', { class: 'row-end' }, h('button', { class: 'btn', onclick: async () => { try { const r = await api.put('/api/absences/settings', { url: url.value, klass: klass.value, enabled: on.checked }); Object.assign(d, r); toast('Réglages enregistrés'); await reload(); } catch (x) { toast(x.message, 'error'); } } }, 'Enregistrer')));
+    const hist = h('details', { class: 'abs-hist' }, h('summary', {}, 'Historique de toutes les absences (60 derniers jours)'), h('div', { class: 'muted' }, 'Ouvre pour charger…'));
+    hist.addEventListener('toggle', async () => {
+      if (!hist.open || hist.dataset.ok) return;
+      try {
+        const hi = await api.get('/api/absences/history?days=60'); hist.dataset.ok = '1';
+        const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+        hist.replaceChildren(h('summary', {}, `Historique de toutes les absences (60 derniers jours) · ${hi.total} absence${hi.total > 1 ? 's' : ''}`),
+          hi.total ? h('div', {}, h('h5', {}, 'Par professeur'), hi.profs.map((p) => h('div', { class: 'abs-line' }, `${p.key} : ${p.n} jour${p.n > 1 ? 's' : ''} d’absence${p.mine ? ` (dont ${p.mine} avec ta classe)` : ''}`)),
+            h('h5', {}, 'Jour par jour'), hi.days.map((x) => h('div', { class: 'abs-section' }, h('b', {}, `${fmt(x.day)} (${x.list.length})`), x.list.map((l) => h('div', { class: `abs-line ${l.mine ? 'mine' : ''}` }, l.line)))))
+            : h('div', { class: 'muted' }, 'Rien d’enregistré pour l’instant : l’historique se remplit à chaque lecture de la page de l’école.'));
+      } catch (e) { toast(e.message || 'Historique indisponible', 'error'); }
+    });
     body.replaceChildren(status, actions, pushBox(), h('h4', {}, 'Alertes'), h('div', { class: 'abs-list' }, list), h('h4', {}, 'La page de l’école en ce moment'), h('div', { class: 'abs-now' }, cur,
-      h('div', { class: 'muted abs-hint' }, 'Les lignes qui mentionnent ta classe sont surlignées.')), sets);
+      h('div', { class: 'muted abs-hint' }, 'Les lignes qui mentionnent ta classe sont surlignées.')), hist, sets);
   };
   async function reload(read = false) {
     try { d = await api.get('/api/absences'); } catch (e) { toast(e.message, 'error'); }

@@ -165,4 +165,9 @@ test('statistiques de l’école : un professeur absent un jour = une absence, m
   const anon = await fetch(base + '/api/stats/absences', { headers: { 'x-dw': '1' } }); assert.ok([401, 403].includes(anon.status));
   const st2 = await api('GET', '/api/stats/absences?days=30&tz=0'); assert.equal(st2.status, 200, JSON.stringify(st2.body));
   assert.equal(st2.body.kpis.total, 3); assert.equal(st2.body.kpis.record.n, 3); assert.equal(st2.body.profs[0].name, 'm dupont'); assert.equal(st2.body.labels.length, 30);
+  // historique : toutes les absences, jour par jour et par professeur ; réservé à l'administrateur
+  assert.equal((await fetch(base + '/api/absences/history', { headers: { 'x-dw': '1' } })).status, 401);
+  const hi = await api('GET', '/api/absences/history?days=30'); assert.equal(hi.status, 200, JSON.stringify(hi.body));
+  assert.equal(hi.body.total, 3); assert.equal(hi.body.days.length, 1); assert.equal(hi.body.days[0].list.length, 3);
+  assert.equal(hi.body.profs[0].key, 'm dupont'); assert.equal(hi.body.profs[0].n, 1); assert.ok(hi.body.profs.some((x) => x.mine === 1));
 });

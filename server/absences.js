@@ -239,6 +239,19 @@ absencesRouter.get('/', (req, res) => {
     alerts: db.prepare('SELECT id,at,kind,section,text,ctx,seen FROM absence_alerts ORDER BY at DESC LIMIT 60').all().map((a) => ({ ...a, ctx: parse(a.ctx, null) })),
   });
 });
+/** Historique : toutes les absences de profs enregistrées (un prof absent un jour = une ligne), par jour, plus le total par prof. */
+export function absenceHistory(days = 60, at = now()) {
+  const from = brussels(at - days * 86400_000).date;
+  const rows = db.prepare('SELECT day, key, line, mine FROM absence_days WHERE day>=? ORDER BY day DESC, first_at').all(from);
+  const byDay = new Map(), byProf = new Map();
+  for (const r of rows) {
+    if (!byDay.has(r.day)) byDay.set(r.day, []);
+    byDay.get(r.day).push({ key: r.key, line: r.line, mine: !!r.mine });
+    const e = byProf.get(r.key) || { key: r.key, n: 0, mine: 0, last: r.day }; e.n++; e.mine += r.mine ? 1 : 0; byProf.set(r.key, e);
+  }
+  return { since: from, total: rows.length, days: [...byDay].map(([day, list]) => ({ day, list })), profs: [...byProf.values()].sort((x, y) => y.n - x.n || x.key.localeCompare(y.key)) };
+}
+absencesRouter.get('/history', (req, res) => res.json(absenceHistory(Math.max(7, Math.min(365, Number(req.query.days) || 60)))));
 absencesRouter.get('/stats', (req, res) => res.json(absenceStats(Math.max(7, Math.min(365, Number(req.query.days) || 60)))));
 absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow({ notify: false })); } catch (e) { next(e); } });
 absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); res.json({ ok: true }); });
