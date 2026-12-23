@@ -5,7 +5,6 @@
  * Catégories : nouveautes, ameliorations, corrections. `date` : AAAA-MM-JJ (null si non renseignée).
  */
 export const RELEASES = [
-      'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est maintenant dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant de l’application ajoutés au manifeste.',
   {
     version: '3.2.2', date: '2026-12-23',
     nouveautes: [
@@ -22,7 +21,9 @@ export const RELEASES = [
     ameliorations: [
       'Les classes insérées avec « // » (Neutra, Thaumiel…) passent de l’ovale à contour à un petit rectangle arrondi, sans contour, plus sobre.',
     ],
-    corrections: [],
+    corrections: [
+      'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant ajoutés au manifeste.',
+    ],
   },
   {
     version: '3.2.1', date: '2026-12-18',
