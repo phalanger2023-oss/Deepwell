@@ -436,6 +436,22 @@ pagesRouter.post('/icons/collection', requireAuth, (req, res) => {
   db.prepare('INSERT INTO custom_icons(id,owner_id,url,name,created_at) VALUES(?,?,?,?,?)').run(id, req.user.id, url, name, now());
   res.json({ id, url, name });
 });
+pagesRouter.patch('/icons/collection/:iid', requireAuth, (req, res) => {
+  const name = str(req.body?.name, 200) || '';
+  if (!name.trim()) return res.status(400).json({ error: 'Le nom ne peut pas être vide' });
+  const r = db.prepare('UPDATE custom_icons SET name=? WHERE id=? AND owner_id=?').run(name.trim(), req.params.iid, req.user.id);
+  if (!r.changes) return res.status(404).json({ error: 'Icône introuvable' });
+  res.json({ ok: true, name: name.trim() });
+});
+/** Icônes vectorielles DeepWell réellement utilisées par les pages de l'utilisateur (avec leur couleur la plus fréquente). */
+pagesRouter.get('/icons/used', requireAuth, (req, res) => {
+  const by = new Map();
+  for (const r of db.prepare("SELECT icon, COUNT(*) n FROM pages WHERE owner_id=? AND icon LIKE 'lucide:%' GROUP BY icon").all(req.user.id)) {
+    const [, name, color] = r.icon.split(':'); if (!/^[a-z0-9-]+$/.test(name || '')) continue;
+    const e = by.get(name) || { name, count: 0, colors: {} }; e.count += r.n; if (color) e.colors[color] = (e.colors[color] || 0) + r.n; by.set(name, e);
+  }
+  res.json([...by.values()].map((e) => ({ name: e.name, count: e.count, color: Object.entries(e.colors).sort((a, b) => b[1] - a[1])[0]?.[0] || null })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)));
+});
 pagesRouter.delete('/icons/collection/:iid', requireAuth, (req, res) => {
   db.prepare('DELETE FROM custom_icons WHERE id=? AND owner_id=?').run(req.params.iid, req.user.id);
   res.json({ ok: true });

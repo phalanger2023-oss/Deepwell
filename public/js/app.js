@@ -1349,7 +1349,7 @@ async function showReleases() {
 // ================= réglages =================
 /** Réglages : catégories → sous-catégories. Les catégories « réservées » (administrateur) regroupent tout le pouvoir de gestion de l'instance. */
 const SETTINGS = [
-  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
+  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['icons', 'Icônes'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
   { key: 'data', label: 'Données', icon: 'database', tabs: [['drive', 'Google Drive'], ['import', 'Import Notion']] },
   { key: 'admin', label: 'Administration', icon: 'shield', admin: true, tabs: [['users', 'Utilisateurs'], ['activity', 'Connexions et suivi'], ['reports', 'Signalements'], ['backup', 'Sauvegardes'], ['stats', 'Statistiques'], ['deploy', 'Mises à jour'], ['server', 'Serveur']] },
   { key: 'developer', label: 'Développeur', icon: 'code', admin: true, tabs: [['dev', 'Options développeur']] },
@@ -1367,6 +1367,7 @@ async function showSettings(tab) {
     h('div', { class: 'tabs cats' }, cats.map((c) => h('a', { href: `#/settings/${c.tabs[0][0]}`, class: c.key === cat.key ? 'on' : '' }, vi(c.icon, 15), c.label, c.admin ? h('span', { class: 'rel-tag' }, 'réservé') : null))),
     cat.tabs.length > 1 ? h('div', { class: 'tabs subs' }, cat.tabs.map(([k, l]) => h('a', { href: `#/settings/${k}`, class: k === tab ? 'on' : '' }, l))) : null, panel)));
   const fn = { bug: tabBug, reports: tabReports, profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,
+    icons: async (p) => (await import('./iconsui.js')).tabIcons(p, { section }),
     server: async (p) => (await import('./serverstatus.js')).tabServer(p, { section }),
     stats: async (p) => (await import('./statsui.js')).tabStats(p, { section }), deploy: async (p) => (await import('./deployui.js')).tabDeploy(p, { section }), pi: async (p) => (await import('./pigame.js')).tabPi(p, { section, dev: S.me.role === 'admin' && S.settings.dev_mode === '1' }) }[tab] || tabProfile;
   if (ADMIN_TABS.includes(tab) && !isAdmin) return panel.append(h('p', {}, 'Réservé aux administrateurs.'));
