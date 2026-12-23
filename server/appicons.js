@@ -29,7 +29,7 @@ export function appIconPublic(app) {
     res.type('application/manifest+json').set('Cache-Control', 'no-cache').json({
       name, short_name: name.slice(0, 12), description: 'Pages, notes et bases de données auto-hébergées', lang: 'fr', id: '/', start_url: '/', scope: '/', display: 'standalone', display_override: ['standalone'], orientation: 'any', categories: ['productivity', 'education'],
       shortcuts: [{ name: 'Absences des professeurs', short_name: 'Absences', url: '/#/absences' }, { name: 'Réglages', short_name: 'Réglages', url: '/#/settings' }],
-      background_color: accent, theme_color: accent,
+      background_color: '#000000', theme_color: '#000000',
       icons: [{ src: `/app-icon-192.png${v}`, sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: `/app-icon-512.png${v}`, sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: `/app-icon-maskable-512.png${v}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
     });
   });

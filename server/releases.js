@@ -22,7 +22,7 @@ export const RELEASES = [
       'Les classes insérées avec « // » (Neutra, Thaumiel…) passent de l’ovale à contour à un petit rectangle arrondi, sans contour, plus sobre.',
     ],
     corrections: [
-      'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant ajoutés au manifeste.',
+      'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant ajoutés au manifeste ; barre de navigation et fond de l’app Android en noir profond (plus de fond orange).',
     ],
   },
   {
