@@ -22,7 +22,7 @@ import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
 import { setClassAuto } from './dwclasses.js';
 import { syncPrefs, stopPrefSync } from './prefsync.js';
 import { consoleUpdate } from './consoleupdate.js';
-import { absencesBadge, openAbsences } from './absences.js';
+import { openAbsences } from './absences.js';
 import { syncAppIcons } from './appicons.js';
 import { startWebMentions } from './webmention.js';
 
@@ -184,9 +184,9 @@ async function startShell(publicOnly) {
     let lastAbs = 0;
     const checkAbs = async (first) => {
       if (Date.now() - lastAbs < 10 * 60_000) return; lastAbs = Date.now();
-      const b = await absencesBadge(); const more = b.unseen > (S.absUnseen || 0);
+      let b; try { b = await api.get('/api/push/inbox?limit=0'); } catch { return; } const more = b.unseen > (S.absUnseen || 0);
       S.absUnseen = b.unseen; S.absProblem = b.problem; drawSidebar();
-      if (b.unseen && (first || more)) toast(`🔔 Absences : ${b.unseen} nouveauté${b.unseen > 1 ? 's' : ''} pour ta classe`);
+      if (b.unseen && (first || more)) toast(`🔔 ${b.unseen} notification${b.unseen > 1 ? 's' : ''} non lue${b.unseen > 1 ? 's' : ''}`);
       else if (b.problem && first) toast('⚠️ Absences : la lecture de la page de l’école ne fonctionne plus', 'error');
     };
     setTimeout(() => syncAppIcons({ favicon: S.settings.favicon, accent: S.settings.accent }), 2500); // icônes de l'application = icône du site (réglages)
@@ -221,7 +221,8 @@ async function route() {
   }
   if (!S.me) return renderAuth(await api.get('/api/auth/me'));
   if (parts[0] === 'page' && parts[1]) return showPage(parts[1]);
-  if (parts[0] === 'absences') { history.replaceState(null, '', '#/'); route(); openAbsences((n) => { S.absUnseen = n; drawSidebar(); }); return; } // lien d'une notification
+  if (parts[0] === 'absences') { history.replaceState(null, '', '#/'); route(); openAbsences(refreshBell); return; } // lien d'une notification
+  if (parts[0] === 'notifications') return (await import('./notifs.js')).showNotifications({ S, mainEl, topbar, drawSidebar, h, api });
   if (parts[0] === 'settings') return showSettings(parts[1] || 'profile');
   if (parts[0] === 'trash') return showTrash();
   if (parts[0] === 'releases') return showReleases();
@@ -398,7 +399,7 @@ function drawSidebar() {
       return sOrder.map((k) => { const nodes = groups[k] && [groups[k]].flat(2).filter(Boolean); if (!nodes?.length) return null; const g = h('div', { class: 'sb-group' }, nodes); return sbDraggable(g, 'sections', k, sOrder, true); });
     })(),
     h('div', { class: 'sb-foot' },
-      S.me?.role === 'admin' && !S.token ? h('button', { class: `si-btn ico abs-bell ${S.absProblem ? 'bad' : ''}`, title: S.absUnseen ? `Absences : ${S.absUnseen} nouveauté(s)` : 'Absences des professeurs', 'aria-label': 'Absences des professeurs', onclick: () => openAbsences((n) => { S.absUnseen = n; drawSidebar(); }) }, vi(S.absUnseen ? 'bell-ring' : 'bell', 15), S.absUnseen ? h('span', { class: 'abs-badge' }, S.absUnseen > 9 ? '9+' : S.absUnseen) : null) : null,
+      S.me?.role === 'admin' && !S.token ? h('button', { class: `si-btn ico abs-bell ${S.absProblem ? 'bad' : ''}`, title: S.absUnseen ? `Notifications : ${S.absUnseen} non lue(s)` : 'Notifications', 'aria-label': 'Notifications', onclick: () => { document.body.classList.remove('sidebar-open'); location.hash = '#/notifications'; } }, vi(S.absUnseen ? 'bell-ring' : 'bell', 15), S.absUnseen ? h('span', { class: 'abs-badge' }, S.absUnseen > 9 ? '9+' : S.absUnseen) : null) : null,
       h('button', { class: 'si-btn ico mob-only', title: 'Console (équivalent de Ctrl+Alt+K)', 'aria-label': 'Console', onclick: () => { document.body.classList.remove('sidebar-open'); window.__amplToggle?.(); } }, vi('terminal', 15)),
       h('a', { href: '#/trash', class: 'si-btn ico', title: 'Corbeille', 'aria-label': 'Corbeille' }, vi('trash-2', 15)),
       h('a', { href: '#/settings', class: 'si-btn ico', title: 'Réglages', 'aria-label': 'Réglages' }, vi('settings', 15)),
@@ -525,9 +526,11 @@ window.consoleExt = (cmd, arg, say) => {
   const on = sessionStorage.getItem('dw_show_codes') !== '1'; sessionStorage.setItem('dw_show_codes', on ? '1' : '0');
   say(on ? 'codes : « Afficher le code » ajouté au clic droit des pages verrouillées (cette session)' : 'codes : option retirée'); return true;
 };
+/** Recompte les notifications non lues (pastille de la cloche). */
+async function refreshBell() { try { const b = await api.get('/api/push/inbox?limit=0'); S.absUnseen = b.unseen; S.absProblem = b.problem; drawSidebar(); } catch { /* hors ligne : la pastille se corrigera */ } }
 async function absencesCommand(arg, say) {
   const word = String(arg || '').trim();
-  if (/^(fen[eê]tre|popup|modal)$/i.test(word)) { openAbsences((n) => { S.absUnseen = n; drawSidebar(); }); return say('Absences des professeurs : fenêtre ouverte.'); }
+  if (/^(fen[eê]tre|popup|modal)$/i.test(word)) { openAbsences(refreshBell); return say('Absences des professeurs : fenêtre ouverte.'); }
   const p = S.current; if (!p || p.kind === 'database') return say('Ouvre d’abord la page à transformer (pas une base de données), ou tape « /absences fenetre ».', '#e08f8f');
   try {
     if (/^(off|non|retirer|stop)$/i.test(word)) { await api.post(`/api/absences/page/${p.id}/disable`); say('Page des absences retirée de cette page.'); return showPage(p.id); }
@@ -823,7 +826,7 @@ async function showPage(id) {
   }
   if (!S.token && S.me?.role === 'admin' && page.props?.dw_absences?.enabled && page.kind !== 'database') { // page « Absences des professeurs » (commande « /absences »)
     const absHost = h('div', { class: 'abs-host' }); parts[1].append(absHost);
-    import('./absences.js').then((m) => m.mountAbsencesPage(absHost, page, { onChange: (n) => { S.absUnseen = n; drawSidebar(); } })).catch(() => {});
+    import('./absences.js').then((m) => m.mountAbsencesPage(absHost, page, { onChange: refreshBell })).catch(() => {});
   }
   let schoolPanel = null;
   if (!S.token && S.me && page.kind !== 'database' && page.kind !== 'template' && (data.parentSchema || crumbs.slice(-5).some((c) => c.kind === 'database'))) {

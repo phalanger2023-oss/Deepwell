@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS push_subs(
   endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, last_ok INTEGER, fails INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs(user_id);
+CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tag TEXT, url TEXT NOT NULL DEFAULT '/', seen INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, at);
 CREATE TABLE IF NOT EXISTS push_held(id TEXT PRIMARY KEY, user_ids TEXT NOT NULL, payload TEXT NOT NULL, opts TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL);
 `);
 
@@ -47,15 +49,29 @@ export async function releaseHeld() {
   const rows = db.prepare('SELECT * FROM push_held ORDER BY at').all(); if (!rows.length) return 0;
   db.prepare('DELETE FROM push_held').run();
   const last = new Map(); for (const r of rows) { const p = JSON.parse(r.payload); last.set(p.tag || r.id, r); }
-  for (const r of last.values()) { const o = JSON.parse(r.opts); await notifyUsers(JSON.parse(r.user_ids), JSON.parse(r.payload), { ...o, bypassQuiet: true, ttl: Math.min(o.ttl || 3600, 6 * 3600) }); }
+  for (const r of last.values()) { const o = JSON.parse(r.opts); await notifyUsers(JSON.parse(r.user_ids), JSON.parse(r.payload), { ...o, bypassQuiet: true, record: false, ttl: Math.min(o.ttl || 3600, 6 * 3600) }); }
   return last.size;
 }
 export const startPushRelease = () => { const t = setInterval(() => releaseHeld().catch((e) => console.error('[push/retenues]', e.message)), 60_000); t.unref(); return t; };
 
 /** Envoie une notification à tous les appareils d'une liste d'utilisateurs. payload : { title, body, tag, url }. Renvoie { sent, removed, failed }. */
-export async function notifyUsers(userIds, payload, { ttl = 6 * 3600, urgency = 'high', bypassQuiet = false } = {}) {
+const KEEP_INBOX = 200, KEEP_DAYS = 90;
+/** Garde la notification dans la boîte (page « Notifications », cloche) : un message envoyé aux appareils y figure toujours, même sans appareil enregistré. */
+function record(userIds, payload) {
+  if (payload.tag === 'dw-test') return;
+  const at = now(), ins = db.prepare('INSERT INTO notifications(id,user_id,at,title,body,tag,url) VALUES(?,?,?,?,?,?,?)');
+  for (const u of userIds) {
+    ins.run(uid(), u, at, String(payload.title || 'DeepWell').slice(0, 120), String(payload.body || '').slice(0, 600), payload.tag || null, String(payload.url || '/').slice(0, 300));
+    db.prepare('DELETE FROM notifications WHERE user_id=? AND (at<? OR id NOT IN (SELECT id FROM notifications WHERE user_id=? ORDER BY at DESC LIMIT ?))').run(u, at - KEEP_DAYS * 86400_000, u, KEEP_INBOX);
+  }
+}
+/** Marque comme lues les notifications dont l'étiquette commence par `prefix` (ex. « abs- » quand on ouvre les absences). */
+export const markInboxSeen = (prefix, userId = null) => db.prepare(`UPDATE notifications SET seen=1 WHERE seen=0 AND tag LIKE ? ${userId ? 'AND user_id=?' : ''}`).run(...[prefix + '%', userId].filter((x) => x != null));
+export async function notifyUsers(userIds, payload, { ttl = 6 * 3600, urgency = 'high', bypassQuiet = false, record: rec = true } = {}) {
+  const record_off = !rec;
   const out = { sent: 0, removed: 0, failed: 0 };
   if (!userIds.length) return out;
+  if (!record_off) record(userIds, payload);
   if (!bypassQuiet && await isQuiet()) { // nuit d'un jour de cours : on garde pour 7 h
     db.prepare('INSERT INTO push_held(id,user_ids,payload,opts,at) VALUES(?,?,?,?,?)').run(uid(), JSON.stringify(userIds), JSON.stringify(payload), JSON.stringify({ ttl, urgency }), now());
     return { ...out, held: 1 };
@@ -98,6 +114,18 @@ pushRouter.post('/unsubscribe', (req, res) => {
   db.prepare('DELETE FROM push_subs WHERE user_id=? AND (endpoint=? OR id=?)').run(req.user.id, ep, id);
   res.json({ ok: true, devices: devicesOf(req.user.id) });
 });
+/** Boîte de notifications (cloche) : liste, nombre de non lues (`?limit=0` pour le seul nombre), marquer comme lu, vider. */
+pushRouter.get('/inbox', (req, res) => {
+  const limit = Math.max(0, Math.min(200, req.query.limit === undefined ? 100 : Number(req.query.limit) || 0));
+  const unseen = db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND seen=0').get(req.user.id).n;
+  res.json({ unseen, problem: getSetting('absences_problem', '0') === '1', items: limit ? db.prepare('SELECT id,at,title,body,tag,url,seen FROM notifications WHERE user_id=? ORDER BY at DESC LIMIT ?').all(req.user.id, limit) : [] });
+});
+pushRouter.post('/inbox/seen', (req, res) => {
+  const id = String(req.body?.id || '');
+  db.prepare(`UPDATE notifications SET seen=1 WHERE user_id=?${id ? ' AND id=?' : ''}`).run(...(id ? [req.user.id, id] : [req.user.id]));
+  res.json({ ok: true, unseen: db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND seen=0').get(req.user.id).n });
+});
+pushRouter.delete('/inbox', (req, res) => { db.prepare('DELETE FROM notifications WHERE user_id=?').run(req.user.id); res.json({ ok: true }); });
 /** Notification d'essai vers TES appareils. */
 pushRouter.post('/test', async (req, res, next) => {
   try {

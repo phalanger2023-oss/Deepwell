@@ -6,10 +6,10 @@ with sync_playwright() as pw:
     br = pw.chromium.launch(); ctx = br.new_context(viewport={'width': 1100, 'height': 900}); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pid = setup(pg); r = pg.request
     # normale : pas de tableau
-    pg.goto(B + '/#/' + pid); pg.wait_for_selector('.editor, .page', timeout=8000); pg.wait_for_timeout(500)
+    pg.goto(B + '/#/page/' + pid); pg.wait_for_selector('.editor, .page', timeout=8000); pg.wait_for_timeout(500)
     assert pg.locator('.abs-page').count() == 0
     assert r.post(B + f'/api/absences/page/{pid}/enable', headers=H, data='{}').ok
-    pg.goto(B + '/#/' + pid); pg.reload(); pg.wait_for_selector('.abs-page .abs-status', timeout=8000)
+    pg.goto(B + '/#/page/' + pid); pg.reload(); pg.wait_for_selector('.abs-page .abs-status', timeout=8000)
     assert pg.locator('.abs-page', has_text='Historique de toutes les absences').count() == 1
     assert pg.locator('.abs-page', has_text='Alertes').count() == 1
     pg.locator('.abs-hist summary').click(); pg.wait_for_selector('.abs-hist:has-text("Rien d’enregistré"), .abs-hist:has-text("Par professeur")', timeout=5000)

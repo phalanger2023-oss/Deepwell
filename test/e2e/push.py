@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     assert not r.get(B + '/api/appicons').json()['sig'] and r.get(B + '/app-icon-192.png').body() == base_icon
     # --- bouton d'activation (service de push simulé) ---
     pg2 = ctx.new_page(); pg2.on('pageerror', lambda e: errs.append(str(e))); pg2.add_init_script(STUB)
-    pg2.goto(B + '/'); pg2.wait_for_selector('.abs-bell', timeout=8000); pg2.click('.abs-bell'); pg2.wait_for_selector('.abs-push')
+    pg2.goto(B + '/'); pg2.wait_for_selector('.abs-bell', timeout=8000); pg2.evaluate("window.consoleExt('/absences','fenetre',()=>{})"); pg2.wait_for_selector('.abs-push')
     pg2.wait_for_selector('text=Pas encore activées')
     pg2.click('button:has-text("Activer sur cet appareil")'); pg2.wait_for_selector('.abs-status:has-text("✅")', timeout=5000)
     devs = r.get(B + '/api/push').json()['devices']; assert len(devs) == 1 and 'Chrome' in devs[0]['label'], devs

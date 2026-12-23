@@ -130,6 +130,11 @@ test('heures calmes : rien avant 7 h un jour de cours (retenu puis envoyé à 7 
     P.setClock(() => at('2026-12-18T07:00:00+01:00')); assert.equal(await P.isQuiet(), false);
     assert.equal(await P.releaseHeld(), 1, 'une seule notification par sujet'); assert.ok(nOf('Disque (2)') >= 1); assert.equal(nOf('Disque'), 0);
     assert.equal(await P.releaseHeld(), 0);
+    // boîte de notifications (cloche) : une ligne par message à sa création (retenu ou non), pas de doublon à l'envoi différé, l'essai n'y figure pas
+    const inbox = (tag) => DB.db.prepare('SELECT * FROM notifications WHERE user_id=? AND tag=?').all(admin, tag);
+    assert.equal(inbox('srv-disk').length, 2, 'les deux messages retenus sont dans la boîte, une seule fois chacun'); assert.equal(inbox('abs-new').length >= 1, true);
+    await P.notifyUsers([admin], { title: 'Essai', body: 'x', tag: 'dw-test', url: '/' }, { bypassQuiet: true }); assert.equal(inbox('dw-test').length, 0);
+    assert.equal(inbox('srv-disk')[0].url, '/'); P.markInboxSeen('srv-', admin); assert.equal(inbox('srv-disk').every((n) => n.seen === 1), true); assert.equal(inbox('abs-new').every((n) => n.seen === 0), true);
     P.setClock(() => at('2026-12-19T03:30:00+01:00')); assert.equal(await P.isQuiet(), false, 'samedi');
     P.setClock(() => at('2026-12-23T03:30:00+01:00')); assert.equal(await P.isQuiet(), false, 'congés d’hiver');
     P.setClock(() => at('2026-12-18T22:30:00+01:00')); assert.equal(await P.isQuiet(), false, 'le soir');

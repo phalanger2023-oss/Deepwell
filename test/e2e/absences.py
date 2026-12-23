@@ -12,11 +12,12 @@ with sync_playwright() as pw:
     con.execute('INSERT INTO absence_snaps(id,at,hash,text,matches,html) VALUES(?,?,?,?,?,?)', ('s1', now, 'h1', text, '[]', ''))
     ctx = json.dumps({'lines': ['5A6 | M. Dupont | 10h05-12h | RA'], 'conseq': ['RA']})
     con.execute('INSERT INTO absence_alerts(id,at,kind,section,text,ctx,key,seen) VALUES(?,?,?,?,?,?,?,0)', ('a1', now, 'new', 'Aujourd’hui', '5A6 | M. Dupont | 10h05-12h | RA', ctx, 'k1'))
+    con.execute("INSERT INTO notifications(id,user_id,at,title,body,tag,url,seen) VALUES('n1',(SELECT id FROM users LIMIT 1),?,?,?,?,?,0)", (now, 'Absence · 5A6', '5A6 | M. Dupont | 10h05-12h | RA', 'abs-new', '/#/absences'))
     con.commit(); con.close()
     pg.goto(B + '/'); pg.wait_for_selector('.abs-bell', timeout=8000)
     pg.wait_for_function("document.querySelector('.abs-badge')?.textContent === '1'", timeout=5000)           # pastille « 1 »
-    assert pg.is_visible('text=Absences : 1 nouveauté'), 'message à l’ouverture'
-    pg.click('.abs-bell'); pg.wait_for_selector('.abs')
+    assert pg.is_visible('text=1 notification non lue'), 'message à l’ouverture'
+    pg.evaluate("window.consoleExt('/absences','fenetre',()=>{})"); pg.wait_for_selector('.abs')
     t = pg.inner_text('.abs')
     assert 'Dupont' in t and 'RA' in t and 'Aujourd’hui' in t, t
     assert pg.locator('.abs-alert.fresh').count() == 1, 'alerte nouvelle surlignée'
@@ -25,10 +26,10 @@ with sync_playwright() as pw:
     pg.wait_for_function("!document.querySelector('.abs-badge')", timeout=4000)                               # pastille retirée : lu
     pg.screenshot(path='/tmp/abs_modal.png')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
-    pg.click('.abs-bell'); pg.wait_for_selector('.abs'); assert pg.locator('.abs-alert.fresh').count() == 0, 'deuxième ouverture : déjà lu'
+    pg.evaluate("window.consoleExt('/absences','fenetre',()=>{})"); pg.wait_for_selector('.abs'); assert pg.locator('.abs-alert.fresh').count() == 0, 'deuxième ouverture : déjà lu'
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     # réglage invalide refusé par le serveur
-    pg.click('.abs-bell'); pg.wait_for_selector('.abs'); pg.click('.abs-sets summary')
+    pg.evaluate("window.consoleExt('/absences','fenetre',()=>{})"); pg.wait_for_selector('.abs'); pg.click('.abs-sets summary')
     pg.fill('.abs-sets input >> nth=0', 'http://localhost/x'); pg.click('.abs-sets button:has-text("Enregistrer")'); pg.wait_for_timeout(500)
     assert pg.is_visible('text=Adresse non valide'), 'adresse locale refusée'
     pg.keyboard.press('Escape')

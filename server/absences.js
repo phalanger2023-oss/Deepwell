@@ -15,7 +15,7 @@ import { db, uid, now, getSetting, setSetting, parse } from './db.js';
 import { requireAuth, requireAdmin } from './auth.js';
 import { isSchoolDay } from './pcms.js';
 import { accessFor, can } from './access.js';
-import { notifyAdmins } from './push.js';
+import { notifyAdmins, markInboxSeen } from './push.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS absence_snaps(id TEXT PRIMARY KEY, at INTEGER NOT NULL, hash TEXT NOT NULL, text TEXT NOT NULL, matches TEXT NOT NULL DEFAULT '[]', html TEXT NOT NULL DEFAULT '');
@@ -159,15 +159,16 @@ const problem = (msg) => {
   if (n >= 2 && getSetting('absences_problem', '0') !== '1') { setSetting('absences_problem', '1'); const t = `Lecture impossible depuis ${n} essais : ${msg}`; addAlert('problem', t); return t; }
   return null;
 };
-const URL_ALERTS = '/#/absences';
+/** Lien d'une notification d'absence : la page des absences (commande « /absences ») si elle existe, sinon la fenêtre. */
+const alertsUrl = () => { const r = db.prepare("SELECT id FROM pages WHERE props LIKE '%\"dw_absences\"%' AND archived=0 ORDER BY updated_at DESC LIMIT 1").get(); return r ? `/#/page/${r.id}` : '/#/absences'; };
 /** Notifications push (téléphone, Chromebook…) : une par catégorie, jamais bloquantes. */
 async function pushAbsences(klass, { added = [], removed = [], problemText = null } = {}) {
   const lineOf = (m) => m.line + (m.conseq?.length ? ` (${m.conseq.join(', ')})` : '');
-  const many = (title1, titleN, list, tag) => list.length ? notifyAdmins({ title: list.length === 1 ? title1 : `${titleN} (${list.length})`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag, url: URL_ALERTS }, { bypassQuiet: true }) : null; // un changement d'horaire pour ta classe passe même avant 7 h
+  const many = (title1, titleN, list, tag) => list.length ? notifyAdmins({ title: list.length === 1 ? title1 : `${titleN} (${list.length})`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag, url: alertsUrl() }, { bypassQuiet: true }) : null; // un changement d'horaire pour ta classe passe même avant 7 h
   try {
     await many(`Absence · ${klass}`, `Absences · ${klass}`, added, 'abs-new');
     await many(`Absence retirée · ${klass}`, `Absences retirées · ${klass}`, removed, 'abs-removed');
-    if (problemText) await notifyAdmins({ title: 'Absences : lecture impossible', body: problemText, tag: 'abs-problem', url: URL_ALERTS });
+    if (problemText) await notifyAdmins({ title: 'Absences : lecture impossible', body: problemText, tag: 'abs-problem', url: alertsUrl() });
   } catch (e) { console.error('[absences/push]', e.message); }
 }
 
@@ -214,7 +215,7 @@ export async function morningReminder({ at = Date.now(), force = false } = {}) {
   if (!force) setSetting('absences_morning_date', b.date);
   if (!list.length) return { sent: false, why: 'rien à rappeler', total: todays.length };
   const lineOf = (m) => m.line + (m.conseq?.length ? ` (${m.conseq.join(', ')})` : '');
-  const res = await notifyAdmins({ title: list.length === 1 ? `Aujourd’hui · ${cfg.klass}` : `Aujourd’hui · ${cfg.klass} (${list.length} absences)`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag: 'abs-morning', url: URL_ALERTS }, { ttl: 3600 });
+  const res = await notifyAdmins({ title: list.length === 1 ? `Aujourd’hui · ${cfg.klass}` : `Aujourd’hui · ${cfg.klass} (${list.length} absences)`, body: list.slice(0, 4).map(lineOf).join('\n') + (list.length > 4 ? `\n… et ${list.length - 4} autre(s)` : ''), tag: 'abs-morning', url: alertsUrl() }, { ttl: 3600 });
   return { ...res, devices: res.sent, sent: true, count: list.length };
 }
 
@@ -277,7 +278,7 @@ absencesRouter.post('/page/:id/disable', (req, res) => {
 });
 absencesRouter.get('/stats', (req, res) => res.json(absenceStats(Math.max(7, Math.min(365, Number(req.query.days) || 60)))));
 absencesRouter.post('/check', async (req, res, next) => { try { res.json(await checkNow({ notify: false })); } catch (e) { next(e); } });
-absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); res.json({ ok: true }); });
+absencesRouter.post('/seen', (req, res) => { db.prepare('UPDATE absence_alerts SET seen=1 WHERE seen=0').run(); markInboxSeen('abs-', req.user.id); res.json({ ok: true }); });
 absencesRouter.put('/settings', (req, res) => {
   const b = req.body || {};
   if (b.url != null) { const u = String(b.url).trim() ? safeUrl(b.url) : DEFAULT_URL; if (!u) return res.status(400).json({ error: 'Adresse non valide (https://… vers un site public)' }); setSetting('absences_url', u); }
