@@ -27,6 +27,7 @@ import { pcmsRouter, startPcmsSweep } from './pcms.js';
 import { absencesRouter, startAbsencesSweep } from './absences.js';
 import { pushRouter } from './push.js';
 import { appiconsRouter, appIconPublic } from './appicons.js';
+import { censureRouter, migrateCensure, needsMigration } from './censure.js';
 import { pingRouter as latencyRouter, statusRouter, timingMiddleware } from './status.js';
 import { piRouter } from './pi.js';
 import { linkmetaRouter } from './linkmeta.js';
@@ -86,6 +87,7 @@ app.use('/api/pcms', pcmsRouter);
 app.use('/api/absences', absencesRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/appicons', appiconsRouter);
+app.use('/api/censure', censureRouter);
 app.use('/api/activity', pingRouter);
 app.use('/api/admin/activity', activityRouter);
 app.use('/api/admin/status', statusRouter);
@@ -191,6 +193,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const admin = db.prepare("SELECT id FROM users WHERE role='admin'").all().find((u) => hasDrive(u.id));
     if (admin) { await uploadBackupToDrive(admin.id, b.name); pruneBackups(); } // une fois sur Drive, les plus anciennes copies locales peuvent partir
   });
+  (async () => { // anciens REDACTED → zones de censure (une seule fois), avec une sauvegarde juste avant
+    try { if (needsMigration()) await createBackup({ tag: 'avant-censure' }); const n = migrateCensure(); if (n) console.log(`[censure] ${n} zone(s) de censure créée(s) à partir des anciens REDACTED`); }
+    catch (e) { console.error('[censure] conversion impossible :', e.message); }
+  })();
   startJobWorker();
   startGcalSweep(); startPcmsSweep(); startAbsencesSweep();
   localizeRemoteIcons().then((n) => n && console.log(`Icônes Notion rapatriées : ${n}`)).catch(() => {});

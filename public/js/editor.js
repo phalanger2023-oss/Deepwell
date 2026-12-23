@@ -7,7 +7,7 @@ import { h, esc, uuid, safeUrl, ask, askCode, toast, $$, scrollToEl } from './ut
 import { lockText, unlockText, redactedItem } from './redact.js';
 import { DW_CLASSES, classItem } from './dwclasses.js';
 import { equationBlock } from './math.js';
-import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass, endsWithAtom, startsWithAtom } from './richtext.js';
+import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass, endsWithAtom, startsWithAtom, CENSURE_BLANK } from './richtext.js';
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
 import { iconNode, vi, ICON_COLORS, kindIcon, parseIcon, pickIcon } from './icons.js';
 import { popMenu } from './menus.js';
@@ -54,7 +54,7 @@ const SLASH_ITEMS = [
   ['Toggle', 'toggle', 'liste dépliante toggle'], ['Citation', 'quote', 'citation quote'], ['Cadre', 'callout', 'cadre encadré callout info'], ['Code', 'code', 'code bloc'],
   ['Séparateur', 'divider', 'séparateur divider ligne'], ['Image', 'image', 'image photo'], ['Fichier', 'file', 'fichier pièce jointe'], ['Vidéo', 'video', 'vidéo'], ['PDF', 'pdf', 'pdf'], ['Audio', 'audio', 'audio son'],
   ['Marque-page', 'bookmark', 'lien marque-page bookmark'], ['Intégration', 'embed', 'embed intégrer iframe'], ['Tableau', 'table', 'tableau table'], ['2 colonnes', 'column_list2', 'colonnes'], ['3 colonnes', 'column_list3', 'colonnes'],
-  ['Équation', 'equation', 'équation maths'], ['REDACTED (zone vide)', 'redacted_zone', 'redacted expurgé expurger caviardé caviarder censure barre noire zone vide scp'], ['Table des matières', 'table_of_contents', 'sommaire table des matières'], ['Fichiers du chapitre', 'school_files', 'fichiers chapitre drive pièces jointes scolaire'], ['Sous-page', 'child_page', 'page sous-page'], ['π — jeu de mémoire', 'pi_page', 'pi π jeu mémoire décimales'], ['Google Drive', 'drive_file', 'google drive fichier'],
+  ['Équation', 'equation', 'équation maths'], ['Zone de censure', 'redacted_zone', 'censure censuré redacted expurgé expurger caviardé caviarder censure barre noire zone vide scp'], ['Table des matières', 'table_of_contents', 'sommaire table des matières'], ['Fichiers du chapitre', 'school_files', 'fichiers chapitre drive pièces jointes scolaire'], ['Sous-page', 'child_page', 'page sous-page'], ['π — jeu de mémoire', 'pi_page', 'pi π jeu mémoire décimales'], ['Google Drive', 'drive_file', 'google drive fichier'],
   ['Bouton', 'button', 'bouton button action automatisation routine'], ['Graphique', 'chart', 'graphique chart diagramme statistiques'], ['Graphique en courbe', 'chart:line', 'graphique courbe ligne'], ['Graphique en anneau', 'chart:donut', 'graphique anneau camembert pie'],
 ];
 const SLASH_ICONS = { redacted_zone: '█', school_files: '📎', paragraph: 'T', heading_1: 'H1', heading_2: 'H2', heading_3: 'H3', bulleted_list_item: '•', numbered_list_item: '1.', to_do: '☑', toggle: '▸', quote: '▌', callout: '💡', code: '</>', divider: '—', image: '🖼', file: '📎', video: '🎬', pdf: '📄', audio: '🎵', bookmark: '🔖', embed: '🌐', table: '▦', column_list2: '▥', column_list3: '▥', equation: '∑', table_of_contents: '☰', child_page: '📄', drive_file: '△', button: '▶', chart: '📊', 'chart:line': '📈', 'chart:donut': '◔' };
@@ -784,7 +784,13 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   }
   async function applySlash(type) {
     const { el, node } = takeTrigger();
-    if (type === 'redacted_zone') { insertAtom(el, redactedItem('label', null)); return; } // zone sans rien derrière la barre
+    if (type === 'redacted_zone') { // zone de censure : on demande le texte à cacher, puis il est chiffré (lisible par son seul créateur)
+      const sel0 = getSelection(), keep = sel0.rangeCount ? sel0.getRangeAt(0).cloneRange() : null;
+      const text = await ask('Zone de censure', 'Texte à cacher (visible par vous seul, double-clic)'); if (!text || !text.trim()) return;
+      try { const z = await api.post('/api/censure/seal', { text }); focusEl(el); if (keep) { const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(keep); } insertAtom(el, censureItem(z)); }
+      catch (e) { toast(e.message || 'Zone de censure impossible', 'error'); }
+      return;
+    }
     node.content.rich_text = htmlToRt(el);
     const empty = !rtPlain(node.content.rich_text) && TEXT_TYPES.has(node.type);
     const place = (nb, focusSel) => {
@@ -1300,10 +1306,51 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const blk = pl.closest('.block'), n = info(blk?.dataset.id)?.node; if (!n) return;
     e.preventDefault(); blockMenu(blk.querySelector('.handle') || pl, n);
   });
-  // ----- zones REDACTED : double-clic pour voir ; clic droit pour verrouiller avec un code (texte chiffré, voir redact.js) -----
+  // ----- zones de censure : surlignage noir, texte chiffré côté serveur, lisible par son seul créateur (double-clic) -----
+  const censureItem = (z) => ({ type: 'mention', mention: { type: 'dw_censure', dw_censure: { by: z.by, i: z.i, c: z.c } }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' }, plain_text: '[censuré]', href: null });
+  const myId = () => window.dwUserId?.() || null;
+  const censureData = (z) => { try { return JSON.parse(z.dataset.rt).mention.dw_censure; } catch { return null; } };
+  const isMine = (z) => !!myId() && censureData(z)?.by === myId();
+  async function censureText(z) { const d = censureData(z); if (!d) return null; try { return (await api.post('/api/censure/reveal', d)).text; } catch (e) { toast(e.status === 403 ? 'Zone de censure : réservée à son créateur' : (e.message || 'Lecture impossible'), 'error'); return null; } }
+  async function sealSelection() { // le texte sélectionné devient une zone de censure
+    const sel = getSelection(); if (!editable || !sel.rangeCount || sel.isCollapsed) { toast('Sélectionne d’abord le texte à censurer'); return; }
+    const range = sel.getRangeAt(0).cloneRange(), a = txtAt(range.startContainer);
+    if (a && a !== txtAt(range.endContainer)) { // un triple-clic déborde au début du bloc suivant : on garde le seul bloc de départ si le reste est vide
+      const rest = range.cloneRange(); rest.setStart(a, a.childNodes.length);
+      if (!rest.toString().trim() && !rest.cloneContents().querySelector('img,.atom')) range.setEnd(a, a.childNodes.length);
+    }
+    if (!a || a !== txtAt(range.endContainer)) { toast('La censure se fait dans un seul bloc de texte à la fois'); return; }
+    if (range.cloneContents().querySelector('.atom')) { toast('Retire d’abord les mentions de la sélection'); return; }
+    const text = range.toString(); if (!text.trim()) return;
+    try {
+      const z = await api.post('/api/censure/seal', { text });
+      const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(range); range.deleteContents();
+      const tmp = document.createElement('div'); tmp.innerHTML = rtToHtml([censureItem(z)]); const at = tmp.firstElementChild; range.insertNode(at);
+      const after = document.createRange(); after.setStartAfter(at); after.collapse(true); s2.removeAllRanges(); s2.addRange(after);
+      a.dispatchEvent(new Event('input', { bubbles: true }));
+    } catch (e) { toast(e.message || 'Zone de censure impossible', 'error'); }
+  }
+  async function censureMenu(z, x, y) { // réservé au créateur
+    const shown = z.classList.contains('rv');
+    popMenu(x, y, [
+      { label: shown ? 'Masquer' : 'Voir (double-clic)', icon: shown ? 'eye-off' : 'eye', fn: () => dblCensure(z) },
+      { label: 'Modifier le texte…', icon: 'pencil', fn: async () => {
+        const cur = await censureText(z); if (cur == null) return; const t = await ask('Zone de censure', 'Texte caché', cur); if (t == null) return;
+        try { const n = await api.post('/api/censure/seal', { text: t }), nz = asHtml(censureItem(n)); z.replaceWith(nz); zoneChanged(nz); } catch (e) { toast(e.message || 'Modification impossible', 'error'); }
+      } },
+      { label: 'Retirer la censure', icon: 'x', fn: async () => { const t = await censureText(z); if (t == null) return; const nz = document.createTextNode(t), p = z.parentElement; z.replaceWith(nz); zoneChanged(p); toast('Censure retirée : le texte est de nouveau lisible par tous'); } },
+      { label: 'Supprimer la zone', icon: 'trash-2', danger: true, fn: () => { const p = z.parentElement; z.remove(); zoneChanged(p); } },
+    ]);
+  }
+  async function dblCensure(z) {
+    if (z.classList.contains('rv')) { z.classList.remove('rv'); z.textContent = CENSURE_BLANK; return; }
+    if (!isMine(z)) { toast('Zone de censure : réservée à son créateur'); return; }
+    const t = await censureText(z); if (t == null) return; z.textContent = t || '(zone vide)'; z.classList.add('rv');
+  }
+  // ----- anciennes zones REDACTED : restent gérées tant qu'il en reste (verrouillées par un code) -----
   const isAdmin = () => window.dwIsAdmin?.() === true; // seul un administrateur peut voir ce qu'il y a derrière un REDACTED
   const zoneOf = (t) => t?.closest?.('[data-c="redacted"],[data-c="expunged"],.atom-dw_redacted');
-  const hideRevealed = () => host.querySelectorAll('.rv').forEach((x) => { x.classList.remove('rv'); if (x.classList.contains('atom-dw_redacted')) x.textContent = '[REDACTED]'; });
+  const hideRevealed = () => host.querySelectorAll('.rv').forEach((x) => { x.classList.remove('rv'); if (x.classList.contains('atom-dw_redacted')) x.textContent = '[REDACTED]'; if (x.classList.contains('atom-dw_censure')) x.textContent = CENSURE_BLANK; });
   const zoneChanged = (z) => (z.closest?.('.txt') || z.parentElement)?.dispatchEvent(new Event('input', { bubbles: true }));
   const asHtml = (item) => { const t = document.createElement('div'); t.innerHTML = rtToHtml([item]); return t.firstElementChild || t.firstChild; };
   async function revealLocked(z) {
@@ -1338,15 +1385,20 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     popMenu(x, y, items);
   }
   host.addEventListener('contextmenu', (e) => {
-    if (!editable || e.shiftKey || !isAdmin()) return;
+    if (!editable || e.shiftKey) return;
+    const c = e.target.closest?.('.atom-dw_censure');
+    if (c) { if (!isMine(c)) return; e.preventDefault(); e.stopPropagation(); censureMenu(c, e.clientX, e.clientY); return; }
+    if (!isAdmin()) return;
     const z = zoneOf(e.target); if (!z) return;
     e.preventDefault(); e.stopPropagation(); zoneMenu(z, e.clientX, e.clientY);
   }, true);
   host.addEventListener('dblclick', async (e) => {
     if (!editable) return;
+    const c = e.target.closest?.('.atom-dw_censure'); if (c) { e.preventDefault(); dblCensure(c); return; }
     const z = zoneOf(e.target); if (!z) return;
     e.preventDefault(); if (!isAdmin()) return;
-    if (z.classList.contains('atom-dw_redacted')) { const r = await revealLocked(z); if (r) { z.textContent = r.text; z.classList.add('rv'); } }
+    if (z.classList.contains('atom-dw_redacted')) { const r = await revealLocked(z); if (r) { // une ancienne zone verrouillée devient une zone de censure dès qu'elle est ouverte
+        try { const n = await api.post('/api/censure/seal', { text: r.text }), nz = asHtml(censureItem(n)); z.replaceWith(nz); zoneChanged(nz); toast('Zone convertie en zone de censure'); } catch { z.textContent = r.text; z.classList.add('rv'); } } }
     else z.classList.toggle('rv');
   });
   host.addEventListener('mousedown', (e) => { if (!e.target.closest?.('.rv')) hideRevealed(); });
@@ -1413,9 +1465,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
         h('button', { class: 'fp-item cp-last', onmousedown: (e) => { e.preventDefault(); pickColor(last.name, last.kind); pop.hidden = true; } }, swatch(last.name, last.kind), last.kind === 'bg' ? `Surlignage ${COLOR_NAMES[last.name].toLowerCase()}` : `Texte ${COLOR_NAMES[last.name].toLowerCase()}`)] : null,
       h('div', { class: 'bm-title' }, 'Couleur du texte'), h('div', { class: 'cp-grid' }, names.map((n) => tile(n, 'text'))),
       h('div', { class: 'bm-title' }, 'Surlignage'), h('div', { class: 'cp-grid' }, names.map((n) => tile(n, 'bg'))),
-      h('div', { class: 'bm-title' }, 'REDACTED'),
-      popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Barre noire'], () => applyInline('c', 'redacted')),
-      popItem([h('span', { class: 'sw sw-redact sw-expunged' }, '█'), 'Barre noire avec étiquette'], () => applyInline('c', 'expunged')));
+      h('div', { class: 'bm-title' }, 'Confidentialité'),
+      popItem([h('span', { class: 'sw sw-redact' }, ' '), 'Zone de censure (surlignage noir)'], () => sealSelection()));
   };
   const fontPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Police du texte sélectionné'),
     [['default', 'Par défaut'], ['serif', 'Serif'], ['mono', 'Monospace']].map(([v, l]) => popItem([h('span', { class: `sw sw-font ff-${v}` }, 'Ag'), l], () => applyInline('f', v))));
@@ -1439,8 +1490,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   bar.append(fmtBtn(h('b', {}, 'B'), 'Gras (Ctrl+B)', () => toggleFormat('bold')), fmtBtn(h('i', {}, 'I'), 'Italique (Ctrl+I)', () => toggleFormat('italic')),
     fmtBtn(h('u', {}, 'U'), 'Souligné (Ctrl+U)', () => toggleFormat('underline')), fmtBtn(h('s', {}, 'S'), 'Barré', () => toggleFormat('strikeThrough')),
     fmtBtn('</>', 'Code', toggleCode), fmtBtn(vi('link-2', 15), 'Lien (Ctrl+K)', linkSelection),
-    fmtBtn(h('span', { class: 'sw sw-redact', style: 'display:inline-block;width:16px;height:14px;vertical-align:middle' }, ' '), 'Surlignage noir (barre noire)', () => applyInline('c', 'redacted')),
-    fmtBtn(h('span', { class: 'fmt-redtag' }, 'RED'), 'REDACTED (barre noire avec étiquette)', () => applyInline('c', 'expunged')),
+    fmtBtn(h('span', { class: 'sw sw-redact', style: 'display:inline-block;width:16px;height:14px;vertical-align:middle' }, ' '), 'Zone de censure : surlignage noir, lisible par vous seul (double-clic)', () => sealSelection()),
     fmtBtn(h('span', { class: 'fmt-A' }, 'A'), 'Couleur et surlignage', (btn) => showPop(btn, colorPop())),
     fmtBtn(h('span', { class: 'fmt-Aa' }, 'Aa'), 'Police', (btn) => showPop(btn, fontPop())),
     fmtBtn(vi('list', 15), 'Mettre les blocs sélectionnés en liste (puces, numérotée, à cocher)', (btn) => showPop(btn, listPop())),

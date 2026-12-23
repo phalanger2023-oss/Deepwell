@@ -1,4 +1,4 @@
-"""/citation convertit le bloc en gardant son texte ; « # » au début d'un titre le monte d'un niveau ; boutons REDACTED dans la barre de sélection."""
+"""/citation convertit le bloc en gardant son texte ; « # » au début d'un titre le monte d'un niveau ; bouton de zone de censure dans la barre de sélection."""
 import sys, os, json, uuid; sys.path.insert(0, os.path.dirname(__file__))
 from dwh import *
 U = uuid.uuid4().hex[:8]
@@ -17,11 +17,8 @@ with sync_playwright() as p:
     k = kinds(); print(k); assert k[0] == ['t-quote', 'Mon texte'] and len(k) == 2, k
     pg.click('.t-heading_2 .txt', position={'x': 3, 'y': 8}); pg.keyboard.press('Home'); pg.keyboard.type('#'); pg.wait_for_timeout(500)
     k = kinds(); print(k); assert k[1] == ['t-heading_1', 'Mon titre'], k
-    # boutons dans la barre de sélection
+    # bouton de censure dans la barre de sélection
     pg.click('.t-quote .txt', click_count=3); pg.wait_for_timeout(500)
-    pg.click('.fmt-bar button[title^="REDACTED"]'); pg.wait_for_timeout(500)
-    assert pg.locator('.t-quote .c-expunged').count() == 1
-    pg.click('.t-quote .txt', click_count=3); pg.wait_for_timeout(300)
-    pg.click('.fmt-bar button[title^="Surlignage noir"]'); pg.wait_for_timeout(500)
-    assert pg.locator('.t-quote .c-redacted').count() >= 1
+    pg.click('.fmt-bar button[title^="Zone de censure"]'); pg.wait_for_timeout(900)
+    assert pg.locator('.t-quote .atom-dw_censure').count() == 1
     print('erreurs', errs); assert not errs; print('OK'); b.close()

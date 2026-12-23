@@ -13,6 +13,7 @@ const itemOf = (content, st) => ({
 export const rtPlain = (rt) => (rt || []).map((r) => r.plain_text ?? r.text?.content ?? '').join('');
 export const plainRt = (text) => (text ? [itemOf(text, {})] : []);
 
+export const CENSURE_BLANK = '\u00a0'.repeat(10);
 export function atomLabel(r) {
   if (r.type === 'equation') return r.equation?.expression || r.plain_text || '';
   if (r.type === 'mention') {
@@ -21,6 +22,7 @@ export function atomLabel(r) {
     if (m.type === 'user') return `@${r.plain_text || m.user?.name || 'utilisateur'}`;
     if (m.type === 'dw_class') return classLabel(m.dw_class) || r.plain_text || '';
     if (m.type === 'dw_redacted') return '[REDACTED]';
+    if (m.type === 'dw_censure') return CENSURE_BLANK; // rien à lire : ni texte ni longueur
     if (m.type === 'date') return `${m.date ? formatDate(m.date) : r.plain_text || ''}`; // affichée dans TON fuseau horaire
     if (m.type === 'user') return `@${r.plain_text || m.user?.name || 'utilisateur'}`;
     return prettify(r.plain_text) || m[m.type]?.url || '…';

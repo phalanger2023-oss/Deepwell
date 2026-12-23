@@ -5,6 +5,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, uid, now, tx, parse, textOf, norm, keepIcon, UPLOAD_DIR, getSetting } from './db.js';
+import { convertTree } from './censure.js';
 import { saveFile } from './files.js';
 import { importNotionIcon } from './icons-local.js';
 import { requireAuth } from './auth.js';
@@ -410,9 +411,10 @@ pagesRouter.delete('/icons/collection/:iid', requireAuth, (req, res) => {
 pagesRouter.put('/:id/blocks', requireAuth, (req, res) => {
   const pageId = req.params.id;
   if (!can(accessFor(req.user, pageId), 'edit')) return res.status(403).json({ error: 'Droits insuffisants' });
-  const list = req.body?.blocks;
+  let list = req.body?.blocks;
   if (!Array.isArray(list) || list.length > 50000) return res.status(400).json({ error: 'Blocs invalides' });
   let t;
+  list = list.map((b) => (b && b.content ? { ...b, content: convertTree(b.content, req.user.id).value } : b)); // un ancien REDACTED (texte coloré) qui arrive d'un onglet ouvert devient une zone de censure : jamais de texte en clair
   tx(() => { snapshot(pageId, req.user); t = writeBlocks(pageId, list); });
   schoolAddendumChanged(pageId); // addendum d'un chapitre sur Drive : résumé écrit à mettre à jour
   res.json({ ok: true, saved_at: t });
