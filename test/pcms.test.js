@@ -9,9 +9,9 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-mono-'));
 const M = await import('../server/pcms.js');
 
 const mkDay = (date, f = () => ({})) => {
-  const o = { time: [], temperature_2m: [], dew_point_2m: [], precipitation: [], snowfall: [], snow_depth: [], weather_code: [], visibility: [], wind_speed_10m: [], wind_gusts_10m: [], soil_temperature_0cm: [], is_day: [] };
+  const o = { time: [], temperature_2m: [], dew_point_2m: [], precipitation: [], snowfall: [], snow_depth: [], weather_code: [], visibility: [], wind_speed_10m: [], wind_gusts_10m: [], soil_temperature_0cm: [], is_day: [], apparent_temperature: [], uv_index: [], cloud_cover: [] };
   for (let h = 0; h < 24; h++) {
-    const v = { temperature_2m: 8, dew_point_2m: 3, precipitation: 0, snowfall: 0, snow_depth: 0, weather_code: 1, visibility: 20000, wind_speed_10m: 10, wind_gusts_10m: 18, soil_temperature_0cm: 8, is_day: h >= 8 && h < 17 ? 1 : 0, ...f(h) };
+    const v = { temperature_2m: 8, dew_point_2m: 3, precipitation: 0, snowfall: 0, snow_depth: 0, weather_code: 1, visibility: 20000, wind_speed_10m: 10, wind_gusts_10m: 18, soil_temperature_0cm: 8, apparent_temperature: 6, uv_index: 0, cloud_cover: 50, is_day: h >= 8 && h < 17 ? 1 : 0, ...f(h) };
     o.time.push(`${date}T${String(h).padStart(2, '0')}:00`); for (const k in v) o[k].push(v[k]);
   }
   return o;
@@ -75,9 +75,9 @@ test('horaire fixe de la semaine : 8h25 chaque jour, fin selon le jour (lun 14h4
 test('hors période de cours : seulement le jour même, puis « voir plus »', () => {
   const hours = M.parseHourly(merge(...['21', '22', '23', '24', '25'].map((d) => mkDay(`2026-12-${d}`))));
   const r = M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00' });
-  assert.equal(r.schoolPeriod, false); assert.equal(r.days.length, 1); assert.equal(r.days[0].free, true); assert.equal(r.days[0].trips[0].kind, 'journee'); assert.equal(r.days[0].trips[0].from, '06:00');
+  assert.equal(r.schoolPeriod, false); assert.equal(r.days.length, 1); assert.equal(r.days[0].free, true); assert.equal(r.days[0].trips[0].kind, 'periode'); assert.equal(r.days[0].trips[0].from, '06:00');
   const we = M.buildReport({ hours: M.parseHourly(merge(...['19', '20', '21'].map((d) => mkDay(`2026-12-${d}`)))), today: '2026-12-19', nowHM: '10:00' });
-  assert.equal(we.schoolPeriod, false); assert.equal(we.days.length, 1, 'week-end : seulement la journée'); assert.equal(we.days[0].trips[0].kind, 'journee');
+  assert.equal(we.schoolPeriod, false); assert.equal(we.days.length, 1, 'week-end : seulement la journée'); assert.equal(we.days[0].trips[0].kind, 'periode');
   assert.equal(M.buildReport({ hours, today: '2026-12-22', nowHM: '10:00', extraDays: 2 }).days.length, 3);
 });
 
@@ -212,4 +212,29 @@ test('morningMessage : résumé court, pire trajet en titre', () => {
   const m = M.morningMessage({ days: [{ today: true, trips: [trip('aller', 0), trip('retour', 2, { rain: 1.5 })] }] }, 'Soumagne → Herve');
   assert.match(m.title, /🟠/); assert.match(m.title, /Soumagne → Herve/); assert.match(m.body, /Aller 07:45–08:25 🟢/); assert.match(m.body, /Retour .* 🟠.*pluie 1.5 mm\/h/); assert.ok(m.body.length < 300);
   assert.equal(M.morningMessage({ days: [{ today: true, noClass: true }] }), null);
+});
+
+test('jour sans cours : 4 périodes évaluées une à une, soleil, pluie datée, meilleur créneau', () => {
+  const day = mkDay('2026-12-24', (h) => ({
+    temperature_2m: 2 + h * 0.5, precipitation: h >= 11 && h <= 13 ? 1.4 : h === 16 ? 0.2 : 0, wind_gusts_10m: h === 15 ? 75 : 20, uv_index: h === 12 ? 4.2 : 0, cloud_cover: h < 9 ? 90 : 20, soil_temperature_0cm: h < 7 ? -1 : 6,
+  }));
+  const raw = merge(mkDay('2026-12-23'), day); raw.daily = { time: ['2026-12-24'], sunrise: ['2026-12-24T08:38'], sunset: ['2026-12-24T16:39'], uv_index_max: [4.2] };
+  assert.deepEqual(M.parseDaily(raw)['2026-12-24'], { sunrise: '08:38', sunset: '16:39', uv: 4.2 });
+  const hours = M.parseHourly(raw), sets = [{ name: 'A', hours, daily: M.parseDaily(raw) }];
+  const r = M.buildReport({ hours, sets, today: '2026-12-24', nowHM: '09:00' }), d = r.days[0];
+  assert.equal(d.free, true); assert.deepEqual(d.trips.map((t) => [t.period, t.from, t.to]), [['Matin', '06:00', '10:00'], ['Midi', '10:00', '14:00'], ['Après-midi', '14:00', '18:00'], ['Soirée', '18:00', '22:00']]);
+  assert.ok(d.trips[0].level >= 3 || d.trips[0].reasons.some((x) => /verglas|gel/.test(x.text)), 'matin : sol gelé'); // chaque période est évaluée seule
+  assert.ok(d.trips[2].reasons.some((x) => /rafales à 75/.test(x.text)) && !d.trips[0].reasons.some((x) => /rafales/.test(x.text)));
+  assert.equal(d.hourly.length, 16); assert.equal(d.hourly[0].hm, '06:00'); assert.equal(d.hourly.at(-1).hm, '21:00');
+  const f = d.facts;
+  assert.equal(f.sunrise, '08:38'); assert.equal(f.sunset, '16:39'); assert.equal(f.daylightMin, 481); assert.equal(f.sunApprox, false);
+  assert.deepEqual(f.precip.map((p) => [p.from, p.to, p.kind, p.peak]), [['11:00', '14:00', 'pluie', 1.4], ['16:00', '17:00', 'pluie', 0.2]]); assert.equal(f.rainTotal, 4.4);
+  assert.deepEqual(f.windy, [{ from: '15:00', to: '16:00', max: 75 }]); assert.equal(f.gust.v, 75); assert.equal(f.uv.v, 4.2); assert.equal(f.uv.at, '12:00');
+  assert.deepEqual(f.frost.map((x) => [x.from, x.to]), [['06:00', '07:00']]); assert.equal(f.tmin.at, '06:00'); assert.equal(f.sky, 'éclaircies');
+  // sans données « daily » : lever et coucher déduits des heures de jour, signalés approximatifs
+  const g = M.dayFacts([{ name: 'A', hours }], '2026-12-24'); assert.equal(g.sunrise, '08:00'); assert.equal(g.sunset, '17:00'); assert.equal(g.sunApprox, true);
+  // couleur de l'icône : la période en cours / la prochaine
+  assert.equal(r.next.kind, 'periode'); assert.equal(r.next.from, '06:00');
+  // deux lieux : le pire compte, la pluie de l'un ou l'autre est datée
+  const dry = mkDay('2026-12-24'), two = M.dayFacts([{ name: 'A', hours: M.parseHourly(merge(dry)) }, { name: 'B', hours }], '2026-12-24'); assert.equal(two.precip.length, 2);
 });

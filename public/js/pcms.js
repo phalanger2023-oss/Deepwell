@@ -17,7 +17,7 @@ const tempTxt = (t) => (t[0] === t[1] ? `${t[0]} °C` : `${t[0]} à ${t[1]} °C`
 /** Un trajet : couleur, horaire, chiffres clés en pastilles, puis les raisons du niveau. */
 function tripRow(t, { onUnpin, onPin } = {}) {
   if (t.error) return h('div', { class: 'mono-trip', style: '--tint:var(--border)' }, h('div', { class: 'mono-trip-h' }, h('b', {}, `${t.A?.name || '?'} → ${t.B?.name || '?'}`), h('span', { class: 'muted' }, `${t.date} ${t.from || ''}`)), h('div', { class: 'mono-ok' }, t.error), onUnpin ? h('button', { class: 'btn small', onclick: onUnpin }, 'Retirer') : null);
-  const kind = t.kind === 'perso' ? `${t.A.name} → ${t.B.name}` : t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : 'Journée';
+  const kind = t.kind === 'perso' ? `${t.A.name} → ${t.B.name}` : t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : t.kind === 'periode' ? t.period : 'Journée';
   const chips = [`🌡️ ${tempTxt(t.temp)}`, t.rain > 0 ? `🌧️ ${t.rain} mm/h` : '☀️ sec', `💨 ${t.gust} km/h`, t.ice ? '❄️ gel possible' : null, t.dark ? '🌙 nuit' : null, t.km != null ? `📏 ${t.km} km · ${t.estimated ? '≈ ' : ''}${t.dur} min` : null].filter(Boolean);
   const per = t.places?.length > 1 ? h('div', { class: 'mono-places-line' }, t.places.map((x) => `${x.name} ${COLOR(x.level)} ${tempTxt(x.temp)}`).join('  ·  ')) : null;
   return h('div', { class: 'mono-trip', style: `--tint:${TINTS[t.level]}` },
@@ -30,12 +30,62 @@ function tripRow(t, { onUnpin, onPin } = {}) {
 
 /** Détail d'un jour : en-tête puis aller et retour côte à côte. */
 function dayCard(d) {
+  if (d.free && d.facts) return freeDayCard(d);
   if (d.noClass) return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('b', {}, cap(`${d.name} ${dm(d)}`)), h('span', { class: 'muted' }, 'pas de cours')));
   const sub = d.free ? 'journée dans son ensemble (6 h – 22 h)' : `cours ${d.start} – ${d.end}${d.assumed ? ' (horaire supposé)' : ''}`;
   return h('div', { class: 'mono-day' }, h('div', { class: 'mono-day-h' }, h('span', { class: 'mono-dot big' }, COLOR(d.level)), h('b', {}, cap(d.today ? `aujourd’hui, ${d.name} ${dm(d)}` : `${d.name} ${dm(d)}`)), h('span', { class: 'muted small' }, sub)),
     h('div', { class: 'mono-trips' }, ...d.trips.map(tripRow)));
 }
 const COLOR = (n) => ['🟢', '🟡', '🟠', '🔴'][n];
+// ---------- jour sans cours : soleil, heure par heure, pluie datée, périodes évaluées séparément ----------
+const hh = (hm) => (hm ? `${+hm.slice(0, 2)} h${hm.slice(3) === '00' ? '' : ` ${hm.slice(3)}`}` : '');
+const range = (a, b) => `${hh(a)}–${hh(b)}`;
+const dur = (min) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+const mm = (x) => String(x).replace('.', ',');
+
+/** Bande heure par heure (6 h – 22 h) : couleur = niveau, barre bleue = pluie, 🌅 / 🌇 = lever et coucher du soleil. */
+function hourStrip(d) {
+  const f = d.facts, hm = (x) => x && x.slice(0, 2);
+  const cells = d.hourly.map((x) => {
+    const tip = `${hh(x.hm)} · ${x.temp ?? '?'} °C${x.feel != null && Math.abs(x.feel - x.temp) >= 2 ? ` (ressenti ${x.feel} °C)` : ''} · ${x.rain > 0 ? `pluie ${mm(x.rain)} mm/h` : 'sec'} · rafales ${x.gust} km/h${x.top ? ` · ${x.top}` : ''}`;
+    const sun = hm(f.sunrise) === x.hm.slice(0, 2) ? '🌅' : hm(f.sunset) === x.hm.slice(0, 2) ? '🌇' : '';
+    return h('div', { class: `mh ${x.day ? '' : 'night'}`, style: `--tint:${TINTS[x.level]}`, title: tip, tabindex: 0, 'aria-label': tip },
+      h('span', { class: 'mh-sun' }, sun),
+      h('span', { class: 'mh-t' }, x.temp == null ? '' : `${x.temp}°`),
+      h('span', { class: 'mh-rain' }, h('i', { style: `height:${Math.min(100, Math.round(x.rain * 45))}%` })),
+      h('span', { class: 'mh-bar' }),
+      h('span', { class: 'mh-h' }, +x.hm.slice(0, 2) % 2 === 0 ? String(+x.hm.slice(0, 2)) : ''));
+  });
+  return h('div', { class: 'mono-hours', role: 'img', 'aria-label': 'Conditions heure par heure' }, ...cells);
+}
+
+function freeDayCard(d) {
+  const f = d.facts, chips = [];
+  const ap = f.sunApprox ? ' (≈)' : '';
+  const sunTxt = f.sunrise && f.sunset ? [`🌅 Lever ${hh(f.sunrise)}${ap}`, `🌇 Coucher ${hh(f.sunset)}${ap}`, f.daylightMin ? `☀️ ${dur(f.daylightMin)} de jour` : null].filter(Boolean) : null;
+  if (f.tmin && f.tmax) chips.push(`🌡️ ${f.tmin.v} °C (${hh(f.tmin.at)}) → ${f.tmax.v} °C (${hh(f.tmax.at)})`);
+  if (f.feel && (f.feel[0] < f.tmin?.v - 1 || f.feel[1] < f.tmax?.v - 1)) chips.push(`🥶 Ressenti ${f.feel[0]} à ${f.feel[1]} °C`);
+  if (f.sky) chips.push(`${f.sky === 'dégagé' ? '☀️' : f.sky === 'éclaircies' ? '🌤️' : f.sky === 'nuageux' ? '☁️' : '🌥️'} Ciel ${f.sky}`);
+  if (f.gust && f.gust.v >= 30) chips.push(`💨 Rafales jusqu’à ${f.gust.v} km/h (${hh(f.gust.at)})`);
+  if (f.uv) chips.push(`😎 UV ${mm(f.uv.v)} à ${hh(f.uv.at)} : ${f.uv.v >= 6 ? 'crème solaire' : 'à surveiller'}`);
+  for (const x of f.fog) chips.push(`🌫️ ${x.dense ? 'Brouillard épais' : 'Brouillard'} ${range(x.from, x.to)}`);
+  for (const x of f.frost) chips.push(`❄️ Gel ${range(x.from, x.to)}`);
+  for (const x of f.windy) chips.push(`🌬️ Vent fort ${range(x.from, x.to)} (rafales ${x.max} km/h)`);
+  const rain = f.precip.length
+    ? h('div', { class: 'mono-rain' }, h('b', {}, f.precip.some((p) => p.kind === 'neige') ? '🌨️ Neige / pluie' : f.precip.some((p) => p.kind === 'orage') ? '⛈️ Orage' : '🌧️ Pluie'), ...f.precip.map((p) => h('span', { class: `mono-chip-m ${p.strong ? 'hot' : ''}` }, `${p.kind === 'orage' ? '⛈️ ' : p.kind === 'neige' ? '🌨️ ' : ''}${range(p.from, p.to)} · ${p.strong ? 'forte' : p.peak >= 0.5 ? 'modérée' : 'faible'} (${mm(p.total)} mm${p.peak > 0 ? `, jusqu’à ${mm(p.peak)} mm/h` : ''})`)),
+      h('span', { class: 'muted small' }, `${mm(f.rainTotal)} mm au total de 6 h à 22 h`))
+    : h('div', { class: 'mono-rain' }, h('b', {}, '☀️ Pas de précipitations prévues de 6 h à 22 h'));
+  return h('div', { class: 'mono-day' },
+    h('div', { class: 'mono-day-h' }, h('span', { class: 'mono-dot big' }, COLOR(d.level)), h('b', {}, cap(d.today ? `aujourd’hui, ${d.name} ${dm(d)}` : `${d.name} ${dm(d)}`)), h('span', { class: 'muted' }, 'pas de cours · journée en 4 périodes évaluées séparément')),
+    sunTxt ? h('div', { class: 'mono-sun' }, ...sunTxt.map((x) => h('span', {}, x))) : null,
+    hourStrip(d),
+    h('div', { class: 'muted small mono-hours-l' }, 'Chaque case = une heure (couleur = niveau, barre bleue = pluie, grisé = nuit). Survole ou touche une case pour le détail.'),
+    rain,
+    chips.length ? h('div', { class: 'mono-chips' }, ...chips.map((c) => h('span', { class: 'mono-chip-m' }, c))) : null,
+    f.best ? h('div', { class: 'mono-best' }, `${f.best.color} Meilleur créneau : ${range(f.best.from, f.best.to)}`) : null,
+    h('div', { class: 'mono-trips mono-periods' }, ...d.trips.map((t) => tripRow(t))));
+}
+
 
 /** Choix d'un lieu dans la liste de la page + recherche par nom ; un lieu trouvé peut être ajouté à la liste (`onAdd`). */
 function placePicker(places, current, onPick, onAdd) {
@@ -148,7 +198,7 @@ export async function mountPcms(host, page, { onIcon, onTitle } = {}) {
     const nx = r.next && days.find((d) => d.date === r.next.date), nt = nx?.trips?.find((t) => t.kind === r.next.kind);
     const head = h('div', { class: 'mono-head', style: r.next ? `--tint:${TINTS[r.next.level]}` : '' }, h('span', { class: 'mono-big' }, r.color),
       h('div', { class: 'mono-head-t' },
-        h('b', { class: 'mono-head-h' }, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : 'Prochaine journée'} : ${LVL_WORD[r.next.level]}` : 'Pas de trajet à évaluer'),
+        h('b', { class: 'mono-head-h' }, r.next ? `${r.next.kind === 'aller' ? 'Prochain aller' : r.next.kind === 'retour' ? 'Prochain retour' : r.next.kind === 'periode' ? `Prochaine période (${r.next.period.toLowerCase()})` : 'Prochaine journée'} : ${LVL_WORD[r.next.level]}` : 'Pas de trajet à évaluer'),
         r.next && nx ? h('div', { class: 'small' }, `${cap(nx.today ? 'aujourd’hui' : `${nx.name} ${dm(nx)}`)} · ${r.next.from} – ${r.next.to}${nt?.reasons?.length ? ` · ${nt.reasons.slice(0, 2).map((x) => x.text.split(' (')[0]).join(', ')}` : ' · rien à signaler'}`) : null,
         h('div', { class: 'muted small' }, `Inmotion V10 · mis à jour à ${new Date(r.updated).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}${r.schoolPeriod ? '' : ' · hors période de cours : aujourd’hui seulement'}`)));
     // bandeau des jours : un clic sur un jour affiche son détail (aller + retour) juste en dessous

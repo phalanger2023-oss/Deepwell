@@ -67,15 +67,16 @@ let fetcher = (url) => fetch(url, { signal: AbortSignal.timeout(15_000) });
 export const setFetcher = (f) => { fetcher = f; cache.clear(); };
 const cache = new Map(); // « lat,lon » → { at, hours }
 
-const HOURLY = 'temperature_2m,dew_point_2m,precipitation,snowfall,snow_depth,weather_code,visibility,wind_speed_10m,wind_gusts_10m,soil_temperature_0cm,is_day';
+const HOURLY = 'temperature_2m,apparent_temperature,dew_point_2m,precipitation,snowfall,snow_depth,weather_code,visibility,wind_speed_10m,wind_gusts_10m,soil_temperature_0cm,is_day,uv_index,cloud_cover';
+const DAILY = 'sunrise,sunset,uv_index_max';
 /** Prévisions horaires (heures locales « AAAA-MM-JJTHH:MM »), 3 h de passé pour savoir si la route est mouillée. */
 export async function forecast(place = HERVE) {
   const key = `${place.lat},${place.lon}`, hit = cache.get(key);
   if (hit && Date.now() - hit.at < 20 * 60_000) return hit;
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&hourly=${HOURLY}&timezone=${encodeURIComponent(TZ)}&forecast_days=10&past_days=1`; // la veille compte : route encore mouillée, eau gelée pendant la nuit, flaques
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&hourly=${HOURLY}&daily=${DAILY}&timezone=${encodeURIComponent(TZ)}&forecast_days=10&past_days=1`; // la veille compte : route encore mouillée, eau gelée pendant la nuit, flaques
   const r = await fetcher(url).catch(() => { throw Object.assign(new Error('Météo indisponible (pas de connexion au service météo)'), { status: 502 }); });
   if (!r.ok) throw Object.assign(new Error(`Météo indisponible (${r.status})`), { status: 502 });
-  const fresh = { at: Date.now(), hours: parseHourly(await r.json()) }; cache.set(key, fresh);
+  const j = await r.json(), fresh = { at: Date.now(), hours: parseHourly(j), daily: parseDaily(j) }; cache.set(key, fresh);
   return fresh;
 }
 export function parseHourly(j) {
@@ -83,8 +84,14 @@ export function parseHourly(j) {
   return h.time.map((t, i) => ({
     t, date: t.slice(0, 10), hm: t.slice(11, 16), temp: h.temperature_2m?.[i], dew: h.dew_point_2m?.[i], rain: h.precipitation?.[i] ?? 0, snow: h.snowfall?.[i] ?? 0,
     snowDepth: h.snow_depth?.[i] ?? 0, code: h.weather_code?.[i] ?? 0, vis: h.visibility?.[i], wind: h.wind_speed_10m?.[i] ?? 0, gust: h.wind_gusts_10m?.[i] ?? 0,
-    ground: h.soil_temperature_0cm?.[i], day: h.is_day?.[i] !== 0,
+    ground: h.soil_temperature_0cm?.[i], day: h.is_day?.[i] !== 0, feel: h.apparent_temperature?.[i], uv: h.uv_index?.[i], cloud: h.cloud_cover?.[i],
   }));
+}
+/** Lever et coucher du soleil par jour : { 'AAAA-MM-JJ': { sunrise: 'HH:MM', sunset: 'HH:MM', uv } } (vide si le service ne les donne pas : on les déduit alors des heures de jour). */
+export function parseDaily(j) {
+  const d = j?.daily, out = {}; if (!d?.time) return out;
+  d.time.forEach((date, i) => { const sr = d.sunrise?.[i], ss = d.sunset?.[i]; if (sr && ss) out[date] = { sunrise: String(sr).slice(11, 16), sunset: String(ss).slice(11, 16), uv: d.uv_index_max?.[i] ?? null }; });
+  return out;
 }
 
 // ---------- évaluation ----------
@@ -190,8 +197,72 @@ export function dayTimes(courses, settings) {
 }
 
 /** Rapport complet pour `today` (AAAA-MM-JJ) à `nowHM` : une entrée par jour, avec trajet aller et retour. `sched` : date → cours ('none' = pas de cours). */
-/** Hors cours (congés, week-ends) : la journée est évaluée dans son ensemble. */
+/** Hors cours (congés, week-ends) : la journée est découpée en périodes, chacune évaluée séparément. */
 const DAY_FROM = '06:00', DAY_TO = '22:00';
+export const FREE_PERIODS = [['Matin', '06:00', '10:00'], ['Midi', '10:00', '14:00'], ['Après-midi', '14:00', '18:00'], ['Soirée', '18:00', '22:00']];
+const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
+const hmPlus = (hm, h = 1) => toHM(toMin(hm) + h * 60);
+const round1 = (x) => Math.round(x * 10) / 10;
+
+/** Heures de la journée [6 h, 22 h[ : niveau par heure (le pire des lieux), température, pluie, rafales, jour/nuit. */
+export function hourStrip(sets, date) {
+  const m = new Map();
+  for (const st of sets) st.hours.forEach((h, i) => {
+    if (h.date !== date || h.hm < DAY_FROM || h.hm >= DAY_TO) return;
+    const a = assessHour(h, st.hours.slice(Math.max(0, i - 24), i)), c = m.get(h.hm);
+    const cur = { hm: h.hm, level: a.level, top: a.reasons.filter((r) => !/cumulés/.test(r.text)).sort((x, y) => y.level - x.level)[0]?.text || '', temps: [h.temp], feel: [h.feel], rain: h.rain, snow: h.snow, gust: h.gust, wind: h.wind, code: h.code, vis: h.vis, ground: h.ground, day: h.day, uv: h.uv, cloud: [h.cloud] };
+    if (!c) m.set(h.hm, cur);
+    else { c.level = Math.max(c.level, cur.level); if (cur.level >= c.level && cur.top) c.top = cur.top; c.temps.push(h.temp); c.feel.push(h.feel); c.cloud.push(h.cloud); c.rain = Math.max(c.rain, cur.rain); c.snow = Math.max(c.snow, cur.snow); c.gust = Math.max(c.gust, cur.gust); c.wind = Math.max(c.wind, cur.wind); c.code = Math.max(c.code, cur.code); if (cur.vis != null) c.vis = c.vis == null ? cur.vis : Math.min(c.vis, cur.vis); if (cur.ground != null) c.ground = c.ground == null ? cur.ground : Math.min(c.ground, cur.ground); }
+  });
+  const avg = (xs) => { const v = xs.filter((x) => typeof x === 'number'); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  return [...m.values()].sort((a, b) => (a.hm < b.hm ? -1 : 1)).map((x) => ({ hm: x.hm, level: x.level, top: x.top, temp: avg(x.temps) == null ? null : Math.round(avg(x.temps)), feel: avg(x.feel) == null ? null : Math.round(avg(x.feel)), rain: round1(x.rain), snow: round1(x.snow), gust: Math.round(x.gust), wind: Math.round(x.wind), code: x.code, vis: x.vis, ground: x.ground, day: x.day, uv: x.uv, cloud: avg(x.cloud) == null ? null : Math.round(avg(x.cloud)) }));
+}
+/** Plages d'heures consécutives où `pred` est vrai : [{ from, to, hours: [...] }] (`to` = fin de la dernière heure). */
+function runs(hrs, pred) {
+  const out = []; let cur = null;
+  for (const h of hrs) {
+    if (pred(h) && (!cur || cur.to === h.hm)) { if (!cur) { cur = { from: h.hm, to: hmPlus(h.hm), hours: [] }; out.push(cur); } cur.hours.push(h); cur.to = hmPlus(h.hm); }
+    else if (pred(h)) { cur = { from: h.hm, to: hmPlus(h.hm), hours: [h] }; out.push(cur); }
+    else cur = null;
+  }
+  return out;
+}
+/** Faits utiles d'une journée hors cours : soleil, températures, pluie (quand et combien), vent, UV, brouillard, gel, meilleur créneau. */
+export function dayFacts(sets, date, strip = hourStrip(sets, date)) {
+  const first = sets[0]?.daily?.[date];
+  let sunrise = first?.sunrise || null, sunset = first?.sunset || null, approx = false;
+  if (!sunrise || !sunset) { // déduit des heures de jour : à l'heure près
+    const all = sets[0]?.hours.filter((h) => h.date === date) || [], d = all.filter((h) => h.day);
+    if (d.length) { sunrise = d[0].hm; sunset = hmPlus(d.at(-1).hm); approx = true; }
+  }
+  const daylightMin = sunrise && sunset ? toMin(sunset) - toMin(sunrise) : null;
+  const temps = strip.map((h) => h.temp).filter((x) => x != null), feels = strip.map((h) => h.feel).filter((x) => x != null);
+  const at = (pred, key) => { let best = null; for (const h of strip) if (h[key] != null && (!best || pred(h[key], best[key]))) best = h; return best; };
+  const tmax = at((a, b) => a > b, 'temp'), tmin = at((a, b) => a < b, 'temp'), gmax = at((a, b) => a > b, 'gust'), uvmax = at((a, b) => a > b, 'uv');
+  const wet = (h) => h.rain >= 0.1 || h.snow > 0;
+  const precip = runs(strip, wet).map((r) => {
+    const snowy = r.hours.some((h) => h.snow > 0 || SNOW_CODES.has(h.code)), storm = r.hours.some((h) => h.code >= 95);
+    const total = round1(r.hours.reduce((a, h) => a + (h.rain || 0), 0)), peak = round1(Math.max(...r.hours.map((h) => h.rain || 0)));
+    return { from: r.from, to: r.to, kind: storm ? 'orage' : snowy ? 'neige' : 'pluie', total, peak, strong: peak >= 1 };
+  });
+  const fog = runs(strip, (h) => h.vis != null && h.vis < 1000).map((r) => ({ from: r.from, to: r.to, dense: r.hours.some((h) => h.vis < 200) }));
+  const frost = runs(strip, (h) => (h.ground ?? h.temp) <= 0.5).map((r) => ({ from: r.from, to: r.to }));
+  const windy = runs(strip, (h) => h.gust >= 42).map((r) => ({ from: r.from, to: r.to, max: Math.max(...r.hours.map((h) => h.gust)) }));
+  // meilleur créneau : la plus longue plage (≥ 2 h) au plus bas niveau de la journée
+  let best = null;
+  if (strip.length) {
+    const low = Math.min(...strip.map((h) => h.level)), rs = runs(strip, (h) => h.level === low).filter((r) => r.hours.length >= 2).sort((a, b) => b.hours.length - a.hours.length || (a.from < b.from ? -1 : 1));
+    if (rs.length) best = { from: rs[0].from, to: rs[0].to, level: low, color: COLORS[low] };
+  }
+  const clouds = strip.filter((h) => h.day && h.cloud != null).map((h) => h.cloud), cloud = clouds.length ? Math.round(clouds.reduce((a, b) => a + b, 0) / clouds.length) : null;
+  return {
+    sunrise, sunset, sunApprox: approx, daylightMin,
+    tmin: tmin && { v: tmin.temp, at: tmin.hm }, tmax: tmax && { v: tmax.temp, at: tmax.hm }, feel: feels.length ? [Math.min(...feels), Math.max(...feels)] : null,
+    rainTotal: round1(strip.reduce((a, h) => a + (h.rain || 0), 0)), precip, fog, frost, windy, gust: gmax && { v: gmax.gust, at: gmax.hm },
+    uv: uvmax && uvmax.uv >= 3 ? { v: Math.round(uvmax.uv * 10) / 10, at: uvmax.hm } : null, uvMax: uvmax?.uv != null ? Math.round(uvmax.uv * 10) / 10 : null,
+    cloud, sky: cloud == null ? null : cloud < 25 ? 'dégagé' : cloud < 60 ? 'éclaircies' : cloud < 85 ? 'nuageux' : 'couvert', best,
+  };
+}
 export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, settings = DEFAULT_SETTINGS, extraDays = 0 }) {
   const trip = Math.max(5, Math.min(120, Number(settings.trip_min) || 30)), margin = 10;
   sets = sets || [{ name: '', hours }];
@@ -204,18 +275,19 @@ export function buildReport({ hours, sets, today, nowHM = '00:00', sched = {}, s
     const wk = settings.source === 'journal' ? null : (settings.week || DEFAULT_WEEK)[weekday(date)];
     const times = school ? (settings.source === 'journal' ? dayTimes(sched[date], settings) : wk ? { start: wk[0], end: wk[1], assumed: false } : null) : { start: DAY_FROM, end: DAY_TO, assumed: false, free: true };
     if (!times) { if (i === 0 || isSchoolDay(date)) days.push({ date, name: DAY_NAMES[weekday(date)], noClass: true }); continue; }
-    const mk = (kind, a, b) => { const w = assessRoute(sets, date, a, b); return w ? { kind, ...w } : null; };
+    const mk = (kind, a, b, label) => { const w = assessRoute(sets, date, a, b); return w ? { kind, ...w, ...(label ? { period: label } : {}) } : null; };
     const trips = times.free
-      ? [mk('journee', DAY_FROM, DAY_TO)]
+      ? FREE_PERIODS.map(([label, a, b]) => mk('periode', a, b, label))
       : [mk('aller', toHM(toMin(times.start) - trip - margin), times.start), mk('retour', times.end, toHM(toMin(times.end) + trip + margin))];
     const list = trips.filter(Boolean);
-    days.push({ date, name: DAY_NAMES[weekday(date)], today: i === 0, start: times.free ? null : times.start, end: times.free ? null : times.end, assumed: !!times.assumed, free: !!times.free, trips: list, level: list.reduce((m, t) => Math.max(m, t.level), 0) });
+    const strip = times.free ? hourStrip(sets, date) : null;
+    days.push({ date, name: DAY_NAMES[weekday(date)], today: i === 0, start: times.free ? null : times.start, end: times.free ? null : times.end, assumed: !!times.assumed, free: !!times.free, trips: list, level: list.reduce((m, t) => Math.max(m, t.level), 0), ...(strip ? { hourly: strip, facts: dayFacts(sets, date, strip) } : {}) });
   }
   // couleur de l'icône : le prochain trajet pas encore terminé
   let next = null;
   for (const d of days) for (const t of d.trips || []) if (!next && (d.date > today || (d.date === today && t.to > nowHM))) next = t;
   next = next || (days.find((d) => d.trips?.length)?.trips.at(-1) ?? null);
-  return { today, schoolPeriod, days, level: next ? next.level : null, color: next ? COLORS[next.level] : '⚪', next: next && { kind: next.kind, date: next.date, from: next.from, to: next.to, level: next.level } };
+  return { today, schoolPeriod, days, level: next ? next.level : null, color: next ? COLORS[next.level] : '⚪', next: next && { kind: next.kind, ...(next.period ? { period: next.period } : {}), date: next.date, from: next.from, to: next.to, level: next.level } };
 }
 
 // ---------- trajet personnalisé (A → B) et trajets épinglés ----------
@@ -292,7 +364,7 @@ async function schedule(user, today, dates) {
 export async function reportFor(user, cfg, { extraDays = 0, at = Date.now(), dest = null } = {}) {
   const { date: today, hm } = localParts(at), settings = cleanSettings(cfg), to = normalizePlace(dest) || settings.dest;
   const places = samePlace(settings.origin, to) ? [settings.origin] : [settings.origin, to];
-  const sets = await Promise.all(places.map(async (pl) => ({ name: pl.name, hours: (await forecast(pl)).hours })));
+  const sets = await Promise.all(places.map(async (pl) => { const f = await forecast(pl); return { name: pl.name, hours: f.hours, daily: f.daily }; }));
   const need = []; for (let i = 0; i < 10; i++) { const d = addDays(today, i); if (isSchoolDay(d)) need.push(d); }
   const sched = user && settings.source === 'journal' ? await schedule(user, today, need.slice(0, 10)).catch(() => ({})) : (schedCache.get('')?.sched || {});
   return { ...buildReport({ sets, today, nowHM: hm, sched, settings, extraDays }), settings, dest: to, isDefaultDest: samePlace(to, settings.dest), updated: at, place: to.name, route: `${settings.origin.name} → ${to.name}`, defaultRoute: `${settings.origin.name} → ${settings.dest.name}`, wheel: V10 };
@@ -316,7 +388,7 @@ export function startPcmsSweep() {
 
 // ---------- notification du matin (7 h, jours de cours) ----------
 export const MORNING_AT = '07:00', MORNING_UNTIL = '08:00'; // au-delà, l'aller est déjà parti : inutile
-const short = (t) => `${t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : 'Trajet'} ${t.from}–${t.to} ${COLORS[t.level]}`;
+const short = (t) => `${t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : t.period || 'Trajet'} ${t.from}–${t.to} ${COLORS[t.level]}`;
 /** Texte de la notification pour la journée `day` d'un rapport (null s'il n'y a rien à annoncer). */
 export function morningMessage(report, route = '') {
   const day = report?.days?.find((d) => d.today && d.trips?.length); if (!day) return null;

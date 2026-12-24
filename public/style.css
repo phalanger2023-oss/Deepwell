@@ -1336,3 +1336,19 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .nt-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .nt-kind { font-size: .75em; padding: 0 6px; border-radius: 8px; background: var(--hover); color: var(--muted); } .nt-time { margin-left: auto; }
 .nt-body { white-space: pre-line; color: var(--muted); font-size: .92em; overflow-wrap: anywhere; } .nt-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-top: 7px; }
 @media (max-width: 700px) { .nt-item { padding: 12px; } }
+
+/* P.CM.S. : jour sans cours */
+.mono-sun { font-weight: 600; padding: 6px 2px; overflow-wrap: anywhere; }
+.mono-hours { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; margin: 4px 0; }
+.mh { --tint: #888; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 2px 0 0; border-radius: 6px; cursor: default; outline-offset: 1px; }
+.mh.night { opacity: .62; }
+.mh-sun { height: 1.2em; font-size: .9em; line-height: 1.2; } .mh-t { font-size: .72em; color: var(--muted); line-height: 1; }
+.mh-rain { width: 100%; height: 26px; background: var(--hover); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden; }
+.mh-rain i { display: block; width: 100%; background: #3b82f6; min-height: 0; }
+.mh-bar { width: 100%; height: 8px; border-radius: 4px; background: var(--tint); }
+.mh-h { font-size: .7em; color: var(--muted); height: 1em; line-height: 1; }
+.mono-hours-l { margin-bottom: 4px; } .mono-rain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.mono-chip-m.hot { border-color: #3b82f6; font-weight: 600; } .mono-best { font-weight: 600; margin: 6px 0; }
+.mono-periods { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+@media (max-width: 700px) { .mono-hours { gap: 1px; } .mh-t { font-size: .6em; } .mh-sun { font-size: .75em; } .mono-periods { grid-template-columns: 1fr; } }
+.mono-sun { display: flex; flex-wrap: wrap; gap: 4px 16px; } .mono-sun span { white-space: nowrap; }
