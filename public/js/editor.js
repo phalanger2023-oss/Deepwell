@@ -5,7 +5,7 @@
  */
 import { h, esc, uuid, safeUrl, ask, askCode, toast, $$, scrollToEl } from './util.js';
 import { lockText, unlockText, redactedItem } from './redact.js';
-import { DW_CLASSES, classItem, catOf, splitPrefixQuery } from './dwclasses.js';
+import { DW_CLASSES, classItem, catOf, splitPrefixQuery, plainDef } from './dwclasses.js';
 import { equationBlock } from './math.js';
 import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass, endsWithAtom, startsWithAtom, CENSURE_BLANK } from './richtext.js';
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
@@ -713,7 +713,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   function openSlash2(el, node, q) {
     const nq = norm(q);
     const catName = (id) => catOf(id)?.name || '', dot = (c) => (catOf(c.cat)?.dashed ? '◌' : '●');
-    const mk = (c, label, run) => ({ section: 'Terminologie', icon: dot(c), color: catOf(c.cat)?.color, label, sub: [catName(c.cat), c.def].filter(Boolean).join(' · '), kw: ['classe', 'terme', c.key, c.label, catName(c.cat), ...(c.aliases || [])], run });
+    const mk = (c, label, run) => ({ section: 'Terminologie', icon: dot(c), color: catOf(c.cat)?.color, label, sub: [catName(c.cat), plainDef(c.def)].filter(Boolean).join(' · '), kw: ['classe', 'terme', c.key, c.label, catName(c.cat), ...(c.aliases || [])], run });
     // « Hypota-Archon » : un préfixe suivi d'un terme propose directement la combinaison
     const sp = splitPrefixQuery(q), qq = sp ? sp.rest : nq;
     const pool = sp ? DW_CLASSES.filter((c) => !c.prefix).map((c) => mk(c, `${sp.prefix.label}-${c.label}`, () => insertMention(classItem(c.key, sp.prefix.key)))) : DW_CLASSES.map((c) => mk(c, c.label, () => insertMention(classItem(c.key))));

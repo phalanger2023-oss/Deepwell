@@ -8,6 +8,7 @@
 import express from 'express';
 import { db, getSetting, setSetting, tx } from './db.js';
 import { requireAuth, requireAdmin } from './auth.js';
+import { DEFAULT_CATEGORIES, DEFAULT_TERMS } from '../public/js/dwclasses.js';
 
 const SETTING = 'dw_terms';
 const HEX = /^#[0-9a-f]{6}$/i, KEY = /^[a-z0-9][a-z0-9_\-/]{0,39}$/, CAT = /^[a-z0-9][a-z0-9_-]{0,23}$/;
@@ -42,7 +43,7 @@ export function cleanTerms(b) {
     for (const w of [label, ...aliases]) { // un même mot ne peut pas désigner deux termes (remplacement automatique ambigu)
       const f = fold(w); if (words.has(f) && words.get(f) !== key) throw bad(`« ${w} » désigne déjà un autre terme`); words.set(f, key);
     }
-    keys.add(key); terms.push({ key, label, cat, def: text(t.def, 600), aliases, ...(t.prefix ? { prefix: true } : {}) });
+    keys.add(key); terms.push({ key, label, cat, def: text(t.def, 1500), aliases, ...(t.prefix ? { prefix: true } : {}), ...(t.noauto ? { noauto: true } : {}) });
   }
   const out = { v: 1, categories: cats, terms };
   if (JSON.stringify(out).length > 250_000) throw bad('Terminologie trop volumineuse');
@@ -117,6 +118,60 @@ export function migrate(from, to, labels = {}) {
   });
 }
 
+// ---------- fusion sans écrasement (import « Fusionner sans écraser ») ----------
+// ---------- ajouts livrés avec une mise à jour : fusionnés UNE fois, sans jamais toucher à ce que l'administrateur a modifié ----------
+const SEEDS = [{
+  id: '2026-12-25-lexique',
+  categories: [{ id: 'procedes', name: 'Procédés', color: '#6366f1' }, { id: 'abreviations', name: 'Abréviations', color: '#06b6d4' }, { id: 'structure-deepwell', name: 'Structure de Deepwell', color: '#f97316' }],
+  terms: [
+    { key: 'pac', label: 'P.A.C.', cat: 'procedes', def: 'procédé d’analyse complet — [document d’introduction](/#/page/1dce8a00-b982-4cdf-991a-fe342aa67f1a)', aliases: ['PAC'] },
+    { key: 'psa', label: 'P.S.A.', cat: 'procedes', def: 'procédé scolaire admonitionnel — [document d’introduction](/#/page/ebe8e29b-c48f-4129-b0d8-13a7e1559e55)', aliases: ['PSA'] },
+    { key: 'pcs', label: 'P.C.S.', cat: 'procedes', def: 'procédures de confinement spéciales — [document d’introduction](/#/page/43c252d5-059e-4237-b038-f165947f04fc)', aliases: ['PCS'] },
+    { key: 'poi', label: 'POI', cat: 'abreviations', def: 'person of interest', aliases: [] },
+    { key: 'ae', label: 'AE', cat: 'abreviations', def: 'abréviation de auto-explicatif', aliases: [] },
+    { key: 'wip', label: 'WIP', cat: 'abreviations', def: 'acronyme de Work in progress, travail en cours en français', aliases: [] },
+    { key: 'sites', label: 'Sites', cat: 'structure-deepwell', def: 'termes s’appliquant à mes différents domiciles à travers la narration admonitionnelle', aliases: [], noauto: true }, // mot courant : jamais remplacé automatiquement
+    { key: 'deepwell', label: 'Deepwell', cat: 'structure-deepwell', def: 'ma base de données personnelle, donc mon espace Notion et Google', aliases: [] },
+    { key: 'tmd', label: 'T.M.D.', cat: 'structure-deepwell', def: 'acronyme de Temporary Minor Deepwell — [document d’introduction](/#/page/2ef9b31c-52b9-4c84-ac66-6d4eff4b903d)', aliases: ['TMD'] },
+    { key: 'md', label: 'M.D.', cat: 'structure-deepwell', def: 'acronyme de Minor Deepwell — [document d’introduction](/#/page/c3cfb717-0f97-40a0-8616-f01b1469a8a0)', aliases: [] },
+    { key: 'rra', label: 'R.R.A.', cat: 'structure-deepwell', def: 'acronyme de Registre des réflexions archivées — [document d’introduction](/#/page/c3cfb717-0f97-40a0-8616-f01b1469a8a0)', aliases: [] },
+    { key: 'rgr', label: 'R.G.R.', cat: 'structure-deepwell', def: 'acronyme de Registre Global des Rapports — [document d’introduction](/#/page/c3cfb717-0f97-40a0-8616-f01b1469a8a0)', aliases: [] },
+    { key: 'rin', label: 'R.I.N.', cat: 'structure-deepwell', def: 'acronyme de Registre des Informations Notables — [document d’introduction](/#/page/c3cfb717-0f97-40a0-8616-f01b1469a8a0)', aliases: [] },
+    { key: 'ado', label: 'A.D.O.', cat: 'structure-deepwell', def: 'acronyme de Archive des Documents Obsolètes — [document d’introduction](/#/page/c3cfb717-0f97-40a0-8616-f01b1469a8a0)', aliases: [] },
+  ],
+}];
+export function applySeeds() {
+  let done; try { done = JSON.parse(getSetting('dw_terms_seeds', '[]')); } catch { done = []; }
+  if (!Array.isArray(done)) done = [];
+  let changed = false;
+  for (const seed of SEEDS) {
+    if (done.includes(seed.id)) continue;
+    const base = stored() || { categories: DEFAULT_CATEGORIES, terms: DEFAULT_TERMS };
+    try { const { out } = mergeSeed(seed, base); setSetting(SETTING, JSON.stringify(cleanTerms(out))); done.push(seed.id); changed = true; }
+    catch (e) { console.error('[terminologie] ajouts non appliqués :', e.message); }
+  }
+  if (changed) setSetting('dw_terms_seeds', JSON.stringify(done));
+  return changed;
+}
+
+/** Fusionne un lot dans la terminologie : un terme ou une catégorie déjà présent (même identifiant, même nom ou même synonyme) n'est JAMAIS modifié. */
+export function mergeSeed(seed, base) {
+  seed = { categories: Array.isArray(seed?.categories) ? seed.categories : [], terms: Array.isArray(seed?.terms) ? seed.terms : [] };
+  const cats = base.categories.map((c) => ({ ...c })), terms = base.terms.map((t) => ({ ...t })), added = { categories: 0, terms: 0, skipped: [] };
+  for (const c of seed.categories) if (!cats.some((x) => x.id === c.id || fold(x.name) === fold(c.name))) { cats.push({ ...c }); added.categories++; }
+  const catId = (id) => (cats.some((c) => c.id === id) ? id : cats.find((c) => fold(c.name) === fold(seed.categories.find((x) => x.id === id)?.name))?.id);
+  const taken = new Map(); for (const t of terms) for (const w of [t.label, ...(t.aliases || [])]) taken.set(fold(w), t.key);
+  for (const t of seed.terms) {
+    const cat = catId(t.cat);
+    if (!cat || terms.some((x) => x.key === t.key) || taken.has(fold(t.label))) { added.skipped.push(t.key); continue; }
+    const aliases = (t.aliases || []).filter((a) => !taken.has(fold(a)));
+    terms.push({ ...t, cat, aliases }); for (const w of [t.label, ...aliases]) taken.set(fold(w), t.key); added.terms++;
+  }
+  return { out: { v: 1, categories: cats, terms }, added };
+}
+
+applySeeds();
+
 export const termsRouter = express.Router();
 termsRouter.use(requireAuth);
 termsRouter.get('/', (req, res) => res.json({ custom: stored(), editable: req.user.role === 'admin' }));
@@ -127,6 +182,11 @@ termsRouter.put('/', requireAdmin, (req, res) => {
   const renamed = new Set((Array.isArray(req.body.renamed) ? req.body.renamed : []).map((x) => String(x)).filter((k) => out.terms.some((t) => t.key === k)));
   let refreshed = 0; if (renamed.size) refreshed = refreshPlain(Object.fromEntries(out.terms.map((t) => [t.key, t.label])), renamed);
   res.json({ ok: true, custom: out, refreshed });
+});
+termsRouter.post('/merge', requireAdmin, (req, res) => { // ajoute ce qui manque, ne modifie jamais l'existant (lu côté serveur : pas d'écrasement par une copie périmée)
+  const base = stored() || { categories: DEFAULT_CATEGORIES, terms: DEFAULT_TERMS };
+  let r; try { r = mergeSeed(req.body, base); r.out = cleanTerms(r.out); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  setSetting(SETTING, JSON.stringify(r.out)); res.json({ ok: true, custom: r.out, ...r.added });
 });
 termsRouter.delete('/', requireAdmin, (_req, res) => { setSetting(SETTING, ''); res.json({ ok: true }); });
 termsRouter.post('/migrate', requireAdmin, (req, res) => {

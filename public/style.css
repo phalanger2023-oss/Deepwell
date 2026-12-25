@@ -1389,3 +1389,9 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .tm-sw { display: flex; gap: 6px; flex-wrap: wrap; } .tm-swb { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--border); cursor: pointer; }
 .tm-cat-f { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .tm-mv { margin-left: auto; display: flex; gap: 2px; }
 @media (max-width: 700px) { .tm-bar .btn { flex: 1 1 auto; justify-content: center; } .tm-use { margin-left: 0; } }
+
+/* fiche d'un terme (clic sur la pastille) : définition avec liens */
+.tm-pop { position: fixed; z-index: 90; max-width: min(340px, calc(100vw - 16px)); padding: 10px 12px; background: var(--bg, #fff); color: var(--fg, #222); border: 1px solid var(--border, #ddd); border-top: 3px solid var(--tc, #888); border-radius: var(--radius, 8px); box-shadow: 0 6px 22px rgba(0,0,0,.25); font-size: .9rem; line-height: 1.4; }
+.tm-pop-h { font-weight: 700; margin-bottom: 4px; color: var(--tc, inherit); }
+.tm-pop-d { margin: 4px 0 0; }
+.tm-pop-d a { color: var(--accent, #2563eb); text-decoration: underline; padding: 2px 0; }

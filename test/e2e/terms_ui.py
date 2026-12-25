@@ -6,7 +6,8 @@ with sync_playwright() as pw:
     br = pw.chromium.launch(); ctx = br.new_context(viewport={'width': 1100, 'height': 900}, accept_downloads=True); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pid = setup(pg); r = pg.request
     pg.goto(B + '/#/settings/terms'); pg.wait_for_selector('.tm-row', timeout=8000)
-    assert pg.locator('.tm-state').inner_text() == 'Liste d’origine' and pg.locator('.tm-row').count() == 18
+    assert pg.locator('.tm-row').count() == 32, pg.locator('.tm-row').count()  # 18 d'origine + 14 ajoutés à la mise à jour
+    assert pg.locator('.tm-lnk').count() >= 9 and pg.locator('.tm-row', has_text='P.A.C.').count() == 1
     # nouveau terme dans une nouvelle catégorie colorée
     pg.get_by_role('button', name='Catégories').click(); pg.wait_for_selector('.tm-cat')
     pg.get_by_role('button', name='Ajouter une catégorie').click(); pg.locator('.tm-cat').last.locator('input.input').fill('Projets')
@@ -15,7 +16,7 @@ with sync_playwright() as pw:
     pg.get_by_role('button', name='Nouveau terme').click(); pg.wait_for_selector('.tm-form')
     pg.locator('.modal').get_by_label('Nom du terme').fill('Zorglub'); pg.locator('.modal').get_by_label('Catégorie').select_option(label='Projets'); pg.locator('.modal').get_by_label('Définition').fill('un terme de test'); pg.locator('.modal').get_by_label('Synonymes').fill('zorglubs, Zorg')
     pg.locator('.modal').get_by_role('button', name='Enregistrer').click(); pg.wait_for_selector('.tm-form', state='detached')
-    assert pg.locator('.tm-state').inner_text() == 'Liste personnalisée' and pg.locator('.tm-row').count() == 19
+    assert pg.locator('.tm-state').inner_text() == 'Liste personnalisée' and pg.locator('.tm-row').count() == 33
     srv = r.get(B + '/api/terms').json()['custom']; assert [t['key'] for t in srv['terms']][-1] == 'zorglub' and srv['categories'][-1]['name'] == 'Projets'
     # le terme est proposé par « // » avec sa couleur, et s'insère
     pg.goto(B + '/#/page/' + pid); pg.wait_for_selector('.block [contenteditable]', timeout=8000)

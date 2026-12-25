@@ -27,7 +27,7 @@ const base1 = () => ({
 });
 
 test('lecture : rien de personnalisé au départ ; écriture réservée à l’administrateur ; validation', async () => {
-  const g = await api('GET', '/api/terms'); assert.equal(g.status, 200); assert.equal(g.body.custom, null); assert.equal(g.body.editable, true);
+  const g = await api('GET', '/api/terms'); assert.equal(g.status, 200); assert.ok(g.body.custom.terms.some((x) => x.key === 'archon') && g.body.custom.terms.some((x) => x.key === 'pac'), 'termes d’origine + ajouts livrés'); assert.equal(g.body.editable, true);
   const put = (patch) => api('PUT', '/api/terms', { ...base1(), ...patch });
   assert.equal((await put({ categories: [] })).status, 400, 'au moins une catégorie');
   assert.equal((await put({ categories: [{ id: 'a', name: 'A', color: 'rouge' }] })).status, 400, 'couleur invalide');
@@ -69,4 +69,33 @@ test('usage, renommage (texte conservé mis à jour), remplacement et conversion
 
 test('remise à zéro : retour à la liste d’origine', async () => {
   assert.equal((await api('DELETE', '/api/terms')).status, 200); assert.equal((await api('GET', '/api/terms')).body.custom, null);
+});
+
+test('ajouts livrés : fusion sans écraser, idempotente, liens et option sans remplacement automatique', async () => {
+  const T = await import('../server/terms.js');
+  const seed = { categories: [{ id: 'a', name: 'Alpha', color: '#ffffff' }, { id: 'n', name: 'Nouvelle', color: '#010203' }], terms: [
+    { key: 'un', label: 'Un', cat: 'a', def: 'ECRASE', aliases: [] },
+    { key: 'nv', label: 'Nouveau', cat: 'n', def: 'x — [intro](/#/page/1dce8a00-b982-4cdf-991a-fe342aa67f1a)', aliases: ['uno', 'Nouv'], noauto: true },
+    { key: 'zz', label: 'UNO', cat: 'a', def: 'collision de nom', aliases: [] }] };
+  const b = base1(), { out, added } = T.mergeSeed(seed, b);
+  assert.equal(out.categories.find((c) => c.id === 'a').color, '#112233', 'catégorie existante intacte');
+  assert.equal(out.terms.find((x) => x.key === 'un').def, 'premier', 'terme existant intact');
+  assert.ok(!out.terms.some((x) => x.key === 'zz'), 'nom déjà pris par un synonyme : ignoré');
+  const nv = out.terms.find((x) => x.key === 'nv'); assert.deepEqual(nv.aliases, ['Nouv']); assert.equal(nv.noauto, true);
+  assert.equal(added.terms, 1); assert.equal(added.categories, 1);
+  const again = T.mergeSeed(seed, out); assert.equal(again.added.terms, 0); assert.equal(again.added.categories, 0);
+  const put = await api('PUT', '/api/terms', out); assert.equal(put.status, 200);
+  const g = await api('GET', '/api/terms'); const k = g.body.custom.terms.find((x) => x.key === 'nv'); assert.equal(k.noauto, true); assert.match(k.def, /\/#\/page\//);
+  const m = await api('POST', '/api/terms/merge', seed); assert.equal(m.status, 200); assert.equal(m.body.terms, 0);
+});
+
+test('mise à jour : les ajouts livrés sont appliqués une seule fois et une suppression ultérieure est respectée', async () => {
+  const T = await import('../server/terms.js'); const { getSetting, setSetting } = await import('../server/db.js');
+  await api('DELETE', '/api/terms'); setSetting('dw_terms_seeds', '[]');
+  assert.equal(T.applySeeds(), true);
+  const c = JSON.parse(getSetting('dw_terms', '')); const pac = c.terms.find((x) => x.key === 'pac');
+  assert.ok(pac && /\/#\/page\/1dce8a00/.test(pac.def)); assert.equal(c.terms.find((x) => x.key === 'sites').noauto, true);
+  assert.ok(c.terms.some((x) => x.key === 'archon'), 'termes d’origine conservés');
+  c.terms = c.terms.filter((x) => x.key !== 'pac'); setSetting('dw_terms', JSON.stringify(c));
+  assert.equal(T.applySeeds(), false); assert.ok(!JSON.parse(getSetting('dw_terms', '')).terms.some((x) => x.key === 'pac'));
 });

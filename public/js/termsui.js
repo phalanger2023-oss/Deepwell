@@ -3,7 +3,7 @@ import { h, toast, confirmBox, modal } from './util.js';
 import { api } from './api.js';
 import { vi } from './icons.js';
 import { saveBlob } from './school-files.js';
-import { setTerms, termsSnapshot, isCustom, catOf, setClassAuto, DEFAULT_TERMS } from './dwclasses.js';
+import { setTerms, termsSnapshot, isCustom, catOf, setClassAuto, DEFAULT_TERMS, parseDef, plainDef } from './dwclasses.js';
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -13,7 +13,7 @@ const slug = (s, taken) => {
   let k = base, i = 2; while (taken.has(k)) k = `${base}-${i++}`; return k;
 };
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const pill = (t, cat) => h('span', { class: `atom atom-dw_class${cat?.dashed ? ' dashed' : ''}`, style: `--tc:${cat?.color || '#8a8f98'}`, 'data-def': t.def ? `${t.label} : ${t.def}` : t.label }, t.label);
+const pill = (t, cat) => h('span', { class: `atom atom-dw_class${cat?.dashed ? ' dashed' : ''}`, style: `--tc:${cat?.color || '#8a8f98'}`, 'data-def': t.def ? `${t.label} : ${plainDef(t.def)}` : t.label }, t.label);
 
 export async function tabTerms(p, { section, S }) {
   const admin = S.me.role === 'admin';
@@ -37,9 +37,10 @@ export async function tabTerms(p, { section, S }) {
     const isNew = !term, t = term ? clone(term) : { key: '', label: '', cat: filter !== 'all' && cur.categories.some((c) => c.id === filter) ? filter : cur.categories[0].id, def: '', aliases: [] };
     const label = h('input', { class: 'input', value: t.label, maxlength: 40, placeholder: 'Ex. : Thaumiel', 'aria-label': 'Nom du terme' });
     const cat = h('select', { class: 'input', 'aria-label': 'Catégorie' }, cur.categories.map((c) => h('option', { value: c.id }, c.name)));
-    const def = h('textarea', { class: 'input', rows: 3, maxlength: 600, placeholder: 'Ce que ce terme signifie (affiché au survol)', 'aria-label': 'Définition' }); def.value = t.def || '';
+    const def = h('textarea', { class: 'input', rows: 3, maxlength: 1500, placeholder: 'Ce que ce terme signifie (affiché au survol). Pour un lien : [texte](adresse), par ex. [document d’introduction](/#/page/…)', 'aria-label': 'Définition' }); def.value = t.def || '';
     const aliases = h('input', { class: 'input', value: (t.aliases || []).join(', '), placeholder: 'Ex. : thaumiels, Thaum (séparés par des virgules)', 'aria-label': 'Synonymes' });
     const prefix = h('input', { type: 'checkbox' }); prefix.checked = !!t.prefix;
+    const noauto = h('input', { type: 'checkbox' }); noauto.checked = !!t.noauto;
     const prev = h('div', { class: 'tm-prev' });
     cat.value = t.cat;
     const draft = () => ({ ...t, label: label.value.trim() || 'Aperçu', cat: cat.value, def: def.value.trim() });
@@ -49,7 +50,7 @@ export async function tabTerms(p, { section, S }) {
       e.preventDefault();
       const next = clone(cur), name = label.value.trim(); if (!name) { toast('Donne un nom au terme', 'error'); return; }
       const al = aliases.value.split(',').map((x) => x.trim()).filter(Boolean);
-      const out = { key: isNew ? slug(name, new Set(next.terms.map((x) => x.key))) : t.key, label: name, cat: cat.value, def: def.value.trim(), aliases: al, ...(prefix.checked ? { prefix: true } : {}) };
+      const out = { key: isNew ? slug(name, new Set(next.terms.map((x) => x.key))) : t.key, label: name, cat: cat.value, def: def.value.trim(), aliases: al, ...(prefix.checked ? { prefix: true } : {}), ...(noauto.checked ? { noauto: true } : {}) };
       if (isNew) next.terms.push(out); else next.terms[next.terms.findIndex((x) => x.key === t.key)] = out;
       await save(next, !isNew && term.label !== name ? [t.key] : []); m.close(); toast(isNew ? 'Terme ajouté' : 'Terme enregistré');
     }) },
@@ -58,6 +59,7 @@ export async function tabTerms(p, { section, S }) {
     h('label', { class: 'field' }, h('span', {}, 'Définition'), def),
     h('label', { class: 'field' }, h('span', {}, 'Synonymes (optionnel)'), aliases, h('small', { class: 'muted' }, 'D’autres écritures du même terme : utilisées pour la recherche dans le menu « // » et par le remplacement automatique.')),
     h('label', { class: 'check' }, prefix, h('span', {}, ' Ce terme est un préfixe (à placer devant un autre, comme « Hypota-Archon »)')),
+    h('label', { class: 'check' }, noauto, h('span', {}, ' Pas de remplacement automatique (le terme reste proposé par « // », mais n’est jamais remplacé tout seul dans le texte)')),
     prev,
     h('div', { class: 'row-end', style: 'flex-wrap:wrap' },
       !isNew ? h('button', { type: 'button', class: 'btn danger', style: 'margin-right:auto', onclick: guard(async () => { m.close(); await removeTerm(term); }) }, vi('trash-2', 14), ' Supprimer') : null,
@@ -184,7 +186,7 @@ export async function tabTerms(p, { section, S }) {
         ...items.map((t) => h('div', { class: 'tm-row' },
           h('div', { class: 'tm-main', role: admin ? 'button' : null, tabindex: admin ? '0' : null, title: admin ? 'Modifier' : null, onclick: admin ? () => editTerm(t) : null, onkeydown: admin ? (e) => { if (e.key === 'Enter') editTerm(t); } : null },
             h('div', { class: 'tm-l' }, pill(t, c), t.prefix ? h('span', { class: 'tm-tag' }, 'préfixe') : null, counts ? h('span', { class: 'tm-use' + (counts[t.key] ? '' : ' none') }, counts[t.key] ? `${counts[t.key]} utilisation${counts[t.key] > 1 ? 's' : ''}` : 'inutilisé') : null),
-            t.def ? h('div', { class: 'tm-def' }, t.def) : h('div', { class: 'tm-def muted' }, 'Pas de définition'),
+            t.def ? h('div', { class: 'tm-def' }, ...parseDef(t.def).map((x) => (x.href ? h('a', { href: x.href, class: 'tm-lnk', onclick: (e) => e.stopPropagation() }, x.title) : (x.text ?? x.title)))) : h('div', { class: 'tm-def muted' }, 'Pas de définition'),
             t.aliases?.length ? h('div', { class: 'tm-al muted small' }, `Aussi : ${t.aliases.join(', ')}`) : null),
           admin ? h('div', { class: 'tm-act' },
             h('button', { class: 'icon-btn', title: 'Monter', 'aria-label': `Monter ${t.label}`, onclick: () => move(t, -1) }, '↑'), h('button', { class: 'icon-btn', title: 'Descendre', 'aria-label': `Descendre ${t.label}`, onclick: () => move(t, 1) }, '↓')) : null)))

@@ -42,7 +42,7 @@ let custom = false, BY_KEY = new Map(), RE = null, BY_WORD = new Map();
 function rebuild() {
   BY_KEY = new Map(DW_CLASSES.map((c) => [c.key, c])); BY_WORD = new Map();
   const mains = [], pres = [];
-  for (const c of DW_CLASSES) for (const w of [c.label, ...(c.aliases || [])]) { if (!w) continue; BY_WORD.set(fold(w), c); (c.prefix ? pres : mains).push(esc(w)); }
+  for (const c of DW_CLASSES) { if (c.noauto) continue; for (const w of [c.label, ...(c.aliases || [])]) { if (!w) continue; BY_WORD.set(fold(w), c); (c.prefix ? pres : mains).push(esc(w)); } } // `noauto` : reste dans le menu « // », jamais remplacé tout seul
   const long = (a) => [...new Set(a)].sort((x, y) => y.length - x.length).join('|'), P = long(pres) || '(?!)', W = long(mains) || '(?!)';
   const edge = '(?<![\\p{L}\\p{N}_/])', tail = '(?![\\p{L}\\p{N}_/])';
   RE = !mains.length && !pres.length ? null : new RegExp(`${edge}(?:(${P})[\\s-]?)?(${W})${tail}|${edge}(${P})(?![\\p{L}\\p{N}_])`, 'giu');
@@ -61,11 +61,20 @@ export const classOf = (key) => BY_KEY.get(String(key || '').toLowerCase()) || n
 export const classStyle = (key) => { const t = classOf(key), c = t && catOf(t.cat); return c ? { color: c.color, dashed: !!c.dashed } : null; };
 rebuild();
 
+/** Une définition peut contenir des liens : [texte](adresse). → [{ text }, { title, href }, …] */
+export function parseDef(def) {
+  const out = []; let last = 0, m; const re = /\[([^\]\n]+)\]\(([^)\s]+)\)/g, s = String(def ?? '');
+  while ((m = re.exec(s))) { if (m.index > last) out.push({ text: s.slice(last, m.index) }); out.push({ title: m[1], href: m[2] }); last = m.index + m[0].length; }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
+/** La définition sans la syntaxe des liens (menu, listes) : « Intro (P.A.C.) » au lieu de [Intro (P.A.C.)](adresse). */
+export const plainDef = (def) => parseDef(def).map((x) => x.text ?? x.title).join('');
 /** Définition complète d'une intégration (avec son préfixe éventuel). */
 export function classDef(m) {
   const c = classOf(m?.key); if (!c) return '';
   const pre = m.prefix ? classOf(m.prefix) : null;
-  const d = (x) => (x.def ? `${x.label} : ${x.def.replace(/[.\s]+$/, '')}.` : x.label);
+  const d = (x) => { const t = plainDef(x.def).trim(); return t ? `${x.label} : ${/[.!?…)]$/.test(t) ? t : `${t}.`}` : x.label; };
   return pre ? `${d(pre)} ${d(c)}` : d(c);
 }
 /** Texte affiché de l'intégration. */
