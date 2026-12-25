@@ -125,6 +125,7 @@ pushRouter.post('/inbox/seen', (req, res) => {
   db.prepare(`UPDATE notifications SET seen=1 WHERE user_id=?${id ? ' AND id=?' : ''}`).run(...(id ? [req.user.id, id] : [req.user.id]));
   res.json({ ok: true, unseen: db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND seen=0').get(req.user.id).n });
 });
+pushRouter.delete('/inbox/:id', (req, res) => { db.prepare('DELETE FROM notifications WHERE user_id=? AND id=?').run(req.user.id, req.params.id); res.json({ ok: true, unseen: db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND seen=0').get(req.user.id).n }); });
 pushRouter.delete('/inbox', (req, res) => { db.prepare('DELETE FROM notifications WHERE user_id=?').run(req.user.id); res.json({ ok: true }); });
 /** Notification d'essai vers TES appareils. */
 pushRouter.post('/test', async (req, res, next) => {

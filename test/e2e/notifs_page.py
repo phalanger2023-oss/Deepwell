@@ -17,16 +17,27 @@ with sync_playwright() as pw:
     badge = r.get(B + '/api/push/inbox?limit=0').json(); assert badge['unseen'] == 4 and badge['items'] == [], badge
     pg.goto(B + '/'); pg.wait_for_selector('.abs-bell', timeout=8000)
     assert pg.locator('.abs-badge').inner_text() == '4'
-    pg.click('.abs-bell'); pg.wait_for_selector('.nt-item', timeout=5000); assert pg.locator('.nt-item').count() == 4 and pg.locator('.nt-item.unseen').count() == 4
+    pg.click('.abs-bell'); pg.wait_for_selector('.nt-card', timeout=5000); assert pg.locator('.nt-card').count() == 4 and pg.locator('.nt-card.unseen').count() == 4
     # clic : ouvre la page des absences (cause) et marque comme lue
-    pg.locator('.nt-item', has_text='Absence · test').click(); pg.wait_for_selector('.abs-page .abs-status', timeout=8000)
+    pg.locator('.nt-card', has_text='Absence · test').locator('.nt-hit').click(); pg.wait_for_selector('.abs-page .abs-status', timeout=8000)
     assert r.get(B + '/api/push/inbox?limit=0').json()['unseen'] == 3
-    pg.go_back(); pg.wait_for_selector('.nt-item'); assert pg.locator('.nt-item.unseen').count() == 3
-    pg.locator('.nt-item', has_text='Météo').click(); pg.wait_for_function(f"location.hash.includes('{other}')")
-    pg.go_back(); pg.wait_for_selector('.nt-item')
-    pg.locator('.nt-item', has_text='Redémarrage').click(); pg.wait_for_function("location.hash.includes('settings/status')")
+    pg.go_back(); pg.wait_for_selector('.nt-card'); assert pg.locator('.nt-card.unseen').count() == 3
+    pg.locator('.nt-card', has_text='Météo').locator('.nt-hit').click(); pg.wait_for_function(f"location.hash.includes('{other}')")
+    pg.go_back(); pg.wait_for_selector('.nt-card')
+    pg.locator('.nt-card', has_text='Redémarrage').locator('.nt-hit').click(); pg.wait_for_function("location.hash.includes('settings/status')")
     # ouvrir la page des absences marque les alertes 'abs-' comme lues (déjà le cas ici) ; tout marquer / tout effacer
-    pg.goto(B + '/#/notifications'); pg.wait_for_selector('.nt-item'); pg.get_by_text('Tout marquer comme lu').click(); pg.wait_for_function("!document.querySelector('.nt-item.unseen')")
+    # filtres et suppression d'une notification
+    pg.goto(B + '/#/notifications'); pg.wait_for_selector('.nt-card')
+    n0 = pg.locator('.nt-card').count(); pg.locator('.nt-chip', has_text='Serveur').click(); assert pg.locator('.nt-card').count() == 1 and 'Redémarrage' in pg.locator('.nt-card').inner_text()
+    pg.locator('.nt-chip', has_text='Toutes').click(); assert pg.locator('.nt-card').count() == n0
+    pg.locator('.nt-card', has_text='Redémarrage').locator('.nt-x').click(); pg.wait_for_function(f"document.querySelectorAll('.nt-card').length == {n0 - 1}")
+    assert len(r.get(B + '/api/push/inbox').json()['items']) == n0 - 1
+    # téléphone : pas de débordement horizontal, cibles tactiles assez grandes
+    pg.set_viewport_size({'width': 390, 'height': 800}); pg.wait_for_timeout(200)
+    assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'débordement horizontal'
+    assert pg.locator('.nt-x').first.bounding_box()['width'] >= 44 and pg.locator('.nt-bar .btn').first.bounding_box()['height'] >= 44
+    pg.screenshot(path='/tmp/nt_mobile.png'); pg.set_viewport_size({'width': 1100, 'height': 900})
+    pg.goto(B + '/#/notifications'); pg.wait_for_selector('.nt-card'); pg.get_by_text('Tout lu', exact=True).click(); pg.wait_for_function("!document.querySelector('.nt-card.unseen')")
     assert r.get(B + '/api/push/inbox?limit=0').json()['unseen'] == 0 and pg.locator('.abs-badge').count() == 0
     pg.get_by_text('Tout effacer').click(); pg.get_by_role('button', name='Confirmer').click(); pg.wait_for_selector('.nt-list:has-text("Aucune notification")')
     assert r.get(B + '/api/push/inbox').json()['items'] == []

@@ -24,6 +24,7 @@ export const RELEASES = [
       'Zones de censure : les anciens « REDACTED » et le surlignage noir ne font plus qu’un. Le texte caché est chiffré sur le serveur (il n’apparaît plus ni dans la page, ni dans la recherche, ni dans l’historique) et seul son créateur peut le lire, par double-clic. Le créateur a aussi un clic droit : voir, modifier le texte, retirer la censure, supprimer. Pour en créer une : sélectionne du texte puis le bouton noir de la barre, ou tape « / » puis « censure ». Toutes les anciennes zones REDACTED sont converties automatiquement (une sauvegarde est faite juste avant).',
     ],
     ameliorations: [
+      'Page Notifications repensée pour le téléphone : cartes plus grandes avec une couleur par catégorie, filtres (toutes, non lues, par catégorie), suppression d’une notification d’un appui sur ✕, et barre « Tout lu / Tout effacer » toujours visible en bas.',
       'Les classes insérées avec « // » (Neutra, Thaumiel…) passent de l’ovale à contour à un petit rectangle arrondi, sans contour, plus sobre.',
       'Page météo des trajets : chaque risque n’apparaît plus qu’une seule fois par période, avec son niveau en couleur ; les messages « plusieurs risques cumulés » sont remplacés par la liste précise des risques concernés. Le détail par lieu ne s’affiche que lorsqu’un lieu est nettement pire que l’autre.',
       'Page météo des trajets : brouillard, nuit et vent évalués de façon moins sévère (la pluie et le gel restent évalués strictement) ; le brouillard indique la visibilité en mètres.',

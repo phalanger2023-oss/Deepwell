@@ -1352,3 +1352,23 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .mono-periods { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 @media (max-width: 700px) { .mono-hours { gap: 1px; } .mh-t { font-size: .6em; } .mh-sun { font-size: .75em; } .mono-periods { grid-template-columns: 1fr; } }
 .mono-sun { display: flex; flex-wrap: wrap; gap: 4px 16px; } .mono-sun span { white-space: nowrap; }
+
+/* Notifications : cartes, filtres, barre d'actions (pensé pour le téléphone) */
+.nt-page { padding-bottom: 96px; }
+.nt-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; } .nt-head .title { margin-bottom: 2px; } .nt-sub { color: var(--muted); font-size: .92em; min-height: 1.2em; }
+.nt-gear { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--border); color: var(--fg); }
+.nt-chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; } .nt-chips::-webkit-scrollbar { display: none; }
+.nt-chip { flex: none; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; font-size: .92em; cursor: pointer; white-space: nowrap; }
+.nt-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.nt-card { --k: var(--accent); position: relative; display: flex; align-items: stretch; margin-bottom: 8px; border: 1px solid var(--border); border-left: 4px solid var(--k); border-radius: 14px; background: var(--bg); overflow: hidden; }
+.nt-card.unseen { background: color-mix(in srgb, var(--k) 9%, var(--bg)); }
+.nt-hit { flex: 1; min-width: 0; display: flex; gap: 12px; padding: 14px 4px 12px 12px; cursor: pointer; color: var(--fg); -webkit-tap-highlight-color: transparent; } .nt-hit:active { background: var(--hover); } .nt-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nt-card .nt-ico { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--k) 18%, transparent); color: var(--k); margin: 0; opacity: 1; }
+.nt-card .nt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.nt-title { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; } .nt-card .nt-dot { display: inline-block; vertical-align: middle; width: 9px; height: 9px; margin: 0 7px 2px 0; border-radius: 50%; background: var(--k); }
+.nt-card .nt-body { color: var(--muted); font-size: .94em; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
+.nt-meta { display: flex; align-items: center; gap: 6px; font-size: .82em; color: var(--muted); } .nt-open { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--k); font-weight: 600; }
+.nt-x { flex: none; width: 46px; display: flex; align-items: flex-start; justify-content: center; padding-top: 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; } .nt-x:hover, .nt-x:active { color: var(--fg); background: var(--hover); }
+.nt-empty { padding: 28px 8px; text-align: center; line-height: 1.5; }
+.nt-bar { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px)); margin-top: 10px; background: linear-gradient(to top, var(--bg) 70%, transparent); } .nt-bar .btn { flex: 1; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+@media (max-width: 700px) { .nt-page { padding-left: 12px; padding-right: 12px; } .nt-card { border-radius: 12px; } .nt-day { margin-top: 16px; } }
