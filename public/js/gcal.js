@@ -36,6 +36,7 @@ export function gcalSection(page) {
           h('span', { class: 'muted small' }, st.pending ? '⏳ Synchronisation en cours…' : `✅ ${st.synced} événement${st.synced > 1 ? 's' : ''} dans Google Agenda`),
           h('button', { class: 'btn small', onclick: async () => { try { await api.post(`/api/gcal/${page.id}/sync`, { full: true }); toast('Tout est renvoyé à Google Agenda'); setTimeout(draw, 1500); } catch (e) { toast(e.message, 'error'); } } }, vi('refresh-cw', 14), 'Tout renvoyer')),
         st.error ? h('div', { class: 'form-err' }, st.error, ' (nouvelle tentative automatique)') : null,
+        st.issues?.length ? h('div', { class: 'form-err' }, h('b', {}, `⚠️ ${st.issues.length} page${st.issues.length > 1 ? 's' : ''} non envoyée${st.issues.length > 1 ? 's' : ''} à Google Agenda`), ...st.issues.map((i) => h('div', { class: 'small' }, h('a', { href: `#/page/${i.page_id}` }, i.title), ` : ${i.reason}${i.start ? ` (date : ${i.start})` : ''}`)), h('small', { class: 'muted' }, 'Corrige la date de la page : elle partira toute seule. Les autres pages ne sont pas bloquées.')) : null,
         h('small', { class: 'muted' }, 'Google Home lit l’agenda de ton compte : « Ok Google, qu’est-ce que j’ai à faire mardi ? ». Si rien ne revient avec l’agenda « DeepWell » à part, choisis « Mon agenda principal ».')) : null);
   };
   draw();

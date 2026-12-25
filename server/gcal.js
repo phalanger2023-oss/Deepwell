@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS gcal_config(
 CREATE TABLE IF NOT EXISTS gcal_calendars(user_id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, summary TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gcal_events(
   page_id TEXT PRIMARY KEY, database_id TEXT NOT NULL, user_id TEXT NOT NULL, calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, hash TEXT NOT NULL, synced_at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS gcal_events_db ON gcal_events(database_id);`);
+CREATE INDEX IF NOT EXISTS gcal_events_db ON gcal_events(database_id);
+CREATE TABLE IF NOT EXISTS gcal_issues(page_id TEXT PRIMARY KEY, database_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, start TEXT, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS gcal_issues_db ON gcal_issues(database_id);`);
 
 const API = 'https://www.googleapis.com/calendar/v3';
 const CAL_NAME = 'DeepWell';
@@ -64,10 +66,11 @@ const dayPlus = (iso, n) => { const [y, m, d] = iso.split('-').map(Number), t = 
 /** Heure « murale » (sans fuseau) + n minutes, sans passer par le fuseau du serveur. */
 const wallPlus = (s, min) => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s); const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + min, +(m[6] || 0))); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}T${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}:${pad(t.getUTCSeconds())}`; };
 /** Heure « murale » valide (jour réel, 00–23 h, 00–59 min) → 'AAAA-MM-JJTHH:MM:SS', sinon null (Google refuse sinon : « Invalid start time »). */
+const YEAR_OK = (y) => y >= 1990 && y <= 2100; // une faute de frappe (0202, 20226…) donne une date que Google refuse
 const wallOk = (s) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s); if (!m) return null;
   const [y, mo, d, hh, mi, ss] = [+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0)], t = new Date(Date.UTC(y, mo - 1, d));
-  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || hh > 23 || mi > 59 || ss > 59) return null;
+  if (!YEAR_OK(y) || t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || hh > 23 || mi > 59 || ss > 59) return null;
   return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${pad(ss)}`;
 };
 const timed = (s, tz) => {
@@ -79,6 +82,7 @@ export function eventTimes(date, tz) {
   const s = date?.start, e = date?.end || null;
   if (typeof s !== 'string') return null;
   if (DATE_ONLY.test(s)) {
+    const dt = new Date(`${s}T00:00:00Z`); if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== s || !YEAR_OK(+s.slice(0, 4))) return null;
     const last = e && DATE_ONLY.test(e.slice(0, 10)) && e.slice(0, 10) >= s ? e.slice(0, 10) : s;
     return { start: { date: s }, end: { date: dayPlus(last, 1) } }; // fin « exclusive » chez Google
   }
@@ -104,7 +108,7 @@ const AGENDA_WORDS = { TST: 'test', DVR: 'devoir', PRP: 'devoir côté' };
 export const agendaWords = (text) => String(text ?? '').replace(/(?<![A-Za-zÀ-ÿ0-9])(TST|DVR|PRP)(?![A-Za-zÀ-ÿ0-9])/g, (m) => AGENDA_WORDS[m]);
 
 /** Événements voulus pour une base : page_id → {summary, description, start, end}. */
-export function desiredEvents(databaseId, cfg) {
+export function desiredEvents(databaseId, cfg, issues = []) {
   const dbRow = db.prepare('SELECT schema FROM pages WHERE id=?').get(databaseId), schema = parse(dbRow?.schema, {}) || {};
   const textProps = Object.keys(schema).filter((k) => schema[k].type !== 'title' && k !== cfg.date_prop && ['select', 'status', 'multi_select', 'rich_text', 'number', 'url'].includes(schema[k].type)).slice(0, 8);
   const anyLock = !!db.prepare('SELECT 1 FROM page_locks LIMIT 1').get();
@@ -114,7 +118,8 @@ export function desiredEvents(databaseId, cfg) {
   for (const r of db.prepare("SELECT id,title,props FROM pages WHERE parent_id=? AND kind='page' AND archived=0").all(databaseId)) {
     const props = parse(r.props, {});
     const times = eventTimes(props?.[cfg.date_prop]?.date, cfg.tz);
-    if (!times || (locked && locked.get(r.id))) continue;
+    if (!times) { const st = props?.[cfg.date_prop]?.date?.start; if (st) issues.push({ page_id: r.id, title: r.title || 'Sans titre', reason: 'Date inutilisable (jour ou heure inexistant, année improbable)', start: String(st).slice(0, 40) }); continue; }
+    if (locked && locked.get(r.id)) continue;
     const lines = textProps.map((k) => propLine(k, props[k])).filter(Boolean).map(agendaWords);
     const subjKey = Object.keys(schema).find((k) => /^mati/i.test(k.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) && ['select', 'status', 'multi_select', 'rich_text'].includes(schema[k].type)), sv = subjKey ? props[subjKey]?.[schema[subjKey].type] : null;
     const subject = Array.isArray(sv) ? sv.map((x) => x.name ?? x.plain_text ?? '').filter(Boolean).join(', ') : (sv?.name || '');
@@ -126,7 +131,7 @@ export function desiredEvents(databaseId, cfg) {
 }
 
 // ---------- réconciliation ----------
-const BAD = new Map(); // page_id → empreinte refusée par Google (400) : pas de nouvel essai tant que la page ne change pas
+const BAD = new Map(); // page_id → {h: empreinte refusée par Google (400), msg} : pas de nouvel essai tant que la page ne change pas
 const chain = new Map(); // un seul passage à la fois par base (pas de doublons si deux tâches se chevauchent)
 const serial = (key, fn) => { const run = (chain.get(key) || Promise.resolve()).catch(() => {}).then(fn); chain.set(key, run); run.finally(() => { if (chain.get(key) === run) chain.delete(key); }).catch(() => {}); return run; };
 
@@ -142,11 +147,12 @@ export function syncDatabase(databaseId) {
     if (!cfg) return { created: 0, updated: 0, removed: 0 };
     const dbExists = !!db.prepare('SELECT 1 FROM pages WHERE id=? AND archived=0').get(databaseId);
     const stats = { created: 0, updated: 0, removed: 0 };
-    const want = cfg.enabled && dbExists ? desiredEvents(databaseId, cfg) : new Map();
+    const issues = [], want = cfg.enabled && dbExists ? desiredEvents(databaseId, cfg, issues) : new Map();
+    const saveIssues = () => { db.prepare('DELETE FROM gcal_issues WHERE database_id=?').run(databaseId); if (cfg.enabled && dbExists) for (const i of issues) db.prepare('INSERT OR REPLACE INTO gcal_issues(page_id,database_id,title,reason,start,at) VALUES(?,?,?,?,?,?)').run(i.page_id, databaseId, i.title, i.reason, i.start || null, now()); };
     const have = new Map(db.prepare('SELECT * FROM gcal_events WHERE database_id=?').all(databaseId).map((e) => [e.page_id, e]));
     const target = cfg.target === 'primary' ? 'primary' : db.prepare('SELECT calendar_id FROM gcal_calendars WHERE user_id=?').get(cfg.user_id)?.calendar_id || null;
     const work = [...have].some(([pid, ev]) => !want.has(pid) || ev.calendar_id !== target) || [...want].some(([pid, b]) => have.get(pid)?.hash !== sha(JSON.stringify([b, target])));
-    if (!work) { if (!dbExists) db.prepare('DELETE FROM gcal_config WHERE database_id=?').run(databaseId); return stats; } // rien à faire : aucun appel à Google
+    if (!work) { saveIssues(); if (!dbExists) db.prepare('DELETE FROM gcal_config WHERE database_id=?').run(databaseId); return stats; } // rien à faire : aucun appel à Google
     const token = await accessToken(cfg.user_id);
     let calId = want.size ? await calendarFor(cfg, token) : null;
     for (const [pid, ev] of have) if (!want.has(pid) || ev.calendar_id !== calId) { await removeEvent(token, ev); have.delete(pid); stats.removed++; }
@@ -162,16 +168,18 @@ export function syncDatabase(databaseId) {
           forgetCalendar(cfg.user_id, calId); calId = await calendarFor(cfg, token); return (await g(token, 'POST', `/calendars/${encodeURIComponent(calId)}/events`, body)).id;
         }
       };
-      if (BAD.get(pid) === h) { (stats.skipped ||= []).push(pid); continue; } // déjà refusé par Google tel quel : on n'insiste pas
+      const ttl = db.prepare('SELECT title FROM pages WHERE id=?').get(pid)?.title || 'Sans titre';
+      if (BAD.get(pid)?.h === h) { (stats.skipped ||= []).push(pid); issues.push({ page_id: pid, title: ttl, reason: BAD.get(pid).msg, start: body.start?.dateTime || body.start?.date }); continue; } // déjà refusé par Google tel quel : on n'insiste pas
       try {
         if (!ev) { save(await create()); stats.created++; continue; }
         try { await g(token, 'PATCH', `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(ev.event_id)}`, body); save(ev.event_id); stats.updated++; }
         catch (e) { if (e.status !== 404 && e.status !== 410) throw e; save(await create()); stats.created++; } // événement supprimé à la main chez Google : recréé
       } catch (e) {
         if (e.status !== 400) throw e; // panne réseau, accès refusé… : on réessaie plus tard
-        BAD.set(pid, h); (stats.skipped ||= []).push(pid); console.warn(`[gcal] événement ignoré (page ${pid}) : ${e.message} — début ${JSON.stringify(body.start)}`); // une page aux données refusées ne bloque plus les autres
+        BAD.set(pid, { h, msg: `Refusé par Google : ${String(e.message).replace(/^Google Agenda : /, '')}` }); (stats.skipped ||= []).push(pid); issues.push({ page_id: pid, title: ttl, reason: BAD.get(pid).msg, start: body.start?.dateTime || body.start?.date }); console.warn(`[gcal] événement ignoré (page ${pid}) : ${e.message} — début ${JSON.stringify(body.start)}`); // une page aux données refusées ne bloque plus les autres
       }
     }
+    saveIssues();
     if (!cfg.enabled || !dbExists) db.prepare('DELETE FROM gcal_events WHERE database_id=?').run(databaseId);
     if (!dbExists) db.prepare('DELETE FROM gcal_config WHERE database_id=?').run(databaseId);
     return stats;
@@ -220,7 +228,7 @@ gcalRouter.get('/:dbId', requireAuth, (req, res) => {
   const t = db.prepare('SELECT email FROM drive_tokens WHERE user_id=?').get(req.user.id);
   res.json({ configured: driveConfigured(), connected: !!t, email: t?.email || null, calendar: !!t && hasCalendarScope(req.user.id),
     date_props: dateProps(p.schema), config: cfg ? { enabled: !!cfg.enabled, date_prop: cfg.date_prop, target: cfg.target } : null,
-    synced: db.prepare('SELECT COUNT(*) c FROM gcal_events WHERE database_id=?').get(p.id).c, pending, error: last && last.status !== 'done' ? last.last_error || null : null });
+    synced: db.prepare('SELECT COUNT(*) c FROM gcal_events WHERE database_id=?').get(p.id).c, issues: db.prepare('SELECT page_id,title,reason,start FROM gcal_issues WHERE database_id=? ORDER BY title').all(p.id), pending, error: last && last.status !== 'done' ? last.last_error || null : null });
 });
 
 gcalRouter.put('/:dbId', requireAuth, (req, res) => {

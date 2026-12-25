@@ -117,7 +117,7 @@ test('Google Agenda : création, modification, suppression, verrouillage, agenda
 
 test('dates impossibles : l’événement est ignoré, les autres continuent (plus de « Invalid start time » en boucle)', async () => {
   const G = await import('../server/gcal.js'), tz = 'Europe/Brussels';
-  assert.equal(G.eventTimes({ start: '2026-02-30T08:00' }, tz), null, '30 février');
+  assert.equal(G.eventTimes({ start: '2026-02-30T08:00' }, tz), null, '30 février'); assert.equal(G.eventTimes({ start: '0202-12-18' }, tz), null, 'année 0202'); assert.equal(G.eventTimes({ start: '20226-12-18T08:00' }, tz), null);
   assert.equal(G.eventTimes({ start: '2026-12-18T25:00' }, tz), null, '25 h');
   assert.equal(G.eventTimes({ start: '2026-12-18T08:75' }, tz), null, '75 min');
   assert.equal(G.eventTimes({ start: '2026-12-18T08:00+99:99' }, tz), null, 'décalage absurde');
@@ -134,11 +134,16 @@ test('une page refusée par Google (400) n’empêche pas les autres d’être s
   await api('PATCH', `/api/pages/${dbp.id}`, { schema: { Name: { id: 'title', name: 'Name', type: 'title', title: {} }, Date: { id: 'd', name: 'Date', type: 'date', date: {} } } });
   const mk = async (title, d) => { const r = (await api('POST', '/api/pages', { parent_id: dbp.id, title })).body; await api('PATCH', `/api/pages/${r.id}`, { props: { Date: d } }); return r; };
   await mk('Bonne page A', date('2026-12-10')); await mk('REFUSE ma date', date('2026-12-11T08:00')); await mk('Bonne page B', date('2026-12-12'));
+  await mk('Année folle', date('0202-12-18')); await mk('Jour inexistant', date('2026-02-30'));
   assert.equal((await api('PUT', `/api/gcal/${dbp.id}`, { enabled: true, date_prop: 'Date', target: 'dedicated', tz: 'Europe/Brussels' })).status, 200);
   await flush();
   const titles = events().map((e) => e.summary);
   assert.ok(titles.includes('Bonne page A') && titles.includes('Bonne page B'), 'les bonnes pages sont dans l’agenda');
   assert.ok(!titles.some((t) => /REFUSE/.test(t)));
   assert.equal(DB.prepare("SELECT COUNT(*) c FROM jobs WHERE type='gcal.sync' AND status='failed'").get().c, 0, 'aucune tâche en échec');
+  const st = (await api('GET', `/api/gcal/${dbp.id}`)).body;
+  assert.deepEqual(st.issues.map((i) => i.title).sort(), ['Année folle', 'Jour inexistant', 'REFUSE ma date'], 'les pages ignorées sont listées avec la raison');
+  assert.ok(st.issues.every((i) => i.reason && i.page_id));
+  assert.equal(st.synced, 2);
   void uidv;
 });
