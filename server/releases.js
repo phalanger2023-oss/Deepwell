@@ -29,6 +29,8 @@ export const RELEASES = [
       'Page météo des trajets : brouillard, nuit et vent évalués de façon moins sévère (la pluie et le gel restent évalués strictement) ; le brouillard indique la visibilité en mètres.',
     ],
     corrections: [
+      'Synchronisation Google Agenda : une page dont la date est refusée par Google (date impossible, heure invalide, fin avant le début) ne bloque plus les autres pages ; elle est ignorée au lieu de faire échouer la synchronisation en boucle. Les anciens échecs disparaissent une fois la synchronisation rétablie.',
+      'Page Statut et alerte « tâches en échec » : le type de tâche et la dernière erreur sont maintenant indiqués.',
       'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant ajoutés au manifeste ; barre de navigation et fond de l’app Android en noir profond (plus de fond orange).',
     ],
   },

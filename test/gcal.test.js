@@ -25,6 +25,7 @@ globalThis.fetch = async (url, opts = {}) => {
   const mm = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(p);
   if (mm) {
     const cal = CAL.get(decodeURIComponent(mm[1])); if (!cal) return J({ error: { message: 'Not Found' } }, 404);
+    if (m === 'POST' && /REFUSE/.test(body.summary)) return J({ error: { message: 'Invalid start time.' } }, 400); // page dont Google refuse la date
     if (m === 'POST') { const id = `ev${++seq}`; cal.events.set(id, { id, ...body }); return J({ id }); }
     const ev = cal.events.get(decodeURIComponent(mm[2])); if (!ev) return J({ error: { message: 'Not Found' } }, 404);
     if (m === 'PATCH') { Object.assign(ev, body); return J({ id: ev.id }); }
@@ -112,4 +113,32 @@ test('Google Agenda : création, modification, suppression, verrouillage, agenda
   // désactiver : tout ce que DeepWell avait créé disparaît
   assert.equal((await api('PUT', `/api/gcal/${dbp.id}`, { enabled: false })).status, 200); await flush();
   assert.equal(events().length, 0); assert.equal((await api('GET', `/api/gcal/${dbp.id}`)).body.synced, 0);
+});
+
+test('dates impossibles : l’événement est ignoré, les autres continuent (plus de « Invalid start time » en boucle)', async () => {
+  const G = await import('../server/gcal.js'), tz = 'Europe/Brussels';
+  assert.equal(G.eventTimes({ start: '2026-02-30T08:00' }, tz), null, '30 février');
+  assert.equal(G.eventTimes({ start: '2026-12-18T25:00' }, tz), null, '25 h');
+  assert.equal(G.eventTimes({ start: '2026-12-18T08:75' }, tz), null, '75 min');
+  assert.equal(G.eventTimes({ start: '2026-12-18T08:00+99:99' }, tz), null, 'décalage absurde');
+  const ok = G.eventTimes({ start: '2026-12-18T08:00:00.000', end: '2026-12-18T07:00' }, tz);
+  assert.equal(ok.start.dateTime, '2026-12-18T08:00:00', 'fraction retirée'); assert.equal(ok.end.dateTime, '2026-12-18T09:00:00', 'fin avant le début : +1 h');
+  assert.equal(G.eventTimes({ start: '2026-12-18T08:00', end: '2026-12-18T99:00' }, tz).end.dateTime, '2026-12-18T09:00:00', 'fin invalide : +1 h');
+  assert.equal(G.eventTimes({ start: '2026-12-18T08:00+0100' }, tz).start.dateTime, '2026-12-18T07:00:00.000Z', 'décalage sans deux-points');
+  assert.deepEqual(G.eventTimes({ start: '2026-12-18' }, tz), { start: { date: '2026-12-18' }, end: { date: '2026-12-19' } });
+});
+
+test('une page refusée par Google (400) n’empêche pas les autres d’être synchronisées et ne fait plus échouer la tâche', async () => {
+  const uidv = DB.prepare('SELECT id FROM users').get().id;
+  const dbp = (await api('POST', '/api/pages', { kind: 'database', title: 'Agenda 2' })).body;
+  await api('PATCH', `/api/pages/${dbp.id}`, { schema: { Name: { id: 'title', name: 'Name', type: 'title', title: {} }, Date: { id: 'd', name: 'Date', type: 'date', date: {} } } });
+  const mk = async (title, d) => { const r = (await api('POST', '/api/pages', { parent_id: dbp.id, title })).body; await api('PATCH', `/api/pages/${r.id}`, { props: { Date: d } }); return r; };
+  await mk('Bonne page A', date('2026-12-10')); await mk('REFUSE ma date', date('2026-12-11T08:00')); await mk('Bonne page B', date('2026-12-12'));
+  assert.equal((await api('PUT', `/api/gcal/${dbp.id}`, { enabled: true, date_prop: 'Date', target: 'dedicated', tz: 'Europe/Brussels' })).status, 200);
+  await flush();
+  const titles = events().map((e) => e.summary);
+  assert.ok(titles.includes('Bonne page A') && titles.includes('Bonne page B'), 'les bonnes pages sont dans l’agenda');
+  assert.ok(!titles.some((t) => /REFUSE/.test(t)));
+  assert.equal(DB.prepare("SELECT COUNT(*) c FROM jobs WHERE type='gcal.sync' AND status='failed'").get().c, 0, 'aucune tâche en échec');
+  void uidv;
 });

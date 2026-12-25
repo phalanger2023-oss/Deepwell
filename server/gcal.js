@@ -63,7 +63,17 @@ const pad = (n) => String(n).padStart(2, '0');
 const dayPlus = (iso, n) => { const [y, m, d] = iso.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d + n)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
 /** Heure « murale » (sans fuseau) + n minutes, sans passer par le fuseau du serveur. */
 const wallPlus = (s, min) => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s); const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + min, +(m[6] || 0))); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}T${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}:${pad(t.getUTCSeconds())}`; };
-const timed = (s, tz) => (HAS_OFFSET.test(s) ? { dateTime: new Date(s).toISOString(), timeZone: tz } : { dateTime: s.replace(' ', 'T').replace(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$/, '$1:00'), timeZone: tz });
+/** Heure « murale » valide (jour réel, 00–23 h, 00–59 min) → 'AAAA-MM-JJTHH:MM:SS', sinon null (Google refuse sinon : « Invalid start time »). */
+const wallOk = (s) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s); if (!m) return null;
+  const [y, mo, d, hh, mi, ss] = [+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0)], t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || hh > 23 || mi > 59 || ss > 59) return null;
+  return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${pad(ss)}`;
+};
+const timed = (s, tz) => {
+  if (HAS_OFFSET.test(s)) { const t = new Date(s.replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')); return Number.isNaN(t.getTime()) ? null : { dateTime: t.toISOString(), timeZone: tz }; }
+  const w = wallOk(s); return w ? { dateTime: w, timeZone: tz } : null;
+};
 /** {start,end} Notion → début/fin d'événement Google ; null si la date est inutilisable. */
 export function eventTimes(date, tz) {
   const s = date?.start, e = date?.end || null;
@@ -74,10 +84,10 @@ export function eventTimes(date, tz) {
   }
   if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) return null;
   const start = timed(s, tz);
-  let end;
-  if (e && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(e)) end = timed(e, tz);
-  else if (HAS_OFFSET.test(s)) end = { dateTime: new Date(new Date(s).getTime() + 3600_000).toISOString(), timeZone: tz };
-  else end = { dateTime: wallPlus(s, 60), timeZone: tz };
+  if (!start) return null; // date impossible (ex. 30 février, 25 h) : l'événement est ignoré au lieu de faire échouer toute la synchro
+  const plus1h = () => (HAS_OFFSET.test(s) ? { dateTime: new Date(new Date(start.dateTime).getTime() + 3600_000).toISOString(), timeZone: tz } : { dateTime: wallPlus(start.dateTime, 60), timeZone: tz });
+  let end = e && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(e) ? timed(e, tz) : null;
+  if (!end || (end.dateTime <= start.dateTime && end.dateTime.length === start.dateTime.length)) end = plus1h(); // fin invalide ou avant le début : 1 h par défaut
   return { start, end };
 }
 
@@ -116,6 +126,7 @@ export function desiredEvents(databaseId, cfg) {
 }
 
 // ---------- réconciliation ----------
+const BAD = new Map(); // page_id → empreinte refusée par Google (400) : pas de nouvel essai tant que la page ne change pas
 const chain = new Map(); // un seul passage à la fois par base (pas de doublons si deux tâches se chevauchent)
 const serial = (key, fn) => { const run = (chain.get(key) || Promise.resolve()).catch(() => {}).then(fn); chain.set(key, run); run.finally(() => { if (chain.get(key) === run) chain.delete(key); }).catch(() => {}); return run; };
 
@@ -151,16 +162,25 @@ export function syncDatabase(databaseId) {
           forgetCalendar(cfg.user_id, calId); calId = await calendarFor(cfg, token); return (await g(token, 'POST', `/calendars/${encodeURIComponent(calId)}/events`, body)).id;
         }
       };
-      if (!ev) { save(await create()); stats.created++; continue; }
-      try { await g(token, 'PATCH', `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(ev.event_id)}`, body); save(ev.event_id); stats.updated++; }
-      catch (e) { if (e.status !== 404 && e.status !== 410) throw e; save(await create()); stats.created++; } // événement supprimé à la main chez Google : recréé
+      if (BAD.get(pid) === h) { (stats.skipped ||= []).push(pid); continue; } // déjà refusé par Google tel quel : on n'insiste pas
+      try {
+        if (!ev) { save(await create()); stats.created++; continue; }
+        try { await g(token, 'PATCH', `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(ev.event_id)}`, body); save(ev.event_id); stats.updated++; }
+        catch (e) { if (e.status !== 404 && e.status !== 410) throw e; save(await create()); stats.created++; } // événement supprimé à la main chez Google : recréé
+      } catch (e) {
+        if (e.status !== 400) throw e; // panne réseau, accès refusé… : on réessaie plus tard
+        BAD.set(pid, h); (stats.skipped ||= []).push(pid); console.warn(`[gcal] événement ignoré (page ${pid}) : ${e.message} — début ${JSON.stringify(body.start)}`); // une page aux données refusées ne bloque plus les autres
+      }
     }
     if (!cfg.enabled || !dbExists) db.prepare('DELETE FROM gcal_events WHERE database_id=?').run(databaseId);
     if (!dbExists) db.prepare('DELETE FROM gcal_config WHERE database_id=?').run(databaseId);
     return stats;
   });
 }
-registerJob('gcal.sync', async ({ database_id }) => { await syncDatabase(database_id); });
+registerJob('gcal.sync', async ({ database_id }) => {
+  await syncDatabase(database_id);
+  db.prepare("DELETE FROM jobs WHERE type='gcal.sync' AND status='failed' AND json_extract(payload,'$.database_id')=?").run(database_id); // synchro rétablie : les anciens échecs ne comptent plus dans les alertes
+});
 
 /** Programme une réconciliation (au plus une en attente par base ; les changements qui arrivent pendant un passage en déclenchent un autre). */
 export function scheduleSync(databaseId, delayMs = 5000) {
