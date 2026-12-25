@@ -34,11 +34,16 @@ test('évaluation : sec = vert, verglas = rouge, vent et pluie montent le niveau
   assert.equal(M.assessHour({ ...ok, rain: 1.5 }).level, 2);
   assert.equal(M.assessHour({ ...ok, rain: 0.2 }).level, 1);
   assert.equal(M.assessHour({ ...ok, gust: 36 }).level, 0, 'rafales à 36 km/h : rien à signaler');
-  assert.equal(M.assessHour({ ...ok, gust: 45 }).level, 1); assert.equal(M.assessHour({ ...ok, gust: 60 }).level, 2); assert.equal(M.assessHour({ ...ok, gust: 75 }).level, 3);
+  assert.equal(M.assessHour({ ...ok, gust: 45 }).level, 0, 'rafales à 45 km/h : toujours rien à signaler'); assert.equal(M.assessHour({ ...ok, gust: 52 }).level, 1); assert.equal(M.assessHour({ ...ok, gust: 70 }).level, 2); assert.equal(M.assessHour({ ...ok, gust: 85 }).level, 3);
   assert.equal(M.assessHour({ ...ok, wind: 42, gust: 50 }).level, 1, 'vent soutenu : jamais plus que « prudence »');
-  assert.equal(M.assessHour({ ...ok, vis: 300 }).level, 2);
+  assert.equal(M.assessHour({ ...ok, vis: 250 }).level, 2); assert.equal(M.assessHour({ ...ok, vis: 450 }).level, 1); assert.equal(M.assessHour({ ...ok, vis: 800 }).level, 0, 'visibilité 800 m : pas de souci'); assert.equal(M.assessHour({ ...ok, vis: 60 }).level, 3);
   assert.equal(M.assessHour({ ...ok, temp: -12, ground: -12 }).level, 3);
-  assert.equal(M.assessHour({ ...ok, rain: 1.5, gust: 58 }).level, 3, 'deux risques « orange » = rouge');
+  assert.equal(M.assessHour({ ...ok, rain: 1.5, gust: 70 }).level, 3, 'pluie + vent « orange » = rouge');
+  assert.equal(M.assessHour({ ...ok, vis: 250, gust: 70 }).level, 2, 'brouillard + vent sans pluie ni gel : reste orange');
+  const foggy = M.assessHour({ ...ok, day: false, vis: 150, rain: 0.1, code: 45 });
+  assert.equal(foggy.level, 2, 'brouillard épais + nuit + bruine : orange, pas rouge');
+  assert.equal(foggy.reasons.filter((r) => /brouillard/.test(r.text)).length, 1, 'un seul message de brouillard'); assert.equal(foggy.reasons.filter((r) => /nuit/.test(r.text)).length, 1); assert.ok(!foggy.reasons.some((r) => /plusieurs|cumul/.test(r.text)));
+  assert.equal(new Set(foggy.reasons.map((r) => r.k)).size, foggy.reasons.length, 'aucun type de risque en double');
   // la veille : pluie dans les 12 h puis gel = verglas ; routes détrempées après une grosse pluie
   const rainy = Array.from({ length: 6 }, () => ({ rain: 1, snow: 0, ground: 3, temp: 3 })), dryFrost = { ...ok, temp: -1, ground: -1, dew: -3 };
   assert.equal(M.assessHour(dryFrost, [{ rain: 0, snow: 0 }]).level, 1, 'gel sec sans eau récente : prudence seulement');

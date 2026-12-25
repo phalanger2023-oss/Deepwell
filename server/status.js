@@ -53,13 +53,18 @@ statusRouter.get('/', (_req, res) => {
     counts: { users: count('SELECT COUNT(*) c FROM users'), pages: count('SELECT COUNT(*) c FROM pages'), blocks: count('SELECT COUNT(*) c FROM blocks'), sessions: count('SELECT COUNT(*) c FROM sessions WHERE expires_at>?', Date.now()) },
     requests: { sampled: RING.length, last_10min: recent.length, errors_5xx: recent.filter((r) => r.status >= 500).length,
       avg_ms: ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length * 10) / 10 : 0, p50_ms: Math.round(pct(ms, 0.5) * 10) / 10, p95_ms: Math.round(pct(ms, 0.95) * 10) / 10, max_ms: Math.round(Math.max(0, ...ms) * 10) / 10 },
-    jobs: Object.fromEntries(jobs.map((j) => [j.status, j.c])),
+    jobs: Object.fromEntries(jobs.map((j) => [j.status, j.c])), failed_top: failedJobsTop(),
     backup: last ? { name: last.name, size: last.size, created_at: last.created_at } : null,
     env: { cookie_secure: process.env.COOKIE_SECURE === '1', trust_proxy: process.env.TRUST_PROXY === '1' },
   });
 });
 
 /** Instantané allégé pour les alertes (alerts.js) : disque, requêtes des 10 dernières minutes, boucle d'événements, mémoire, tâches en échec. */
+/** Tâches en échec des dernières 24 h, regroupées par type avec la dernière erreur (pour comprendre d'où ça vient). */
+export function failedJobsTop() {
+  return db.prepare("SELECT type, COUNT(*) n, MAX(updated_at) at FROM jobs WHERE status='failed' AND updated_at>? GROUP BY type ORDER BY n DESC LIMIT 5").all(Date.now() - 86400_000)
+    .map((r) => ({ type: r.type, n: r.n, error: db.prepare("SELECT last_error e FROM jobs WHERE status='failed' AND type=? ORDER BY updated_at DESC LIMIT 1").get(r.type)?.e || '' }));
+}
 export function healthSnapshot() {
   let disk_free_pct = null;
   try { const s = fs.statfsSync(DATA_DIR); if (s.blocks) disk_free_pct = Math.round((s.bavail / s.blocks) * 1000) / 10; } catch { /* non disponible */ }
@@ -67,6 +72,6 @@ export function healthSnapshot() {
   return {
     disk_free_pct, req_n: recent.length, req_5xx: recent.filter((r) => r.status >= 500).length, p95_ms: Math.round(pct(ms, 0.95)),
     lag_ms: Math.round(lag), lag_max_ms: Math.round(lagMax), rss_pct: Math.round((process.memoryUsage().rss / os.totalmem()) * 1000) / 10,
-    failed_jobs: count("SELECT COUNT(*) c FROM jobs WHERE status='failed' AND updated_at>?", Date.now() - 86400_000),
+    failed_jobs: count("SELECT COUNT(*) c FROM jobs WHERE status='failed' AND updated_at>?", Date.now() - 86400_000), failed_top: failedJobsTop(),
   };
 }

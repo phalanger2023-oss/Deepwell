@@ -17,7 +17,7 @@ export function evaluate(s, { lastBackupAt = null, backupOn = true, failedLogins
   if ((s.req_n >= 20 && s.p95_ms > 2000) || s.lag_ms > 300) add('slow', 2, '🐌 Serveur lent', s.lag_ms > 300 ? `Le serveur est saturé (retard de ${s.lag_ms} ms).` : `95 % des requêtes mettent moins de ${s.p95_ms} ms, c’est anormalement long.`);
   if (backupOn && (lastBackupAt == null || at - lastBackupAt > 36 * H)) add('backup', 3, '🗄️ Sauvegarde trop ancienne', lastBackupAt == null ? 'Aucune sauvegarde n’existe.' : `La dernière a ${Math.round((at - lastBackupAt) / H)} h. Elle devrait se faire chaque jour.`);
   if (s.rss_pct > 70) add('memory', 2, `🧠 Mémoire presque saturée (${s.rss_pct} %)`, 'DeepWell utilise beaucoup de mémoire : un redémarrage peut aider.');
-  if (s.failed_jobs >= 5) add('jobs', 1, `🔁 ${s.failed_jobs} tâches en échec aujourd’hui`, 'Des tâches de fond (météo, Drive, sauvegarde…) échouent à répétition.');
+  if (s.failed_jobs >= 5) add('jobs', 1, `🔁 ${s.failed_jobs} tâches en échec aujourd’hui`, `Les plus fréquentes : ${(s.failed_top || []).slice(0, 3).map((x) => `${x.type} ×${x.n}${x.error ? ` (${String(x.error).slice(0, 80)})` : ''}`).join(' ; ') || 'voir la page Statut'}.`);
   if (failedLogins >= 10) add('logins', 2, `🔐 ${failedLogins} connexions échouées en 1 h`, 'Quelqu’un essaie peut-être de deviner un mot de passe.');
   return out;
 }

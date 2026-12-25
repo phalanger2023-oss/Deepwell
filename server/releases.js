@@ -25,6 +25,8 @@ export const RELEASES = [
     ],
     ameliorations: [
       'Les classes insérées avec « // » (Neutra, Thaumiel…) passent de l’ovale à contour à un petit rectangle arrondi, sans contour, plus sobre.',
+      'Page météo des trajets : chaque risque n’apparaît plus qu’une seule fois par période, avec son niveau en couleur ; les messages « plusieurs risques cumulés » sont remplacés par la liste précise des risques concernés. Le détail par lieu ne s’affiche que lorsqu’un lieu est nettement pire que l’autre.',
+      'Page météo des trajets : brouillard, nuit et vent évalués de façon moins sévère (la pluie et le gel restent évalués strictement) ; le brouillard indique la visibilité en mètres.',
     ],
     corrections: [
       'Icône de l’application Android/Chrome : icônes de base redessinées (le « D » était déformé) ; l’icône du site (emoji, icône vectorielle ou image) est dessinée proprement pour l’installation, avec une version adaptée aux formes rondes d’Android ; raccourcis (Absences, Réglages) et identifiant ajoutés au manifeste ; barre de navigation et fond de l’app Android en noir profond (plus de fond orange).',

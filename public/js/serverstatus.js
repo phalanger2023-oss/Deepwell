@@ -62,6 +62,7 @@ export async function tabServer(p, { section }) {
       card('Requêtes (10 dernières min)', `${s.requests.last_10min}`, `moy. ${ms1(s.requests.avg_ms)} · médiane ${ms1(s.requests.p50_ms)} · 95 % sous ${ms1(s.requests.p95_ms)} · max ${ms1(s.requests.max_ms)}${s.requests.errors_5xx ? ` · ${s.requests.errors_5xx} erreur(s) serveur` : ''}`, s.requests.errors_5xx ? 'bad' : lvl(s.requests.p95_ms, 300, 1000)),
       card('Réactivité de Node', ms1(s.event_loop_lag_ms), `pointe récente ${ms1(s.event_loop_lag_max_ms)} (bas = bon)`, lvl(s.event_loop_lag_ms, 30, 100)),
       card('Tâches en arrière-plan', `${s.jobs.pending || 0} en attente`, `${s.jobs.running || 0} en cours · ${s.jobs.failed || 0} en échec · ${s.jobs.done || 0} terminées`, s.jobs.failed ? 'warn' : ''),
+      ...(s.failed_top?.length ? [card('Tâches en échec (24 h)', `${s.failed_top.reduce((a, x) => a + x.n, 0)}`, s.failed_top.map((x) => `${x.type} ×${x.n}${x.error ? ` : ${String(x.error).slice(0, 90)}` : ''}`).join(' · '), 'warn')] : []),
       card('Dernière sauvegarde', s.backup ? fmtDate(s.backup.created_at) : 'aucune', s.backup ? `${s.backup.name} (${mo(s.backup.size)})` : 'Voir l’onglet Sauvegardes', s.backup && Date.now() - s.backup.created_at < 36 * 3600e3 ? 'ok' : 'warn'),
       card('Connexion sécurisée', s.env.cookie_secure ? 'HTTPS actif' : 'cookie non sécurisé', s.env.trust_proxy ? 'derrière un proxy (Traefik)' : 'accès direct', s.env.cookie_secure ? 'ok' : 'warn'));
   };

@@ -1267,7 +1267,7 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .mono-trip-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .mono-label { margin-left: auto; font-weight: 600; font-size: 13px; color: var(--tint); }
 .mono-chips { display: flex; flex-wrap: wrap; gap: 6px; } .mono-chip-m { font-size: 13px; padding: 2px 9px; border-radius: 999px; background: var(--hover, rgba(127,127,127,.14)); white-space: nowrap; }
 .mono-places-line { font-size: 12px; color: var(--muted); }
-.mono-why { margin: 0; padding-left: 18px; font-size: 13.5px; display: flex; flex-direction: column; gap: 2px; } .mono-why li.hot { color: var(--tint); font-weight: 600; } .mono-ok { font-size: 13px; color: var(--muted); }
+.mono-why { margin: 0; padding: 0; list-style: none; font-size: 13.5px; display: flex; flex-direction: column; gap: 4px; } .mono-why li { display: flex; gap: 8px; align-items: baseline; line-height: 1.35; } .mono-why-dot { flex: 0 0 auto; font-size: 11px; } .mono-why li.hot { font-weight: 600; } .mono-ok { font-size: 13px; color: var(--muted); }
 .mono-legend { line-height: 1.45; }
 @media (max-width: 600px) { .mono-big { font-size: 36px; } .mono-title { font-size: 18px; } .mono-chip { min-width: 66px; } }
 .mono-pins { display: flex; flex-direction: column; gap: 8px; } .mono-pins-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }

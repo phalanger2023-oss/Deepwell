@@ -99,9 +99,10 @@ const FREEZING_RAIN = new Set([56, 57, 66, 67]);
 const lvl = (n, why) => ({ n, why });
 
 /** Évalue une heure ; `prev` = les heures qui précèdent (la route est-elle mouillée ?). Renvoie { level, reasons: [{level, text}] }. */
+const KIND_LABEL = { rain: 'pluie', ice: 'gel', snow: 'neige', wind: 'vent', fog: 'brouillard', cold: 'froid', night: 'nuit', heat: 'chaleur' };
 export function assessHour(h, prev = []) {
   const out = [];
-  const add = (n, text) => out.push({ level: n, text });
+  const add = (n, text, k) => out.push({ level: n, text, k });
   const T = h.temp ?? 5, surface = h.ground ?? T, wetBefore = prev.slice(-3).some((x) => x.rain >= 0.1 || x.snow > 0);
   // la veille et la nuit comptent : de l'eau tombée ces dernières heures peut avoir gelé ou laissé la route détrempée
   const last12 = prev.slice(-12), rain12 = last12.reduce((a, x) => a + (x.rain || 0), 0), rain24 = prev.slice(-24).reduce((a, x) => a + (x.rain || 0), 0);
@@ -110,42 +111,50 @@ export function assessHour(h, prev = []) {
   const damp = h.rain >= 0.1 || wetBefore;
   const frostBefore = prev.slice(-8).some((x) => (x.ground ?? x.temp ?? 9) <= 0), spreadSmall = h.dew != null && T - h.dew <= 1.5;
   // gel et verglas : le plus dangereux (pneu 16″ sur route : aucune adhérence sur la glace)
-  if (FREEZING_RAIN.has(h.code)) add(3, 'pluie verglaçante');
-  else if (surface <= 0.5 && (damp || h.snow > 0 || h.snowDepth > 0)) add(3, 'verglas probable (sol ≤ 0 °C et humide)');
-  else if (surface <= 0.5 && recentWater) add(3, 'verglas probable : l’eau tombée ces dernières heures a gelé');
-  else if (surface <= 1.5 && (wet || recentWater)) add(2, 'risque de givre ou de verglas');
-  else if (surface <= 0.5) add(1, 'gel : routes sèches, mais plaques possibles à l’ombre et sur les ponts');
-  if (surface > 1.5 && surface <= 4 && frostBefore && (recentWater || spreadSmall)) add(1, 'plaques de verglas possibles à l’ombre (il a gelé cette nuit)');
-  if (T <= V10.minTempC) add(3, `sous la limite de la V10 (${V10.minTempC} °C)`);
-  else if (T <= -5) add(2, 'très froid : batterie nettement moins performante, risque de coupure');
-  else if (T <= 3) add(1, 'froid : autonomie réduite (charge-la au chaud, pneus à contrôler : ~2,8 bar)');
-  if (T >= 35) add(1, 'forte chaleur : surveille la température du moteur');
+  if (FREEZING_RAIN.has(h.code)) add(3, 'pluie verglaçante', 'ice');
+  else if (surface <= 0.5 && (damp || h.snow > 0 || h.snowDepth > 0)) add(3, 'verglas probable (sol ≤ 0 °C et humide)', 'ice');
+  else if (surface <= 0.5 && recentWater) add(3, 'verglas probable : l’eau tombée ces dernières heures a gelé', 'ice');
+  else if (surface <= 1.5 && (wet || recentWater)) add(2, 'risque de givre ou de verglas', 'ice');
+  else if (surface <= 0.5) add(1, 'gel : routes sèches, plaques possibles à l’ombre', 'ice');
+  if (surface > 1.5 && surface <= 4 && frostBefore && (recentWater || spreadSmall)) add(1, 'plaques de verglas possibles à l’ombre (il a gelé cette nuit)', 'ice');
+  if (T <= V10.minTempC) add(3, `sous la limite de la V10 (${V10.minTempC} °C)`, 'cold');
+  else if (T <= -5) add(2, 'très froid : batterie nettement moins performante, risque de coupure', 'cold');
+  else if (T <= 3) add(1, 'froid : autonomie réduite (charge-la au chaud, pneus à contrôler : ~2,8 bar)', 'cold');
+  if (T >= 35) add(1, 'forte chaleur : surveille la température du moteur', 'heat');
   // neige
-  if (h.snow > 0.1) add(3, 'neige qui tombe');
-  else if (h.snowDepth >= 0.01) add(3, 'neige au sol');
-  else if (h.snow > 0) add(2, 'flocons');
+  if (h.snow > 0.1) add(3, 'neige qui tombe', 'snow');
+  else if (h.snowDepth >= 0.01) add(3, 'neige au sol', 'snow');
+  else if (h.snow > 0) add(2, 'flocons', 'snow');
   // pluie (la V10 est IP55 : la pluie ne l'abîme pas, mais l'adhérence et la visibilité baissent ; jamais de flaque profonde : pédales à 17 cm)
-  if (h.code >= 95) add(3, 'orage');
-  else if (h.rain < 0.1 && rain24 >= 8) add(1, 'routes détrempées et flaques (forte pluie ces dernières 24 h)');
-  else if (h.rain >= 3) add(3, `forte pluie (${h.rain.toFixed(1)} mm/h) : flaques et freinage long`);
-  else if (h.rain >= 1) add(2, `pluie (${h.rain.toFixed(1)} mm/h) : adhérence réduite, évite les flaques`);
-  else if (h.rain >= 0.1) add(1, `faible pluie (${h.rain.toFixed(1)} mm/h) : route mouillée, freine plus tôt`);
+  if (h.code >= 95) add(3, 'orage', 'rain');
+  else if (h.rain < 0.1 && rain24 >= 8) add(1, 'routes détrempées et flaques (forte pluie ces dernières 24 h)', 'rain');
+  else if (h.rain >= 3) add(3, `forte pluie (${h.rain.toFixed(1)} mm/h) : flaques et freinage long`, 'rain');
+  else if (h.rain >= 1) add(2, `pluie (${h.rain.toFixed(1)} mm/h) : adhérence réduite, évite les flaques`, 'rain');
+  else if (h.rain >= 0.1) add(1, `faible pluie (${h.rain.toFixed(1)} mm/h) : route mouillée, freine plus tôt`, 'rain');
   // vent : la V10 (≈ 21 kg, 25 km/h) le supporte bien jusqu'à des rafales assez fortes ; seul un vent vraiment fort déporte la roue. Le vent de face use surtout la batterie.
-  if (h.gust >= 70) add(3, `rafales à ${Math.round(h.gust)} km/h`);
-  else if (h.gust >= 55) add(2, `rafales à ${Math.round(h.gust)} km/h : la roue est déportée`);
-  else if (h.gust >= 42) add(1, `vent fort, rafales à ${Math.round(h.gust)} km/h`);
-  if (h.wind >= 40 && h.gust < 70) add(1, `vent soutenu ${Math.round(h.wind)} km/h : consommation en hausse`);
+  if (h.gust >= 80) add(3, `rafales à ${Math.round(h.gust)} km/h : trop dangereux`, 'wind');
+  else if (h.gust >= 65) add(2, `rafales à ${Math.round(h.gust)} km/h : la roue est déportée`, 'wind');
+  else if (h.gust >= 50) add(1, `vent fort, rafales à ${Math.round(h.gust)} km/h`, 'wind');
+  else if (h.wind >= 45) add(1, `vent soutenu ${Math.round(h.wind)} km/h : consommation en hausse`, 'wind');
   // visibilité et nuit
   if (h.vis != null) {
-    if (h.vis < 200) add(3, 'brouillard épais');
-    else if (h.vis < 500) add(2, 'brouillard');
-    else if (h.vis < 1000) add(1, 'visibilité réduite');
+    const d = `visibilité ${Math.round(h.vis / 10) * 10} m`;
+    if (h.vis < 100) add(3, `brouillard très épais (${d})`, 'fog');
+    else if (h.vis < 300) add(2, `brouillard épais (${d}) : allume tes feux`, 'fog');
+    else if (h.vis < 600) add(1, `brouillard léger (${d})`, 'fog');
   }
-  if (!h.day) add(damp || h.rain > 0 ? 2 : 1, damp || h.rain > 0 ? 'nuit + route mouillée : sois bien visible' : 'nuit : phares et catadioptres');
-  const twos = out.filter((r) => r.level === 2).length;
-  let level = out.reduce((m, r) => Math.max(m, r.level), 0);
-  if (level === 2 && twos >= 2) { level = 3; out.push({ level: 3, text: 'plusieurs risques cumulés' }); }
-  return { level, reasons: out };
+  if (!h.day) add(1, damp || h.rain > 0 ? 'nuit, route mouillée : sois bien visible' : 'nuit : phares et catadioptres', 'night');
+  // un seul message par type de risque (le plus grave) : plus de doublons
+  const byKind = new Map();
+  for (const r of out) if (!byKind.has(r.k) || byKind.get(r.k).level < r.level) byKind.set(r.k, r);
+  const reasons = [...byKind.values()].sort((a, b) => b.level - a.level);
+  let level = reasons.reduce((m, r) => Math.max(m, r.level), 0);
+  // cumul : seulement si la pluie ou le gel s'en mêle, ou à partir de 3 risques moyens ; on nomme les risques
+  const twos = reasons.filter((r) => r.level === 2);
+  if (level === 2 && (twos.length >= 3 || (twos.length >= 2 && twos.some((r) => r.k === 'rain' || r.k === 'ice')))) {
+    level = 3; reasons.unshift({ level: 3, text: `${twos.map((r) => KIND_LABEL[r.k] || r.k).join(' + ')} en même temps`, k: 'combo' });
+  }
+  return { level, reasons };
 }
 
 /** Évalue une fenêtre [début, fin] (« HH:MM », même jour) : pire heure, chiffres clés, raisons (les plus graves d'abord). */
@@ -155,8 +164,8 @@ export function assessWindow(hours, date, from, to) {
   if (!idx.length) return null;
   const ev = idx.map((i) => ({ h: hours[i], a: assessHour(hours[i], hours.slice(Math.max(0, i - 24), i)) }));
   let level = 0; const seen = new Map();
-  for (const { a } of ev) { level = Math.max(level, a.level); for (const r of a.reasons) if (!seen.has(r.text) || seen.get(r.text) < r.level) seen.set(r.text, r.level); }
-  const reasons = [...seen].map(([text, l]) => ({ level: l, text })).sort((a, b) => b.level - a.level).slice(0, 5);
+  for (const { a } of ev) { level = Math.max(level, a.level); for (const r of a.reasons) if (!seen.has(r.k) || seen.get(r.k).level < r.level) seen.set(r.k, r); }
+  const reasons = [...seen.values()].sort((a, b) => b.level - a.level).slice(0, 6);
   const hs = ev.map((e) => e.h), nums = (f) => hs.map(f).filter((x) => typeof x === 'number');
   return {
     date, from, to, level, color: COLORS[level], label: LABELS[level], reasons,
@@ -172,10 +181,15 @@ export function assessRoute(sets, date, from, to) {
   if (!ws.length) return null;
   if (ws.length === 1) return { ...ws[0].w, places: [{ name: ws[0].name, level: ws[0].w.level, temp: ws[0].w.temp, rain: ws[0].w.rain, gust: ws[0].w.gust }] };
   const top = ws.reduce((a, b) => (b.w.level > a.w.level ? b : a));
-  const reasons = new Map();
-  for (const { name, w } of ws) for (const r of w.reasons) { const t = ws.every((x) => x.w.reasons.some((y) => y.text === r.text)) ? r.text : `${r.text} (${name})`; if (!reasons.has(t) || reasons.get(t) < r.level) reasons.set(t, r.level); }
+  const kinds = new Map(); // type de risque -> pire message + lieux concernés
+  for (const { name, w } of ws) for (const r of w.reasons) {
+    const e = kinds.get(r.k) || { worst: r, names: [] };
+    if (r.level > e.worst.level) e.worst = r;
+    e.names.push(name); kinds.set(r.k, e);
+  }
+  const merged = [...kinds.values()].map((e) => ({ level: e.worst.level, k: e.worst.k, text: e.names.length === ws.length ? e.worst.text : `${e.worst.text} (${e.names.join(', ')})` }));
   const tmp = ws.flatMap((x) => x.w.temp);
-  return { ...top.w, reasons: [...reasons].map(([text, level]) => ({ level, text })).sort((a, b) => b.level - a.level).slice(0, 5),
+  return { ...top.w, reasons: merged.sort((a, b) => b.level - a.level).slice(0, 6),
     temp: [Math.min(...tmp), Math.max(...tmp)], rain: Math.max(...ws.map((x) => x.w.rain)), gust: Math.max(...ws.map((x) => x.w.gust)), ice: ws.some((x) => x.w.ice), dark: ws.some((x) => x.w.dark),
     places: ws.map((x) => ({ name: x.name, level: x.w.level, temp: x.w.temp, rain: x.w.rain, gust: x.w.gust })) };
 }

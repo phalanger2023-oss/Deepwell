@@ -18,14 +18,15 @@ const tempTxt = (t) => (t[0] === t[1] ? `${t[0]} °C` : `${t[0]} à ${t[1]} °C`
 function tripRow(t, { onUnpin, onPin } = {}) {
   if (t.error) return h('div', { class: 'mono-trip', style: '--tint:var(--border)' }, h('div', { class: 'mono-trip-h' }, h('b', {}, `${t.A?.name || '?'} → ${t.B?.name || '?'}`), h('span', { class: 'muted' }, `${t.date} ${t.from || ''}`)), h('div', { class: 'mono-ok' }, t.error), onUnpin ? h('button', { class: 'btn small', onclick: onUnpin }, 'Retirer') : null);
   const kind = t.kind === 'perso' ? `${t.A.name} → ${t.B.name}` : t.kind === 'aller' ? 'Aller' : t.kind === 'retour' ? 'Retour' : t.kind === 'periode' ? t.period : 'Journée';
-  const chips = [`🌡️ ${tempTxt(t.temp)}`, t.rain > 0 ? `🌧️ ${t.rain} mm/h` : '☀️ sec', `💨 ${t.gust} km/h`, t.ice ? '❄️ gel possible' : null, t.dark ? '🌙 nuit' : null, t.km != null ? `📏 ${t.km} km · ${t.estimated ? '≈ ' : ''}${t.dur} min` : null].filter(Boolean);
-  const per = t.places?.length > 1 ? h('div', { class: 'mono-places-line' }, t.places.map((x) => `${x.name} ${COLOR(x.level)} ${tempTxt(x.temp)}`).join('  ·  ')) : null;
+  const chips = [`🌡️ ${tempTxt(t.temp)}`, t.rain > 0 ? `🌧️ ${t.rain} mm/h` : '☀️ sec', `💨 ${t.gust} km/h`, t.ice && !t.reasons.some((r) => r.k === 'ice') ? '❄️ sol froid' : null, t.km != null ? `📏 ${t.km} km · ${t.estimated ? '≈ ' : ''}${t.dur} min` : null].filter(Boolean);
+  const diff = t.places?.length > 1 && new Set(t.places.map((x) => x.level)).size > 1; // seulement si un lieu est pire que l’autre
+  const per = diff ? h('div', { class: 'mono-places-line' }, 'Par lieu : ', t.places.map((x) => `${x.name} ${COLOR(x.level)}`).join('  ·  ')) : null;
   return h('div', { class: 'mono-trip', style: `--tint:${TINTS[t.level]}` },
     h('div', { class: 'mono-trip-h' }, h('span', { class: 'mono-dot' }, t.color), h('b', {}, kind), h('span', { class: 'muted' }, t.kind === 'perso' ? `${cap(t.name)} ${dm(t)} · ${t.from} – ${t.to}` : `${t.from} – ${t.to}`), h('span', { class: 'mono-label' }, t.label)),
     h('div', { class: 'mono-chips' }, ...chips.map((c) => h('span', { class: 'mono-chip-m' }, c))), per,
     onPin ? h('div', { class: 'mono-actions' }, h('button', { class: 'btn small primary', onclick: onPin }, '📌 Épingler ce trajet'), h('span', { class: 'muted small' }, 'cette date précise seulement ; supprimé tout seul une fois passé')) : null,
     onUnpin ? h('div', { class: 'mono-actions' }, h('button', { class: 'btn small', onclick: onUnpin }, '✕ Retirer'), h('span', { class: 'muted small' }, 'supprimé automatiquement après le trajet')) : null,
-    t.reasons.length ? h('ul', { class: 'mono-why' }, ...t.reasons.map((r) => h('li', { class: r.level >= 2 ? 'hot' : '' }, r.text))) : h('div', { class: 'mono-ok' }, 'Rien à signaler.'));
+    t.reasons.length ? h('ul', { class: 'mono-why' }, ...t.reasons.map((r) => h('li', { class: r.level >= 2 ? 'hot' : '' }, h('span', { class: 'mono-why-dot', 'aria-hidden': 'true' }, COLOR(r.level)), h('span', {}, r.text)))) : h('div', { class: 'mono-ok' }, '✅ Rien à signaler.'));
 }
 
 /** Détail d'un jour : en-tête puis aller et retour côte à côte. */
