@@ -1,7 +1,7 @@
 /** Conversion entre le « rich_text » (format Notion, conservé tel quel) et le HTML éditable. */
 import { esc, safeUrl } from './util.js';
 import { formatDate, prettify } from './dates.js';
-import { classDef, classLabel, classOf, splitClasses, classItem } from './dwclasses.js';
+import { classDef, classLabel, classOf, classStyle, splitClasses, classItem } from './dwclasses.js';
 
 const DEF = { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' };
 const itemOf = (content, st) => ({
@@ -61,7 +61,10 @@ export function rtToHtml(rt) {
       const kind = r.type === 'mention' ? r.mention?.type : r.type;
       const dwc = kind === 'dw_class' ? r.mention.dw_class : null, red = kind === 'dw_redacted' ? r.mention.dw_redacted : null;
       const cls = `atom atom-${esc(kind || 'x')}${r.type === 'equation' ? ' eq' : ''}${red?.c ? ' lk' : ''}${red && !red.c ? ' rz-empty' : ''}${red?.style === 'bar' ? ' st-bar' : ''}`;
-      if (dwc) { out += `<span class="${cls}" contenteditable="false" data-rt="${data}" data-cat="${esc(classOf(dwc.key)?.cat || '')}" data-def="${esc(classDef(dwc))}">${esc(classLabel(dwc))}</span>`; continue; }
+      if (dwc) { // la couleur vient de la catégorie du terme (personnalisable) ; terme supprimé : on garde le texte enregistré, en neutre
+        const st = classStyle(dwc.key), known = !!classOf(dwc.key);
+        out += `<span class="${cls}${st?.dashed ? ' dashed' : ''}${known ? '' : ' unknown'}" contenteditable="false" data-rt="${data}"${st ? ` style="--tc:${esc(st.color)}"` : ''} data-def="${esc(classDef(dwc))}">${esc(classLabel(dwc) || r.plain_text || '')}</span>`; continue;
+      }
       out += href
         ? `<a class="${cls}" href="${esc(href)}" contenteditable="false" data-rt="${data}"${pageId ? ` data-page="${esc(pageId)}"` : ''}>${pageId ? `<span class="vicon" aria-hidden="true" style="--m:url(/icons/file-text.svg);--s:16px"></span> ${esc(prettify(atomLabel(r)))}` : esc(atomLabel(r))}</a>`
         : `<span class="${cls}" contenteditable="false" data-rt="${data}"${kind === 'date' && r.mention?.date ? ` title="${esc(formatDate(r.mention.date, { withTz: true }))}"` : ''}>${esc(atomLabel(r))}</span>`;

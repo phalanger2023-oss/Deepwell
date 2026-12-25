@@ -5,7 +5,7 @@
  */
 import { h, esc, uuid, safeUrl, ask, askCode, toast, $$, scrollToEl } from './util.js';
 import { lockText, unlockText, redactedItem } from './redact.js';
-import { DW_CLASSES, classItem } from './dwclasses.js';
+import { DW_CLASSES, classItem, catOf, splitPrefixQuery } from './dwclasses.js';
 import { equationBlock } from './math.js';
 import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass, endsWithAtom, startsWithAtom, CENSURE_BLANK } from './richtext.js';
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
@@ -665,7 +665,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     slash.items.forEach((it, i) => {
       if (it.section && it.section !== lastSection) { rows.push(h('div', { class: 'slash-section' }, it.section)); lastSection = it.section; }
       rows.push(h('div', { class: `slash-item ${i === slash.sel ? 'sel' : ''}`, onmousedown: (e) => { e.preventDefault(); slash.sel = i; runPopup(); } },
-        h('span', { class: 'ico' }, it.icon), h('span', { class: 'lbl' }, it.label, it.sub ? h('small', {}, it.sub) : null)));
+        h('span', it.color ? { class: 'ico', style: `color:${it.color}` } : { class: 'ico' }, it.icon), h('span', { class: 'lbl' }, it.label, it.sub ? h('small', {}, it.sub) : null)));
     });
     menu.replaceChildren(...rows);
     const r = getSelection().getRangeAt(0).getBoundingClientRect(), box = (r.height ? r : slash.el.getBoundingClientRect());
@@ -712,10 +712,12 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   // ----- menu « // » : commandes dédiées (première : les classes, avec leur définition) -----
   function openSlash2(el, node, q) {
     const nq = norm(q);
-    const all = [
-      ...DW_CLASSES.map((c) => ({ section: 'Classes', icon: '🏷', label: c.label, sub: c.def, kw: ['classe', c.key, c.cat], run: () => insertMention(classItem(c.key)) })),
-    ];
-    const items = all.map((it, i) => ({ it, i, r: !nq ? 0 : rank(nq, it.label, ...it.kw) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.it);
+    const catName = (id) => catOf(id)?.name || '', dot = (c) => (catOf(c.cat)?.dashed ? '◌' : '●');
+    const mk = (c, label, run) => ({ section: 'Terminologie', icon: dot(c), color: catOf(c.cat)?.color, label, sub: [catName(c.cat), c.def].filter(Boolean).join(' · '), kw: ['classe', 'terme', c.key, c.label, catName(c.cat), ...(c.aliases || [])], run });
+    // « Hypota-Archon » : un préfixe suivi d'un terme propose directement la combinaison
+    const sp = splitPrefixQuery(q), qq = sp ? sp.rest : nq;
+    const pool = sp ? DW_CLASSES.filter((c) => !c.prefix).map((c) => mk(c, `${sp.prefix.label}-${c.label}`, () => insertMention(classItem(c.key, sp.prefix.key)))) : DW_CLASSES.map((c) => mk(c, c.label, () => insertMention(classItem(c.key))));
+    const items = pool.map((it, i) => ({ it, i, r: !qq ? 0 : rank(qq, ...(sp ? [] : [it.label]), ...it.kw) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.it);
     if (!items.length) return closeSlash();
     slash = { kind: 'dslash', pre: 2, el, node, q, items, sel: Math.min(slash?.kind === 'dslash' ? slash.sel : 0, items.length - 1) };
     drawPopup();

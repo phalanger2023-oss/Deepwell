@@ -34,6 +34,7 @@ import { pingRouter as latencyRouter, statusRouter, timingMiddleware } from './s
 import { piRouter } from './pi.js';
 import { linkmetaRouter } from './linkmeta.js';
 import { prefsRouter } from './prefs.js';
+import { termsRouter } from './terms.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
@@ -100,6 +101,7 @@ app.use('/api/integration/pdm-stats', statsIntegration);
 app.use('/api/pi', piRouter);
 app.use('/api/linkmeta', linkmetaRouter);
 app.use('/api/prefs', prefsRouter);
+app.use('/api/terms', termsRouter);
 
 // --- Réglages (personnalisation) ---
 const PUBLIC_KEYS = ['site_name', 'accent', 'font', 'radius', 'custom_css', 'default_theme', 'content_width', 'divider_color', 'text_size', 'favicon', 'dev_mode', 'dw_class_auto', 'lock_group_unlock'];

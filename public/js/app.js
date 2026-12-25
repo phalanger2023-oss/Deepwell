@@ -19,7 +19,7 @@ import './quickjournal.js';
 import './sourcescheck.js';
 import { loadingText, o5Page, redactedLine, redBar } from './clins.js';
 import { valueFor, parseBlocksText, blocksFromItems } from './buttons.js';
-import { setClassAuto } from './dwclasses.js';
+import { setClassAuto, setTerms } from './dwclasses.js';
 import { syncPrefs, stopPrefSync } from './prefsync.js';
 import { consoleUpdate } from './consoleupdate.js';
 import { openAbsences } from './absences.js';
@@ -43,7 +43,7 @@ const store = {
 // ================= apparence / personnalisation =================
 function applySettings(s) {
   S.settings = { ...S.settings, ...s };
-  setClassAuto(S.settings.dev_mode === '1' && S.settings.dw_class_auto === '1'); // mode développeur : mots des classes → intégrations
+  setClassAuto(S.settings.dw_class_auto === '1'); // Réglages › Terminologie : mots de la liste → intégrations
   const st = document.documentElement.style;
   const set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
   set('--accent', /^#[0-9a-f]{3,8}$/i.test(s.accent || '') ? s.accent : '');
@@ -106,6 +106,12 @@ async function pdmHandoff() {
   catch (e) { toast(`PDM : ${e.message}`, 'error'); history.replaceState(null, '', location.pathname + location.hash); return false; }
 }
 
+/** Terminologie du menu « // » : copie locale d'abord (rapide, marche hors ligne), puis liste du serveur. */
+async function loadTerms() {
+  const cached = store.get('dw_terms_cache', null); if (cached) setTerms(cached.custom);
+  try { const r = await api.get('/api/terms'); setTerms(r.custom); store.set('dw_terms_cache', { custom: r.custom }); } catch { /* hors ligne : copie locale ou liste d'origine */ }
+}
+
 // ================= démarrage =================
 async function boot() {
   startWebMentions(); // liens web affichés comme des mentions (logo + titre)
@@ -114,6 +120,7 @@ async function boot() {
   if (location.hash.startsWith('#/public/')) { S.me = me.user; return startShell(true); }
   if (!me.user) return renderAuth(me);
   S.me = me.user;
+  await loadTerms();
   if (await syncPrefs()) applyTheme(); // réglages du compte (thème, tailles…) rechargés sur cet appareil
   if (await pdmHandoff()) return;
   startShell(false);
@@ -1367,7 +1374,7 @@ async function showReleases() {
 // ================= réglages =================
 /** Réglages : catégories → sous-catégories. Les catégories « réservées » (administrateur) regroupent tout le pouvoir de gestion de l'instance. */
 const SETTINGS = [
-  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['icons', 'Icônes'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
+  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['icons', 'Icônes'], ['terms', 'Terminologie'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
   { key: 'data', label: 'Données', icon: 'database', tabs: [['drive', 'Google Drive'], ['import', 'Import Notion']] },
   { key: 'admin', label: 'Administration', icon: 'shield', admin: true, tabs: [['users', 'Utilisateurs'], ['activity', 'Connexions et suivi'], ['reports', 'Signalements'], ['backup', 'Sauvegardes'], ['stats', 'Statistiques'], ['deploy', 'Mises à jour'], ['server', 'Serveur']] },
   { key: 'developer', label: 'Développeur', icon: 'code', admin: true, tabs: [['dev', 'Options développeur']] },
@@ -1386,6 +1393,7 @@ async function showSettings(tab) {
     cat.tabs.length > 1 ? h('div', { class: 'tabs subs' }, cat.tabs.map(([k, l]) => h('a', { href: `#/settings/${k}`, class: k === tab ? 'on' : '' }, l))) : null, panel)));
   const fn = { bug: tabBug, reports: tabReports, profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,
     icons: async (p) => (await import('./iconsui.js')).tabIcons(p, { section }),
+    terms: async (p) => (await import('./termsui.js')).tabTerms(p, { section, S, applySettings }),
     server: async (p) => (await import('./serverstatus.js')).tabServer(p, { section }),
     stats: async (p) => (await import('./statsui.js')).tabStats(p, { section }), deploy: async (p) => (await import('./deployui.js')).tabDeploy(p, { section }), pi: async (p) => (await import('./pigame.js')).tabPi(p, { section, dev: S.me.role === 'admin' && S.settings.dev_mode === '1' }) }[tab] || tabProfile;
   if (ADMIN_TABS.includes(tab) && !isAdmin) return panel.append(h('p', {}, 'Réservé aux administrateurs.'));
@@ -1633,9 +1641,7 @@ async function tabDev(p) {
   p.replaceChildren(
     section('Mode développeur', 'Réservé aux administrateurs. Désactivé par défaut.',
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.settings.dev_mode === '1', onchange: async (e) => { try { await api.put('/api/settings', { dev_mode: e.target.checked ? '1' : '0' }); S.settings.dev_mode = e.target.checked ? '1' : '0'; toast(e.target.checked ? 'Mode développeur activé' : 'Mode développeur désactivé'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'error'); } } }),
-        'Permettre de modifier la date d’ajout d’origine des commentaires (dans le panneau des commentaires, par l’auteur ou le propriétaire de la page). Désactivé : la date ne peut être modifiée par personne, même via l’API.'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.settings.dw_class_auto === '1', onchange: async (e) => { try { const v = e.target.checked ? '1' : '0'; await api.put('/api/settings', { dw_class_auto: v }); S.settings.dw_class_auto = v; setClassAuto(S.settings.dev_mode === '1' && v === '1'); toast(v === '1' ? 'Classes : remplacement automatique activé (rechargez la page pour l’appliquer partout)' : 'Classes : remplacement automatique désactivé'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'error'); } } }),
-        'Classes (menu « // ») : remplacer automatiquement, dans toutes les pages, chaque mot de la liste (Thaumiel, Neutra, Archon…, y compris « Hypota-… ») par sa petite intégration avec la définition au survol. Le texte d’origine n’est transformé que lorsque le bloc est modifié. Nécessite le mode développeur.')));
+        'Permettre de modifier la date d’ajout d’origine des commentaires (dans le panneau des commentaires, par l’auteur ou le propriétaire de la page). Désactivé : la date ne peut être modifiée par personne, même via l’API.')));
 }
 
 async function tabBackup(p) {

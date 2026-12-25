@@ -3,7 +3,7 @@ import { h, modal } from './util.js';
 
 const GROUPS = [
   ['Navigation', [['Ctrl + K', 'Rechercher une page'], ['Ctrl + \\', 'Afficher / masquer la barre latérale'], ['? ou ,', 'Cette liste des raccourcis']]],
-  ['Écrire', [['/', 'Menu des blocs'], ['//', 'Insérer une classe'], [':', 'Emoji (ex. :sourire)'], ['@', 'Mentionner une page, une date…'], ['#  (début de titre)', 'Monte le titre d’un niveau'], ['Ctrl + B / I / U', 'Gras, italique, souligné'], ['Ctrl + K  (texte sélectionné)', 'Ajouter un lien'], ['Ctrl + Maj + M', 'Commenter la sélection']]],
+  ['Écrire', [['/', 'Menu des blocs'], ['//', 'Insérer un terme de ta terminologie'], [':', 'Emoji (ex. :sourire)'], ['@', 'Mentionner une page, une date…'], ['#  (début de titre)', 'Monte le titre d’un niveau'], ['Ctrl + B / I / U', 'Gras, italique, souligné'], ['Ctrl + K  (texte sélectionné)', 'Ajouter un lien'], ['Ctrl + Maj + M', 'Commenter la sélection']]],
   ['Blocs', [['Ctrl + clic', 'Sélectionner un bloc'], ['Ctrl + A', 'Le texte du bloc, puis tous les blocs'], ['Ctrl + C / X / V', 'Copier, couper, coller des blocs'], ['Ctrl + D', 'Dupliquer les blocs sélectionnés'], ['Alt + ↑ / ↓', 'Déplacer les blocs sélectionnés'], ['Suppr', 'Supprimer les blocs sélectionnés'], ['Échap', 'Désélectionner']]],
   ['Historique', [['Ctrl + Z', 'Annuler'], ['Ctrl + Y  ou  Ctrl + Maj + Z', 'Rétablir']]],
 ];
