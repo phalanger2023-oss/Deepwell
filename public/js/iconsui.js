@@ -80,7 +80,7 @@ export async function tabIcons(p, { section }) {
     list.replaceChildren(...(all.length ? all.map(card) : [h('p', { class: 'muted' }, 'Aucune icône.')]));
   }
   const search = h('input', { type: 'search', class: 'input', placeholder: 'Rechercher une icône…', oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); } });
-  const chips = h('div', { class: 'tabs subs' }, [['all', 'Toutes'], ['import', 'Importées'], ['upload', 'Mes images'], ['deepwell', 'DeepWell']].map(([k, l]) => h('a', { href: 'javascript:void(0)', class: k === filter ? 'on' : '', onclick: (e) => { filter = k; chips.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a === e.currentTarget)); draw(); } }, l)));
+  const chips = h('div', { class: 'tabs subs' }, [['all', 'Toutes'], ['import', 'Importées'], ['upload', 'Mes images'], ['deepwell', 'DeepWell']].map(([k, l]) => h('a', { href: '#', role: 'button', class: k === filter ? 'on' : '', onclick: (e) => { e.preventDefault(); filter = k; chips.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a === e.currentTarget)); draw(); } }, l)));
   const zipBtn = h('button', { class: 'btn', onclick: async () => {
     zipBtn.disabled = true;
     try { const r = await fetch('/api/pages/icons/export', { credentials: 'same-origin' }); if (!r.ok) throw new Error('Export impossible'); saveBlob(await r.blob(), 'deepwell-icones.zip'); } catch (e) { toast(e.message); } finally { zipBtn.disabled = false; }

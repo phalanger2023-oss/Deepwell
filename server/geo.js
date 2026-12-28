@@ -2,6 +2,7 @@
  * Localisation estimée d'une adresse IP, 100 % hors ligne (base geoip-lite embarquée : aucune donnée ne quitte le serveur).
  * C'est une estimation : précise au niveau du pays, souvent de la région, parfois de la ville (la position de l'opérateur, pas de la personne).
  */
+import net from 'node:net';
 import { Reader } from 'maxmind';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -33,7 +34,7 @@ const isPrivate = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3
 /** { label, country, region, city, ll } — label vide si inconnue. */
 export function locate(rawIp) {
   const ip = normalize(rawIp);
-  if (!ip) return { label: '' };
+  if (!ip || ip.length > 45 || !net.isIP(ip)) return { label: '' }; // seule une vraie adresse IP atteint les bibliothèques de localisation
   if (cache.has(ip)) return cache.get(ip);
   let out;
   if (isPrivate(ip)) out = { label: 'Réseau local', local: true };

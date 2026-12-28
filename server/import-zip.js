@@ -174,14 +174,23 @@ function flatten(blocks, parent = null, out = []) {
 }
 
 // ---------- import ----------
-function collectFiles(buf, files = new Map(), prefix = '') {
+// plafonds contre les « bombes » ZIP (petit fichier qui s'étend en gigaoctets) et les ZIP imbriqués sans fin
+const LIMITS = { entries: 200_000, entryBytes: 512 * 1024 * 1024, totalBytes: 4 * 1024 * 1024 * 1024, depth: 3 };
+export function collectFiles(buf, files = new Map(), prefix = '', st = { n: 0, bytes: 0 }, depth = 0) {
+  if (depth > LIMITS.depth) throw new Error('Archive trop imbriquée (ZIP dans un ZIP dans un ZIP…)');
   const zip = new AdmZip(buf);
   for (const e of zip.getEntries()) {
     if (e.isDirectory) continue;
     const name = e.entryName.normalize('NFC');
     if (name.includes('..') || path.isAbsolute(name)) continue; // zip-slip
-    if (/\.zip$/i.test(name)) collectFiles(e.getData(), files, prefix);
-    else files.set(prefix + name, e.getData());
+    const size = e.header?.size ?? 0;
+    if (++st.n > LIMITS.entries) throw new Error('Archive trop volumineuse : trop de fichiers');
+    if (size > LIMITS.entryBytes) throw new Error(`Fichier trop gros dans l’archive : ${name}`);
+    if ((st.bytes += size) > LIMITS.totalBytes) throw new Error('Archive trop volumineuse une fois décompressée');
+    const data = e.getData();
+    if (data.length > LIMITS.entryBytes) throw new Error(`Fichier trop gros dans l’archive : ${name}`); // taille annoncée mensongère
+    if (/\.zip$/i.test(name)) collectFiles(data, files, prefix, st, depth + 1);
+    else files.set(prefix + name, data);
   }
   return files;
 }

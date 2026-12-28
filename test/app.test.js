@@ -583,3 +583,10 @@ test('sauvegarde : un sous-dossier dans uploads n’empêche pas la sauvegarde',
   const r = await B.createBackup(); assert.ok(r.name); assert.equal(getSetting('backup_last_error', ''), '');
   fs2.rmSync(sub, { recursive: true });
 });
+
+test('sauvegarde : relue et vérifiée automatiquement, résultat mémorisé', async () => {
+  const B = await import('../server/backup.js'); const { getSetting } = await import('../server/db.js');
+  const r = await B.createBackup(); assert.equal(r.verified, true);
+  const c = JSON.parse(getSetting('backup_last_check', '')); assert.equal(c.name, r.name); assert.equal(c.ok, true);
+  assert.equal(getSetting('backup_last_error', ''), '');
+});

@@ -66,11 +66,17 @@ export const requireAdmin = (req, res, next) =>
   req.user?.role === 'admin' ? next() : res.status(403).json({ error: 'Réservé aux administrateurs' });
 
 const attempts = new Map();
-function throttled(key) {
+/** Trop d'échecs récents pour cette clé ? (fenêtre de 15 min) */
+function throttled(key, max = 10) {
   const a = (attempts.get(key) || []).filter((t) => t > now() - 15 * 60 * 1000);
   attempts.set(key, a);
-  return a.length >= 10;
+  return a.length >= max;
 }
+const fail = (key) => { if (!attempts.has(key)) attempts.set(key, []); attempts.get(key).push(now()); };
+setInterval(() => { const lim = now() - 15 * 60 * 1000; for (const [k, a] of attempts) if (!a.some((t) => t > lim)) attempts.delete(k); }, 5 * 60 * 1000).unref(); // la table ne grossit pas indéfiniment
+const MAX_PW = 1024; // au-delà, le calcul du hachage est un moyen d'user le serveur
+const IP_FAILS = 40; // échecs de connexion par adresse, tous comptes confondus (un attaquant qui change d'e-mail à chaque essai est arrêté aussi)
+let DUMMY; // hachage factice : un e-mail inconnu coûte autant de temps qu'un e-mail connu (pas de test d'existence par le chronomètre)
 
 const validEmail = (e) => typeof e === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && e.length < 200;
 const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
@@ -84,10 +90,12 @@ authRouter.get('/me', (req, res) => {
 
 authRouter.post('/register', (req, res) => {
   const { email, name = '', password } = req.body || {};
+  if (throttled(`reg|${req.ip}`, 20)) return res.status(429).json({ error: 'Trop de tentatives, réessayez dans 15 minutes' });
+  fail(`reg|${req.ip}`);
   const count = db.prepare('SELECT COUNT(*) c FROM users').get().c;
   if (count > 0 && getSetting('allow_signup') !== '1') return res.status(403).json({ error: "Les inscriptions sont fermées. Demandez un compte à l'administrateur." });
   if (!validEmail(email)) return res.status(400).json({ error: 'E-mail invalide' });
-  if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum' });
+  if (typeof password !== 'string' || password.length < 8 || password.length > MAX_PW) return res.status(400).json({ error: `Mot de passe : entre 8 et ${MAX_PW} caractères` });
   const mail = email.trim().toLowerCase();
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(mail)) return res.status(409).json({ error: 'Cet e-mail est déjà utilisé' });
   const id = uid();
@@ -101,10 +109,12 @@ authRouter.post('/register', (req, res) => {
 authRouter.post('/login', (req, res) => {
   const { email, password } = req.body || {};
   const key = `${req.ip}|${String(email).toLowerCase()}`;
-  if (throttled(key)) return res.status(429).json({ error: 'Trop de tentatives, réessayez dans 15 minutes' });
+  if (throttled(key) || throttled(`ip|${req.ip}`, IP_FAILS)) return res.status(429).json({ error: 'Trop de tentatives, réessayez dans 15 minutes' });
   const u = validEmail(email) && db.prepare('SELECT * FROM users WHERE email=?').get(email.trim().toLowerCase());
-  if (!u || typeof password !== 'string' || !verifyPassword(password, u.password_hash)) {
-    attempts.get(key).push(now());
+  const pw = typeof password === 'string' && password.length <= MAX_PW ? password : null;
+  if (!u && pw != null) verifyPassword(pw, (DUMMY ||= hashPassword('mot-de-passe-factice')));
+  if (!u || pw == null || !verifyPassword(pw, u.password_hash)) {
+    fail(key); fail(`ip|${req.ip}`);
     logConn(req, 'login_fail', { email: validEmail(email) ? email.trim().toLowerCase() : null });
     return res.status(401).json({ error: 'E-mail ou mot de passe incorrect' });
   }
@@ -125,9 +135,10 @@ authRouter.put('/me', requireAuth, (req, res) => {
   const { name, password, currentPassword } = req.body || {};
   if (typeof name === 'string') db.prepare('UPDATE users SET name=? WHERE id=?').run(name.slice(0, 100), req.user.id);
   if (password) {
-    const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
-    if (!verifyPassword(String(currentPassword || ''), u.password_hash)) return res.status(403).json({ error: 'Mot de passe actuel incorrect' });
-    if (String(password).length < 8) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum' });
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id), tk = `pw|${req.user.id}`;
+    if (throttled(tk)) return res.status(429).json({ error: 'Trop de tentatives, réessayez dans 15 minutes' });
+    if (String(currentPassword || '').length > MAX_PW || !verifyPassword(String(currentPassword || ''), u.password_hash)) { fail(tk); return res.status(403).json({ error: 'Mot de passe actuel incorrect' }); }
+    if (String(password).length < 8 || String(password).length > MAX_PW) return res.status(400).json({ error: `Mot de passe : entre 8 et ${MAX_PW} caractères` });
     db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), req.user.id);
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(req.user.id);
     createSession(res, req, req.user.id, true);

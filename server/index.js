@@ -41,8 +41,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
 app.set('trust proxy', process.env.TRUST_PROXY === '1');
 app.disable('x-powered-by');
-app.use((_req, res, next) => {
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' });
+/** Politique de sécurité des contenus : aucun script venant d'ailleurs que de DeepWell (un contenu injecté ne peut ni s'exécuter ni envoyer de données ailleurs). Les images, vidéos et intégrations (YouTube, Vimeo, Drive, pages https) restent permises. */
+const CSP_MODE = process.env.CSP_MODE || 'enforce'; // « report » : signale sans bloquer ; « off » : désactivée (soupape si un cas imprévu se présentait ; à régler dans l'environnement du serveur)
+const CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "media-src 'self' blob: https:", "font-src 'self' data:", "connect-src 'self' https://*.googleapis.com https://*.googleusercontent.com", "frame-src 'self' https:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'"].join('; ');
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'camera=(), microphone=(), payment=(), usb=(), interest-cohort=()', ...(CSP_MODE === 'off' ? {} : { [CSP_MODE === 'report' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy']: CSP }) });
+  if (req.secure || process.env.COOKIE_SECURE === '1') res.set('Strict-Transport-Security', 'max-age=15552000'); // 180 jours, sans les sous-domaines (d'autres applications vivent dessus)
   next();
 });
 const GZ = new Map();

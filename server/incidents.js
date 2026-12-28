@@ -29,7 +29,7 @@ export const pruneMetrics = (at = Date.now()) => db.prepare('DELETE FROM metrics
 export function startSampler(snap) {
   const go = () => { try { sampleMetrics(snap()); } catch (e) { console.error('[relevés]', e.message); } };
   setTimeout(go, 20_000).unref(); setInterval(go, 60_000).unref();
-  setInterval(() => { try { pruneMetrics(); } catch { /* ignoré */ } }, 3600_000).unref();
+  setInterval(() => { try { pruneMetrics(); db.exec('PRAGMA optimize'); db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch { /* ignoré */ } }, 3600_000).unref(); // entretien horaire : statistiques des index à jour, journal WAL ramené à une taille raisonnable
 }
 
 /** Relevés d'une période, réduits à `max` points (le maximum de chaque tranche : on voit les pics). */

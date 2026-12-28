@@ -1,6 +1,15 @@
 """Aides pour les tests navigateur (Playwright) de DeepWell. Serveur attendu : DATA_DIR=/tmp/dwdata PORT=3055 node server/index.js"""
 import json
 from playwright.sync_api import sync_playwright
+import os, sys
+if os.environ.get('CSP_LOG'):  # CSP_LOG=/chemin : consigne toute violation de la politique de sécurité vue par une page de test
+    from playwright.sync_api import BrowserContext
+    _np = BrowserContext.new_page
+    def _new_page(self, *a, **k):
+        pg = _np(self, *a, **k)
+        pg.on('console', lambda m: ('Content Security Policy' in m.text or 'Refused to' in m.text) and open(os.environ['CSP_LOG'], 'a').write(f"{os.path.basename(sys.argv[0])}: {m.text[:260]}\n"))
+        return pg
+    BrowserContext.new_page = _new_page
 B = 'http://127.0.0.1:3055'
 H = {'x-dw': '1', 'content-type': 'application/json'}
 

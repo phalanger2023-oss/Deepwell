@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { db, DATA_DIR } from './db.js';
+import { db, DATA_DIR, getSetting } from './db.js';
 import { requireAdmin, requireAuth } from './auth.js';
 import { lastBackup } from './backup.js';
 
@@ -54,7 +54,7 @@ statusRouter.get('/', (_req, res) => {
     requests: { sampled: RING.length, last_10min: recent.length, errors_5xx: recent.filter((r) => r.status >= 500).length,
       avg_ms: ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length * 10) / 10 : 0, p50_ms: Math.round(pct(ms, 0.5) * 10) / 10, p95_ms: Math.round(pct(ms, 0.95) * 10) / 10, max_ms: Math.round(Math.max(0, ...ms) * 10) / 10 },
     jobs: Object.fromEntries(jobs.map((j) => [j.status, j.c])), failed_top: failedJobsTop(),
-    backup: last ? { name: last.name, size: last.size, created_at: last.created_at } : null,
+    backup: last ? { name: last.name, size: last.size, created_at: last.created_at, check: (() => { try { const c = JSON.parse(getSetting('backup_last_check', '') || 'null'); return c?.name === last.name ? { ok: !!c.ok, msg: c.msg || '' } : null; } catch { return null; } })() } : null,
     env: { cookie_secure: process.env.COOKIE_SECURE === '1', trust_proxy: process.env.TRUST_PROXY === '1' },
   });
 });

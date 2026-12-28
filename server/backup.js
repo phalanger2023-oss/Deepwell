@@ -30,7 +30,15 @@ export const lastBackup = () => listBackups().reduce((a, b) => (!a || b.created_
  * + copie incrémentale du dossier uploads vers backups/uploads (jamais d'écrasement : les fichiers sont immuables).
  */
 export async function createBackup(opts = {}) { // retient la cause d'un échec (sauvegarde manuelle, planifiée ou avant déploiement) pour l'alerte et l'état du serveur
-  try { const r = await runBackup(opts); setSetting('backup_last_error', ''); return r; }
+  try {
+    const r = await runBackup(opts);
+    // contrôle automatique de la sauvegarde qui vient d'être faite : un fichier illisible est signalé tout de suite, pas le jour où on en aurait besoin
+    let verified = true, msg = '';
+    try { await verifyBackup(r.name, { strictPages: false }); } catch (e) { verified = false; msg = String(e.message).slice(0, 200); }
+    setSetting('backup_last_check', JSON.stringify({ name: r.name, at: Date.now(), ok: verified, msg }));
+    setSetting('backup_last_error', verified ? '' : JSON.stringify({ at: Date.now(), msg: `Sauvegarde créée mais non conforme : ${msg}` }));
+    return { ...r, verified };
+  }
   catch (e) { try { setSetting('backup_last_error', JSON.stringify({ at: Date.now(), msg: String(e.code ? `${e.code} : ${e.message}` : e.message).slice(0, 240) })); } catch { /* ignoré */ } throw e; }
 }
 async function runBackup({ tag = '' } = {}) {
@@ -62,7 +70,7 @@ export function pruneBackups() {
 }
 
 /** Vérifie qu'une sauvegarde est lisible : décompression, ouverture SQLite en lecture seule, PRAGMA integrity_check = ok, tables présentes. */
-export async function verifyBackup(name) {
+export async function verifyBackup(name, { strictPages = true } = {}) {
   const p = backupPath(name); if (!p) throw new Error('Sauvegarde introuvable');
   const tmp = path.join(BACKUP_DIR, `verify-${Date.now()}.db`);
   try {
@@ -73,7 +81,7 @@ export async function verifyBackup(name) {
       if (res.length !== 1 || res[0] !== 'ok') throw new Error(`Contrôle d’intégrité échoué : ${res.slice(0, 3).join(' ; ')}`);
       const n = v.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n;
       const pages = v.prepare("SELECT count(*) AS n FROM pages").get().n, pagesNow = db.prepare('SELECT count(*) AS n FROM pages').get().n;
-      if (n < 5 || pages !== pagesNow) throw new Error(`Contenu incohérent (tables : ${n}, pages : ${pages} au lieu de ${pagesNow})`);
+      if (n < 5 || (strictPages ? pages !== pagesNow : (pages === 0 && pagesNow > 0))) throw new Error(`Contenu incohérent (tables : ${n}, pages : ${pages} au lieu de ${pagesNow})`);
       return { ok: true, tables: n, pages };
     } finally { v.close(); }
   } finally { fs.rmSync(tmp, { force: true }); }
