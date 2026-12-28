@@ -566,3 +566,13 @@ test('numérotation automatique : plus grande valeur + 1, modifiable, tri numér
   // une page ordinaire n'est pas numérotée
   assert.deepEqual((await api('a', 'POST', '/api/pages', { title: 'simple' })).body.props, {});
 });
+
+test('sauvegardes : la « dernière » est la plus récente par date, même si une sauvegarde « avant déploiement » ancienne passe avant par son nom', async () => {
+  const B = await import('../server/backup.js'); const fs2 = await import('node:fs'); const path2 = await import('node:path');
+  const reg = await B.createBackup(); const dir = path2.dirname(path2.join(process.env.DATA_DIR, 'backups', reg.name));
+  const old = path2.join(dir, 'deepwell-predeploy-2020-01-01T00-00-00-000Z.db.gz'); fs2.copyFileSync(path2.join(dir, reg.name), old);
+  const t = new Date('2020-01-01'); fs2.utimesSync(old, t, t);
+  assert.equal(B.listBackups()[0].name.startsWith('deepwell-predeploy-'), true, 'le tri par nom met le prédéploiement en premier');
+  assert.equal(B.lastBackup().name, reg.name);
+  fs2.rmSync(old);
+});

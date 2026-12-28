@@ -3,7 +3,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { db, BACKUP_DIR, UPLOAD_DIR, getSetting } from './db.js';
+import { db, BACKUP_DIR, UPLOAD_DIR, getSetting, setSetting } from './db.js';
 
 const KEEP = Number(process.env.BACKUP_KEEP || 14);
 const INTERVAL_H = Number(process.env.BACKUP_INTERVAL_HOURS || 24);
@@ -21,6 +21,9 @@ export function listBackups() {
   return fs.readdirSync(BACKUP_DIR).filter((f) => /^deepwell-.*\.db\.gz$/.test(f)).sort().reverse()
     .map((name) => { const st = fs.statSync(path.join(BACKUP_DIR, name)); return { name, size: st.size, created_at: st.mtimeMs, predeploy: name.startsWith('deepwell-predeploy-'), on_drive: onDrive(name) }; });
 }
+
+/** La sauvegarde la PLUS RÉCENTE (par date), quel que soit son type. listBackups() trie par nom : « deepwell-predeploy-… » passe avant les régulières, donc [0] n'est pas forcément la dernière. */
+export const lastBackup = () => listBackups().reduce((a, b) => (!a || b.created_at > a.created_at ? b : a), null);
 
 /**
  * Sauvegarde cohérente à chaud : instantané SQLite (VACUUM INTO) compressé en .gz,
@@ -79,10 +82,10 @@ export function backupPath(name) {
 export function startScheduler(onDone = () => {}) {
   const tick = async () => {
     if (getSetting('backup_enabled', '1') !== '1') return;
-    const last = listBackups()[0]?.created_at || 0;
+    const last = lastBackup()?.created_at || 0;
     if (Date.now() - last < INTERVAL_H * 3600 * 1000) return;
-    try { const r = await createBackup(); console.log(`[backup] ${r.name} (${r.size} octets)`); await onDone(r); }
-    catch (e) { console.error('[backup] échec :', e.message); }
+    try { const r = await createBackup(); console.log(`[backup] ${r.name} (${r.size} octets)`); setSetting('backup_last_error', ''); await onDone(r); }
+    catch (e) { console.error('[backup] échec :', e.message); try { setSetting('backup_last_error', JSON.stringify({ at: Date.now(), msg: String(e.message).slice(0, 200) })); } catch { /* ignoré */ } }
   };
   setTimeout(tick, 15_000).unref();
   setInterval(tick, 30 * 60 * 1000).unref();

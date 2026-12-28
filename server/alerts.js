@@ -5,17 +5,19 @@
 import { db, now, getSetting, setSetting } from './db.js';
 import { notifyAdmins } from './push.js';
 import { healthSnapshot } from './status.js';
-import { listBackups } from './backup.js';
+import { lastBackup } from './backup.js';
 
 const H = 3600_000;
 /** Problèmes actifs pour un instantané donné (fonction pure, testée). */
+/** Dernière erreur de sauvegarde connue (cause probable : disque plein, droits…). */
+const backupErr = () => { try { const e = JSON.parse(getSetting('backup_last_error', '') || 'null'); return e?.msg ? ` Dernière erreur : ${e.msg}` : ''; } catch { return ''; } };
 export function evaluate(s, { lastBackupAt = null, backupOn = true, failedLogins = 0, at = Date.now() } = {}) {
   const out = [];
   const add = (key, level, title, body) => out.push({ key, level, title, body });
   if (s.disk_free_pct != null && s.disk_free_pct < 15) add('disk', s.disk_free_pct < 5 ? 3 : 2, `💾 Disque presque plein : ${s.disk_free_pct} % libre`, 'Les sauvegardes, les fichiers et la base risquent de ne plus pouvoir s’écrire. Libère de la place (anciennes sauvegardes, fichiers inutiles).');
   if (s.req_5xx >= 5) add('errors', 3, `⚠️ Le serveur répond par des erreurs (${s.req_5xx} en 10 min)`, 'Plusieurs requêtes échouent côté serveur. Regarde la page Statut des réglages.');
   if ((s.req_n >= 20 && s.p95_ms > 2000) || s.lag_ms > 300) add('slow', 2, '🐌 Serveur lent', s.lag_ms > 300 ? `Le serveur est saturé (retard de ${s.lag_ms} ms).` : `95 % des requêtes mettent moins de ${s.p95_ms} ms, c’est anormalement long.`);
-  if (backupOn && (lastBackupAt == null || at - lastBackupAt > 36 * H)) add('backup', 3, '🗄️ Sauvegarde trop ancienne', lastBackupAt == null ? 'Aucune sauvegarde n’existe.' : `La dernière a ${Math.round((at - lastBackupAt) / H)} h. Elle devrait se faire chaque jour.`);
+  if (backupOn && (lastBackupAt == null || at - lastBackupAt > 36 * H)) add('backup', 3, '🗄️ Sauvegarde trop ancienne', lastBackupAt == null ? 'Aucune sauvegarde n’existe.' : `La dernière a ${Math.round((at - lastBackupAt) / H)} h. Elle devrait se faire chaque jour.${backupErr()}`);
   if (s.rss_pct > 70) add('memory', 2, `🧠 Mémoire presque saturée (${s.rss_pct} %)`, 'DeepWell utilise beaucoup de mémoire : un redémarrage peut aider.');
   if (s.failed_jobs >= 5) add('jobs', 1, `🔁 ${s.failed_jobs} tâches en échec aujourd’hui`, `Les plus fréquentes : ${(s.failed_top || []).slice(0, 3).map((x) => `${x.type} ×${x.n}${x.error ? ` (${String(x.error).slice(0, 80)})` : ''}`).join(' ; ') || 'voir la page Statut'}.`);
   if (failedLogins >= 10) add('logins', 2, `🔐 ${failedLogins} connexions échouées en 1 h`, 'Quelqu’un essaie peut-être de deviner un mot de passe.');
@@ -23,7 +25,7 @@ export function evaluate(s, { lastBackupAt = null, backupOn = true, failedLogins
 }
 
 /** Un passage : notifie les problèmes qui apparaissent, ceux qui disparaissent, et rappelle ceux qui durent depuis plus de 24 h. */
-export async function healthSweep({ snapshot = healthSnapshot(), at = Date.now(), lastBackupAt = listBackups()[0]?.created_at ?? null, backupOn = getSetting('backup_enabled', '1') === '1', failedLogins = null } = {}) {
+export async function healthSweep({ snapshot = healthSnapshot(), at = Date.now(), lastBackupAt = lastBackup()?.created_at ?? null, backupOn = getSetting('backup_enabled', '1') === '1', failedLogins = null } = {}) {
   if (failedLogins == null) failedLogins = db.prepare("SELECT COUNT(*) c FROM connection_log WHERE kind='login_fail' AND at>?").get(at - H).c;
   const active = evaluate(snapshot, { lastBackupAt, backupOn, failedLogins, at }), state = (() => { try { return JSON.parse(getSetting('alerts_state', '{}')) || {}; } catch { return {}; } })();
   const sent = [];

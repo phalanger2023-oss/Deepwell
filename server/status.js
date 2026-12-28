@@ -8,7 +8,7 @@ import path from 'node:path';
 import express from 'express';
 import { db, DATA_DIR } from './db.js';
 import { requireAdmin, requireAuth } from './auth.js';
-import { listBackups } from './backup.js';
+import { lastBackup } from './backup.js';
 
 const startedAt = Date.now();
 const RING = []; // dernières requêtes API : { at, ms, status }
@@ -42,7 +42,7 @@ statusRouter.get('/', (_req, res) => {
   try { const up = path.join(DATA_DIR, 'uploads'); for (const f of fs.readdirSync(up)) uploads += size(path.join(up, f)); } catch { /* pas d'uploads */ }
   const ms = RING.map((r) => r.ms), recent = RING.filter((r) => Date.now() - r.at < 10 * 60_000);
   const mem = process.memoryUsage();
-  const last = listBackups()[0] || null;
+  const last = lastBackup();
   const jobs = db.prepare("SELECT status, COUNT(*) c FROM jobs GROUP BY status").all();
   res.json({
     now: Date.now(), uptime_s: Math.round(process.uptime()), started_at: startedAt, node: process.version, platform: `${os.type()} ${os.release()}`,
