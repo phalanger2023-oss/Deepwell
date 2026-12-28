@@ -11,12 +11,12 @@ import { requireAdmin, requireAuth } from './auth.js';
 import { lastBackup } from './backup.js';
 
 const startedAt = Date.now();
-const RING = []; // dernières requêtes API : { at, ms, status }
+const RING = []; // dernières requêtes API : { at, ms, status, url }
 /** Middleware : mesure la durée de chaque requête /api (sans le ping, pour ne pas fausser la moyenne). */
 export function timingMiddleware(req, res, next) {
   if (!req.path.startsWith('/api') || req.path.startsWith('/api/ping')) return next();
   const t0 = process.hrtime.bigint();
-  res.on('finish', () => { RING.push({ at: Date.now(), ms: Number(process.hrtime.bigint() - t0) / 1e6, status: res.statusCode }); if (RING.length > 300) RING.shift(); });
+  res.on('finish', () => { RING.push({ at: Date.now(), ms: Number(process.hrtime.bigint() - t0) / 1e6, status: res.statusCode, url: `${req.method} ${String(req.originalUrl || '').split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|\b\d+\b/gi, ':id').slice(0, 80)}` }); if (RING.length > 300) RING.shift(); });
   next();
 }
 
@@ -65,6 +65,11 @@ export function failedJobsTop() {
   return db.prepare("SELECT type, COUNT(*) n, MAX(updated_at) at FROM jobs WHERE status='failed' AND updated_at>? GROUP BY type ORDER BY n DESC LIMIT 5").all(Date.now() - 86400_000)
     .map((r) => ({ type: r.type, n: r.n, error: db.prepare("SELECT last_error e FROM jobs WHERE status='failed' AND type=? ORDER BY updated_at DESC LIMIT 1").get(r.type)?.e || '' }));
 }
+/** Routes les plus en cause parmi des requêtes : par nombre (`n`) ou par durée maximale (`max_ms`). */
+function topRoutes(list, by) {
+  const m = new Map(); for (const r of list) { const x = m.get(r.url) || { url: r.url, n: 0, max_ms: 0 }; x.n++; x.max_ms = Math.max(x.max_ms, Math.round(r.ms)); m.set(r.url, x); }
+  return [...m.values()].sort((a, b) => b[by] - a[by]).slice(0, 3);
+}
 export function healthSnapshot() {
   let disk_free_pct = null;
   try { const s = fs.statfsSync(DATA_DIR); if (s.blocks) disk_free_pct = Math.round((s.bavail / s.blocks) * 1000) / 10; } catch { /* non disponible */ }
@@ -73,5 +78,9 @@ export function healthSnapshot() {
     disk_free_pct, req_n: recent.length, req_5xx: recent.filter((r) => r.status >= 500).length, p95_ms: Math.round(pct(ms, 0.95)),
     lag_ms: Math.round(lag), lag_max_ms: Math.round(lagMax), rss_pct: Math.round((process.memoryUsage().rss / os.totalmem()) * 1000) / 10,
     failed_jobs: count("SELECT COUNT(*) c FROM jobs WHERE status='failed' AND updated_at>?", Date.now() - 86400_000), failed_top: failedJobsTop(),
+    // pour les relevés et la cause des incidents
+    cores: os.cpus().length || 1, load1: Math.round(os.loadavg()[0] * 100) / 100, cpu_pct: Math.round((os.loadavg()[0] / (os.cpus().length || 1)) * 100),
+    mem_pct: Math.round(((os.totalmem() - os.freemem()) / os.totalmem()) * 100), rss_mb: Math.round(process.memoryUsage().rss / 1048576),
+    err_top: topRoutes(recent.filter((r) => r.status >= 500), 'n'), slow_top: topRoutes(recent, 'max_ms'),
   };
 }

@@ -39,10 +39,13 @@ const spark = (vals, w = 220, hgt = 38) => {
   return s;
 };
 
-export async function tabServer(p, { section }) {
-  const srv = h('div', { class: 'st-grid' }), net = h('div', {}), dev = h('div', {});
+export async function tabServer(p, { section, incident = '' }) {
+  const srv = h('div', { class: 'st-grid' }), net = h('div', {}), dev = h('div', {}), hist = h('div', {}), inc = h('div', {});
+  const H = await import('./statushist.js');
+  if (incident) { p.append(inc); H.incidentCard(inc, incident); }
   p.append(
     section('État du serveur', 'Ressources et activité, relevées sur le serveur. La page se rafraîchit toute seule toutes les 5 secondes tant qu’elle est ouverte.', srv),
+    section('Historique et incidents', 'Un relevé par minute, gardé 7 jours : processeur, mémoire, disque, réactivité, erreurs. Chaque alerte reçue a sa fiche avec la cause probable.', hist),
     section('Temps de réponse (mesuré depuis cet appareil)', 'Le « ping » est l’aller-retour jusqu’au serveur DeepWell : il dépend de votre connexion autant que du serveur.', net),
     section('Cet appareil', 'Performances de l’appareil et du navigateur que vous utilisez en ce moment (téléphone, ordinateur…).', dev));
 
@@ -100,6 +103,6 @@ export async function tabServer(p, { section }) {
       card('Mode affichage', document.body.classList.contains('phone') ? 'téléphone' : 'ordinateur', `fenêtre ${innerWidth}×${innerHeight} · ${matchMedia('(pointer:coarse)').matches ? 'tactile' : 'souris'}`)));
   };
 
-  await drawSrv(); drawNet(true); drawDev();
+  await drawSrv(); drawNet(true); drawDev(); H.historySection(hist).catch(() => {});
   const timer = setInterval(() => { if (!p.isConnected) return clearInterval(timer); drawSrv().catch(() => {}); }, 5000);
 }

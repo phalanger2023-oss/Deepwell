@@ -6,6 +6,7 @@ import { db, now, getSetting, setSetting } from './db.js';
 import { notifyAdmins } from './push.js';
 import { healthSnapshot } from './status.js';
 import { lastBackup } from './backup.js';
+import { causeOf, openIncident, closeIncident, startSampler } from './incidents.js';
 
 const H = 3600_000;
 /** Problèmes actifs pour un instantané donné (fonction pure, testée). */
@@ -31,15 +32,19 @@ export async function healthSweep({ snapshot = healthSnapshot(), at = Date.now()
   const sent = [];
   for (const a of active) {
     const st = state[a.key];
-    if (!st) { state[a.key] = { since: at, last: at, title: a.title }; sent.push(a); } // nouveau problème
-    else if (at - st.last > 24 * H) { st.last = at; sent.push({ ...a, title: `${a.title} (toujours)` }); } // rappel quotidien
+    if (!st) { // nouveau problème : fiche d'incident (cause probable + chiffres du moment) ; la notification y renvoie
+      const cause = (() => { try { return causeOf(a.key, snapshot, { at, lastBackupAt }); } catch { return ''; } })();
+      let inc = null; try { inc = openIncident(a, snapshot, cause, at); } catch (e) { console.error('[incidents]', e.message); }
+      state[a.key] = { since: at, last: at, title: a.title, inc }; sent.push({ ...a, cause, inc });
+    } else if (at - st.last > 24 * H) { st.last = at; sent.push({ ...a, title: `${a.title} (toujours)`, inc: st.inc }); } // rappel quotidien
   }
   for (const k of Object.keys(state)) if (!active.some((a) => a.key === k)) { // retour à la normale (silencieux pour les moins graves)
-    if (!['jobs', 'logins'].includes(k)) sent.push({ key: k + '-ok', level: 0, title: `✅ Rétabli : ${String(state[k].title || k).replace(/^\S+\s/, '')}`, body: 'Le problème n’est plus détecté.' });
+    try { closeIncident(state[k].inc, at); } catch { /* ignoré */ }
+    if (!['jobs', 'logins'].includes(k)) sent.push({ key: k + '-ok', level: 0, title: `✅ Rétabli : ${String(state[k].title || k).replace(/^\S+\s/, '')}`, body: 'Le problème n’est plus détecté.', inc: state[k].inc });
     delete state[k];
   }
   setSetting('alerts_state', JSON.stringify(state));
-  for (const a of sent) await notifyAdmins({ title: a.title, body: a.body, tag: `srv-${a.key}`, url: '/#/settings/status' }, { urgency: a.level >= 3 ? 'high' : 'normal', ttl: 6 * 3600 });
+  for (const a of sent) await notifyAdmins({ title: a.title, body: [a.cause || a.body, a.inc ? 'Touche pour voir la fiche.' : ''].filter(Boolean).join(' ').slice(0, 290), tag: `srv-${a.key}`, url: a.inc ? `/#/settings/server/${a.inc}` : '/#/settings/server' }, { urgency: a.level >= 3 ? 'high' : 'normal', ttl: 6 * 3600, bypassQuiet: a.level >= 3 }); // les graves passent même avant 7 h
   return { active: active.map((a) => a.key), sent: sent.map((a) => a.key) };
 }
 
@@ -48,13 +53,15 @@ export async function bootCheck({ at = Date.now() } = {}) {
   const beat = Number(getSetting('srv_heartbeat', '0')), clean = getSetting('srv_clean_exit', '1') === '1';
   setSetting('srv_clean_exit', '0'); setSetting('srv_heartbeat', String(at));
   if (!clean && beat && at - beat < 30 * 60_000) {
-    await notifyAdmins({ title: '🔄 Redémarrage inattendu', body: `Le serveur s’est arrêté sans prévenir (dernier signe de vie il y a ${Math.max(1, Math.round((at - beat) / 60_000))} min) puis a redémarré tout seul.`, tag: 'srv-crash', url: '/#/settings/status' }, { ttl: 6 * 3600 });
+    let inc = null; try { const m = db.prepare('SELECT * FROM metrics WHERE at<=? ORDER BY at DESC LIMIT 1').get(beat); const c = `Dernier signe de vie il y a ${Math.max(1, Math.round((at - beat) / 60_000))} min.${m ? ` Juste avant : processeur ${m.cpu} %, mémoire de la machine ${m.mem} %, DeepWell ${m.rss} Mo, disque ${m.disk} % plein, retard de Node ${m.lag} ms.` : ''} Cause fréquente : mémoire saturée (le système arrête alors le programme) ou arrêt de la machine.`; inc = openIncident({ key: 'crash', level: 3, title: '🔄 Redémarrage inattendu', body: '' }, m || {}, c, beat); closeIncident(inc, at); } catch { /* ignoré */ }
+    await notifyAdmins({ title: '🔄 Redémarrage inattendu', body: `Le serveur s’est arrêté sans prévenir (dernier signe de vie il y a ${Math.max(1, Math.round((at - beat) / 60_000))} min) puis a redémarré tout seul.`, tag: 'srv-crash', url: inc ? `/#/settings/server/${inc}` : '/#/settings/server' }, { ttl: 6 * 3600, bypassQuiet: true });
     return true;
   }
   return false;
 }
 
 export function startAlerts() {
+  startSampler(healthSnapshot);
   bootCheck().catch(() => {});
   const goodbye = () => { try { setSetting('srv_clean_exit', '1'); } catch { /* base fermée */ } };
   process.once('SIGTERM', () => { goodbye(); process.exit(0); }); process.once('SIGINT', () => { goodbye(); process.exit(0); });

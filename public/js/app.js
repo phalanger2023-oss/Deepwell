@@ -231,7 +231,7 @@ async function route() {
   if (parts[0] === 'page' && parts[1]) return showPage(parts[1]);
   if (parts[0] === 'absences') { history.replaceState(null, '', '#/'); route(); openAbsences(refreshBell); return; } // lien d'une notification
   if (parts[0] === 'notifications') return (await import('./notifs.js')).showNotifications({ S, mainEl, topbar, drawSidebar, h, api });
-  if (parts[0] === 'settings') return showSettings(parts[1] || 'profile');
+  if (parts[0] === 'settings') return showSettings(parts[1] || 'profile', parts[2] || '');
   if (parts[0] === 'trash') return showTrash();
   if (parts[0] === 'releases') return showReleases();
   if (parts[0] === 'redacted') { S.current = null; drawSidebar(); return mainEl.replaceChildren(topbar([{ title: 'REDACTED' }]), o5Page()); }
@@ -1382,7 +1382,7 @@ const SETTINGS = [
 ];
 const TABS = SETTINGS.flatMap((c) => c.tabs);
 const ADMIN_TABS = SETTINGS.filter((c) => c.admin).flatMap((c) => c.tabs.map(([k]) => k));
-async function showSettings(tab) {
+async function showSettings(tab, sub = '') {
   S.current = null; drawSidebar();
   const isAdmin = S.me.role === 'admin';
   tab = TABS.some(([k]) => k === tab) ? tab : 'profile';
@@ -1395,7 +1395,7 @@ async function showSettings(tab) {
   const fn = { bug: tabBug, reports: tabReports, profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,
     icons: async (p) => (await import('./iconsui.js')).tabIcons(p, { section }),
     terms: async (p) => (await import('./termsui.js')).tabTerms(p, { section, S, applySettings }),
-    server: async (p) => (await import('./serverstatus.js')).tabServer(p, { section }),
+    server: async (p) => (await import('./serverstatus.js')).tabServer(p, { section, incident: sub }),
     stats: async (p) => (await import('./statsui.js')).tabStats(p, { section }), deploy: async (p) => (await import('./deployui.js')).tabDeploy(p, { section }), pi: async (p) => (await import('./pigame.js')).tabPi(p, { section, dev: S.me.role === 'admin' && S.settings.dev_mode === '1' }) }[tab] || tabProfile;
   if (ADMIN_TABS.includes(tab) && !isAdmin) return panel.append(h('p', {}, 'Réservé aux administrateurs.'));
   try { await fn(panel); } catch (e) { panel.append(h('div', { class: 'form-err' }, e.message)); }

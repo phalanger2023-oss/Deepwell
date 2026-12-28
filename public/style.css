@@ -1395,3 +1395,20 @@ html[data-xmas][data-theme="dark"]:not([data-dw-accent]) { --accent: #ef6a60; --
 .tm-pop-h { font-weight: 700; margin-bottom: 4px; color: var(--tc, inherit); }
 .tm-pop-d { margin: 4px 0 0; }
 .tm-pop-d a { color: var(--accent, #2563eb); text-decoration: underline; padding: 2px 0; }
+
+/* historique du serveur et fiche d'incident */
+.sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.sh-chart { border: 1px solid var(--border, #ddd); border-radius: var(--radius, 8px); padding: 8px 10px; }
+.sh-t { font-weight: 600; font-size: .9rem; margin-bottom: 2px; }
+.sh-svg { width: 100%; height: 96px; display: block; }
+.sh-line { stroke: var(--accent, #2563eb); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.sh-axis { stroke: var(--border, #ccc); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sh-warn { stroke: #d97706; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.sh-mark { fill: rgba(220, 38, 38, .15); }
+.sh-x { font-size: 8px; fill: var(--muted, #888); }
+.sh-inc { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border, #ddd); text-decoration: none; color: inherit; flex-wrap: wrap; }
+.sh-it { font-weight: 600; flex: 1 1 200px; }
+.sh-dot { width: 10px; height: 10px; border-radius: 50%; background: #d97706; flex: none; }
+.sh-dot.l3 { background: #dc2626; } .sh-dot.l1 { background: #3b82f6; }
+.sh-cause { border-left: 4px solid #d97706; background: rgba(217, 119, 6, .08); padding: 8px 12px; border-radius: 6px; margin: 8px 0 12px; }
+.sh-cause p { margin: 4px 0 0; }
