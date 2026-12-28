@@ -128,6 +128,7 @@ app.use('/api/admin/users', requireAuth, requireAdmin, adminUsersRouter);
 // --- Backups (admin) ---
 app.get('/api/admin/backups', requireAuth, requireAdmin, (_req, res) => res.json(listBackups()));
 app.post('/api/admin/backups', requireAuth, requireAdmin, async (_req, res) => res.json(await createBackup()));
+app.get('/api/admin/backups/status/last-error', requireAuth, requireAdmin, (_req, res) => { try { res.json(JSON.parse(getSetting('backup_last_error', '') || 'null') || {}); } catch { res.json({}); } });
 app.get('/api/admin/backups/:name', requireAuth, requireAdmin, (req, res) => {
   const p = backupPath(req.params.name);
   p ? res.download(p) : res.status(404).json({ error: 'Introuvable' });

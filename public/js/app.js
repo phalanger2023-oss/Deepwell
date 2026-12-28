@@ -1648,8 +1648,9 @@ async function tabDev(p) {
 async function tabBackup(p) {
   const draw = async () => {
     const [list, st] = await Promise.all([api.get('/api/admin/backups'), api.get('/api/admin/settings')]);
-    const drive = await api.get('/api/drive/status');
+    const drive = await api.get('/api/drive/status'), lastErr = await api.get('/api/admin/backups/status/last-error').catch(() => ({}));
     p.replaceChildren(
+      lastErr?.msg ? h('div', { class: 'banner danger', style: 'padding:10px;border-radius:8px;background:#fde8e8;color:#8a1c1c;margin-bottom:8px' }, `⚠️ La dernière sauvegarde a échoué (${fmtDate(lastErr.at)}) : ${lastErr.msg}`) : null,
       h('p', { class: 'muted' }, 'Instantané cohérent de la base (à chaud) + copie incrémentale des fichiers téléversés. Planification automatique ; les 14 derniers instantanés sont conservés.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.backup_enabled === '1', onchange: async (e) => { await api.put('/api/settings', { backup_enabled: e.target.checked ? '1' : '0' }); } }), 'Sauvegarde automatique quotidienne'),
       h('button', { class: 'btn primary', onclick: async (e) => { e.target.disabled = true; try { await api.post('/api/admin/backups'); toast('Sauvegarde créée — Bravo Zulu'); } catch (x) { toast(x.message, 'error'); } draw(); } }, 'Sauvegarder maintenant'),

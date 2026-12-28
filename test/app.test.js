@@ -576,3 +576,12 @@ test('sauvegardes : la « dernière » est la plus récente par date, même si u
   assert.equal(B.lastBackup().name, reg.name);
   fs2.rmSync(old);
 });
+
+test('sauvegarde : un sous-dossier dans uploads n’empêche pas la sauvegarde', async () => {
+  const B = await import('../server/backup.js'); const { UPLOAD_DIR, getSetting } = await import('../server/db.js'); const fs2 = await import('node:fs'); const path2 = await import('node:path');
+  const sub = path2.join(UPLOAD_DIR, 'sous-dossier-test'); fs2.mkdirSync(sub, { recursive: true });
+  const r = await B.createBackup(); assert.ok(r.name); assert.equal(getSetting('backup_last_error', ''), '');
+  fs2.rmSync(sub, { recursive: true });
+});
+  fs2.rmSync(bad);
+});

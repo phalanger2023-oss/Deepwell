@@ -33,7 +33,7 @@ export const RELEASES = [
       'Page météo des trajets : brouillard, nuit et vent évalués de façon moins sévère (la pluie et le gel restent évalués strictement) ; le brouillard indique la visibilité en mètres.',
     ],
     corrections: [
-      'Alerte « Sauvegarde trop ancienne » : la date de la dernière sauvegarde est maintenant la plus récente de toutes (une sauvegarde « avant déploiement » ancienne n’est plus prise à tort pour la dernière). Si une sauvegarde échoue vraiment, la dernière erreur est indiquée dans l’alerte.',
+      'Alerte « Sauvegarde trop ancienne » : la date de la dernière sauvegarde est maintenant la plus récente de toutes (une sauvegarde « avant déploiement » ancienne n’est plus prise à tort pour la dernière). Si une sauvegarde échoue vraiment, la cause est affichée dans l’alerte et en haut de la page Sauvegardes. Un sous-dossier dans les fichiers téléversés ne fait plus échouer la sauvegarde.',
       'Synchronisation Google Agenda : une page dont la date est refusée par Google (date impossible, heure invalide, fin avant le début) ne bloque plus les autres pages ; elle est ignorée au lieu de faire échouer la synchronisation en boucle. Les anciens échecs disparaissent une fois la synchronisation rétablie.',
       'Réglages Google Agenda : les pages qui ne peuvent pas être envoyées (date inexistante, année improbable, refus de Google) sont listées avec leur titre, la date en cause et la raison, avec un lien vers la page.',
       'Page Statut et alerte « tâches en échec » : le type de tâche et la dernière erreur sont maintenant indiqués.',

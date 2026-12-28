@@ -29,23 +29,29 @@ export const lastBackup = () => listBackups().reduce((a, b) => (!a || b.created_
  * Sauvegarde cohérente à chaud : instantané SQLite (VACUUM INTO) compressé en .gz,
  * + copie incrémentale du dossier uploads vers backups/uploads (jamais d'écrasement : les fichiers sont immuables).
  */
-export async function createBackup({ tag = '' } = {}) {
+export async function createBackup(opts = {}) { // retient la cause d'un échec (sauvegarde manuelle, planifiée ou avant déploiement) pour l'alerte et l'état du serveur
+  try { const r = await runBackup(opts); setSetting('backup_last_error', ''); return r; }
+  catch (e) { try { setSetting('backup_last_error', JSON.stringify({ at: Date.now(), msg: String(e.code ? `${e.code} : ${e.message}` : e.message).slice(0, 240) })); } catch { /* ignoré */ } throw e; }
+}
+async function runBackup({ tag = '' } = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const tmp = path.join(BACKUP_DIR, `tmp-${stamp}.db`);
   const out = path.join(BACKUP_DIR, `deepwell-${tag ? tag + '-' : ''}${stamp}.db.gz`);
   db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
   await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 6 }), fs.createWriteStream(out));
   fs.rmSync(tmp);
-  let copied = 0;
+  let copied = 0, failed = 0;
   if (getSetting('backup_mirror_uploads', '1') === '1') { // copie des fichiers téléversés (désactivable pour gagner de la place : voir Réglages → Mises à jour)
     fs.mkdirSync(FILES_MIRROR, { recursive: true });
-    for (const f of fs.readdirSync(UPLOAD_DIR)) {
-      const dest = path.join(FILES_MIRROR, f);
-      if (!fs.existsSync(dest)) { fs.copyFileSync(path.join(UPLOAD_DIR, f), dest); copied++; }
+    for (const e of fs.readdirSync(UPLOAD_DIR, { withFileTypes: true })) {
+      if (!e.isFile()) continue; // un sous-dossier ne doit pas faire échouer toute la sauvegarde
+      const dest = path.join(FILES_MIRROR, e.name);
+      if (fs.existsSync(dest)) continue;
+      try { fs.copyFileSync(path.join(UPLOAD_DIR, e.name), dest); copied++; } catch (err) { failed++; if (err.code === 'ENOSPC') throw err; } // disque plein : on le signale ; un fichier illisible n'empêche pas le reste
     }
   }
   pruneBackups();
-  return { name: path.basename(out), size: fs.statSync(out).size, filesCopied: copied };
+  return { name: path.basename(out), size: fs.statSync(out).size, filesCopied: copied, filesFailed: failed };
 }
 
 /** Rotation : « avant déploiement » = les 3 dernières ; régulières = le réglage ; avec l'envoi Drive activé, on ne supprime que ce qui est déjà sur Drive. */
@@ -84,8 +90,8 @@ export function startScheduler(onDone = () => {}) {
     if (getSetting('backup_enabled', '1') !== '1') return;
     const last = lastBackup()?.created_at || 0;
     if (Date.now() - last < INTERVAL_H * 3600 * 1000) return;
-    try { const r = await createBackup(); console.log(`[backup] ${r.name} (${r.size} octets)`); setSetting('backup_last_error', ''); await onDone(r); }
-    catch (e) { console.error('[backup] échec :', e.message); try { setSetting('backup_last_error', JSON.stringify({ at: Date.now(), msg: String(e.message).slice(0, 200) })); } catch { /* ignoré */ } }
+    try { const r = await createBackup(); console.log(`[backup] ${r.name} (${r.size} octets)`); await onDone(r); }
+    catch (e) { console.error('[backup] échec :', e.message); }
   };
   setTimeout(tick, 15_000).unref();
   setInterval(tick, 30 * 60 * 1000).unref();
