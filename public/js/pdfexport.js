@@ -4,6 +4,7 @@ import { h, modal, toast } from './util.js';
 import { api } from './api.js';
 import { createEditor } from './editor.js';
 import { prettify } from './dates.js';
+import { mathReady } from './math.js';
 
 /** « P.S.A. #0001-26-MTH — Les fractions » ou « Addendum #12 : Les fractions » → « Les fractions ». Si rien ne suit le préfixe (« Addendum du 3 mars »), le titre reste tel quel. */
 export function simplifyTitle(raw) {
@@ -49,6 +50,7 @@ async function buildDocs(docs, o, pageInfo) {
     host.querySelectorAll('img').forEach((im) => imgs.push(im));
   }
   await Promise.all(imgs.map((im) => (im.complete ? null : new Promise((r) => { im.onload = im.onerror = r; })))); // images chargées avant l'impression
+  await mathReady(); // formules dessinées (KaTeX et ses polices) avant l'impression
   return root;
 }
 

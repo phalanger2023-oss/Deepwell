@@ -61,7 +61,7 @@ const SLASH_ICONS = { redacted_zone: '█', school_files: '📎', paragraph: 'T'
 
 const SHORTCUTS = [
   [/^#{1}\s$/, 'heading_1'], [/^#{2}\s$/, 'heading_2'], [/^#{3}\s$/, 'heading_3'], [/^[-*+]\s$/, 'bulleted_list_item'],
-  [/^1[.)]\s$/, 'numbered_list_item'], [/^\[\s?\]\s$/, 'to_do'], [/^>\s$/, 'quote'], [/^\|\s$/, 'quote'], [/^"\s$/, 'quote'],
+  [/^1[.)]\s$/, 'numbered_list_item'], [/^\$\$\s$/, 'equation'], [/^\[\s?\]\s$/, 'to_do'], [/^>\s$/, 'quote'], [/^\|\s$/, 'quote'], [/^"\s$/, 'quote'],
 ];
 // types de blocs où les raccourcis Markdown (# , ---, - , > …) s'appliquent : texte, citation, cadre, listes, toggle
 const SC_TYPES = new Set(['paragraph', 'quote', 'callout', 'toggle', 'bulleted_list_item', 'numbered_list_item', 'to_do']);
@@ -944,6 +944,16 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     }
     if (field !== 'rich_text') { if (readTxt(el)) changed(); return; }
     const node = nodeOf(el); if (!node) return;
+    if (e.data === '$' && node.type !== 'code') { // « $x^2$ » : la formule devient un élément de la ligne (le texte entre les deux $ ne commence ni ne finit par une espace : « 5 $ et 6 $ » reste du texte)
+      const r3 = curRange();
+      if (r3 && r3.collapsed && r3.startContainer.nodeType === 3) {
+        const tn = r3.startContainer, o = r3.startOffset, mm = /\$([^$\s](?:[^$]*[^$\s])?)\$$/.exec(tn.data.slice(0, o));
+        if (mm && !/[$\\]/.test(tn.data[o - mm[0].length - 1] || '')) {
+          r3.setStart(tn, o - mm[0].length); r3.deleteContents();
+          insertAtom(el, { type: 'equation', equation: { expression: mm[1] }, annotations: { ...rtAnn }, plain_text: mm[1], href: null }); changed(); return;
+        }
+      }
+    }
     {
       if ((e.data === '>' || e.data === '-') && node.type !== 'code' && node.type !== 'equation') { // « -> » → →, « <- » → ←, « <-> » → ↔
         const sel = getSelection(), tn = sel?.anchorNode, off = sel?.anchorOffset;
@@ -1004,6 +1014,18 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     if (!n.data) { const keep = u.childNodes.length === 1; if (keep) u.remove(); }
     const r = document.createRange(); r.setStart(out, out.data.length); r.collapse(true); g.removeAllRanges(); g.addRange(r);
   }
+  // Éditeur de formules : Entrée = ligne suivante, Maj+Entrée = nouvelle équation dessous, Retour arrière dans une formule vide = retour au texte
+  host.addEventListener('eq-next', (e) => {
+    const node = nodeOf(e.target.closest('.txt')); if (!node || !editable) return;
+    const i = info(node.id), nx = i.arr[i.i + 1];
+    if (e.detail?.mode !== 'equation' && nx && nx.type === 'paragraph' && !rtPlain(nx.content.rich_text) && !nx.children.length) { render({ id: nx.id, offset: 'start' }); return; }
+    const nb = newBlock(e.detail?.mode === 'equation' ? 'equation' : 'paragraph');
+    insertAfter(node.id, nb); render({ id: nb.id, sel: nb.type === 'equation' ? '[data-field=expression]' : undefined }); changed();
+  });
+  host.addEventListener('eq-del', (e) => {
+    const node = nodeOf(e.target.closest('.txt')); if (!node || !editable || node.type !== 'equation') return;
+    convert(node, 'paragraph'); render({ id: node.id, offset: 0 }); changed();
+  });
   host.addEventListener('keydown', async (e) => {
     if (!editable || isControl(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;

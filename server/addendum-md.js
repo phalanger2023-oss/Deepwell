@@ -2,7 +2,10 @@
  * Export « écrit » d'une page en Markdown : texte seul, compact (pas de style, pas de lignes vides en trop), lisible partout.
  * Sert au petit fichier .md déposé dans le dossier de chaque addendum sur Drive.
  */
+import { toLatex } from '../public/js/mathshort.js';
+
 const rt = (arr) => (Array.isArray(arr) ? arr : []).map((r) => {
+  if (r.type === 'equation') return `$${toLatex(r.equation?.expression || r.plain_text || '')}$`; // formule en ligne : LaTeX complet entre $…$
   let t = r.plain_text ?? r.text?.content ?? '';
   if (!t.trim()) return t;
   const a = r.annotations || {};
@@ -34,7 +37,7 @@ export function blocksToMarkdown(title, blocks) {
         case 'quote': case 'callout': if (t) out.push('', `> ${t}`); break;
         case 'code': out.push('', '```', rt(c.rich_text), '```'); break;
         case 'divider': out.push('', '---'); break;
-        case 'equation': out.push('', `$$ ${c.expression || ''} $$`); break;
+        case 'equation': out.push('', `$$ ${toLatex(c.expression || '')} $$`); break;
         case 'table_row': out.push(`| ${(c.cells || []).map((x) => rt(x).replace(/\|/g, '\\|')).join(' | ')} |`); break;
         case 'bookmark': case 'embed': case 'link_preview': case 'drive_file': case 'image': case 'file': case 'pdf': case 'video': case 'audio': {
           const u = c.url || c.external?.url || c.file?.url || ''; if (u) out.push(`[${rt(c.caption) || c.name || 'Lien'}](${u})`); break;
