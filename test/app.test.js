@@ -583,5 +583,3 @@ test('sauvegarde : un sous-dossier dans uploads n’empêche pas la sauvegarde',
   const r = await B.createBackup(); assert.ok(r.name); assert.equal(getSetting('backup_last_error', ''), '');
   fs2.rmSync(sub, { recursive: true });
 });
-  fs2.rmSync(bad);
-});
