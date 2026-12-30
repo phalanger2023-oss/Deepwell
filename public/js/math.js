@@ -6,7 +6,7 @@
  * - export : mathReady() attend que toutes les formules soient dessinées (impression PDF).
  */
 import { h, toast } from './util.js';
-import { toLatex, PALETTE, MODELS, SUGGEST } from './mathshort.js';
+import { toLatex, evalExpr, PALETTE, MODELS, SUGGEST } from './mathshort.js';
 
 let loading = null;
 function loadKatex() {
@@ -80,6 +80,7 @@ const HELP = [
   ['mat(1,2;3,4)', 'matrice'], ['cases(x, x>0; -x, x<0)', 'système'], ['vec(v)  bar(x)  hat(x)', 'vecteur, moyenne'], ['"du texte"', 'texte dans la formule'],
   ['Tab', 'sortir de la parenthèse · accepter la suggestion'], ['Entrée', 'ligne suivante · Maj+Entrée : nouvelle équation'], ['Alt+M', 'palette de symboles'],
   ['$x^2$ dans un texte', 'formule dans la ligne'], ['$$ + espace', 'bloc équation'],
+  ['align(a=b; =c; =d)', 'étapes alignées sur le « = »'], ['12*(3+4)=', 'calcul instantané : Tab insère le résultat'],
 ];
 
 /** Panneau d'écriture : zone de saisie, suggestions, palette (symboles, modèles, aide). */
@@ -103,6 +104,11 @@ function buildPanel(src, wrap, redraw) {
     const w = document.activeElement === src ? wordBefore() : '';
     const next = textOf(src)[caretPos(src)];
     sugg = w ? SUGGEST.filter((s) => s.k.startsWith(w) && (s.k !== w || (/\(/.test(s.ins) && next !== '('))).sort((a, b) => a.k.length - b.k.length).slice(0, 6) : [];
+    // calcul instantané : « 12*(3+4)= » propose « 84 » (Tab ou clic pour l'insérer)
+    if (!w && document.activeElement === src) {
+      const before = textOf(src).slice(0, caretPos(src));
+      if (/=\s*$/.test(before)) { const res = evalExpr(before.replace(/=\s*$/, '').split(/[=;]/).pop()); if (res != null) sugg = [{ k: 'Tab', ins: res, tex: '=' + res.replace(',', '{,}'), c: 0, calc: true }]; }
+    }
     if (si >= sugg.length) si = 0;
     chips.replaceChildren(...sugg.map((s, i) => { const b = h('button', { type: 'button', class: `eq-chip${i === si ? ' on' : ''}` }, glyph(s.tex), h('span', {}, s.k)); b.addEventListener('click', () => accept(i)); return b; }));
     wrap.classList.toggle('has-sugg', sugg.length > 0);

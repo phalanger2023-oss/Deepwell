@@ -106,24 +106,42 @@ function findFraction(s) {
   return null;
 }
 
+
+/** Une ligne d'équations alignées : le signe « = » (ou < > ≤ ≥ ≠…) de plus haut niveau reçoit l'alignement. Une ligne qui commence par « = » continue la précédente. */
+function alignRow(r, store) {
+  let depth = 0;
+  for (let i = 0; i < r.length; i++) {
+    const c = r[i];
+    if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth--;
+    else if (!depth && (c === '=' || c === '<' || c === '>') && r[i - 1] !== '<' && r[i - 1] !== '-' && r[i - 1] !== '=' && r[i - 1] !== '/') {
+      // début de l'opérateur : on remonte d'un caractère pour « <= », « >= », « != »
+      let a = i; if (c === '=' && (r[i - 1] === '!' || r[i - 1] === '>' )) a = i - 1;
+      if (c === '=' && r[i + 1] === '>') continue;   // « => » est une flèche, pas une relation
+      return `${conv(r.slice(0, a), store)} &${conv(r.slice(a), store)}`;
+    }
+  }
+  return `& ${conv(r, store)}`;
+}
+
 function conv(src, store) {
   const keep = (tex) => { store.push(tex); return PH(store.length - 1); };
   let s = String(src ?? '');
   // 1. à protéger : texte entre guillemets, \text{…} et autres arguments qui ne sont pas des maths
-  s = s.replace(/"([^"]*)"/g, (_, t) => keep(`\\text{${t.replace(/[{}\\]/g, '')}}`));
+  s = s.replace(/(\s?)"([^"]*)"(\s?)/g, (_, a, t, b) => keep(`${a ? '\\;' : ''}\\text{${t.replace(/[{}\\]/g, '')}}${b ? '\\;' : ''}`));
   s = s.replace(/\\(?:text|textbf|textit|mathrm|mathbf|operatorname|mbox|begin|end|label|tag)\s*\{[^{}]*\}/g, (m) => keep(m));
   s = s.replace(/\/\//g, () => keep('/'));
   s = s.replace(/(?<!\\)%/g, () => keep('\\%'));
   for (const [k, v] of Object.entries(UNICODE)) if (s.includes(k)) s = s.split(k).join(v);
   // 2. matrices et systèmes : mat(1,2;3,4), cases(x, x>0; -x, x<0)
   for (let guard = 0; guard < 40; guard++) {
-    const m = /(?<![\\A-Za-z\u0001])(mat|pmat|bmat|vmat|Vmat|cases|binom|frac|abs|norm|ceil|floor)\(/.exec(s); if (!m) break;
+    const m = /(?<![\\A-Za-z\u0001])(mat|pmat|bmat|vmat|Vmat|cases|align|binom|frac|abs|norm|ceil|floor)\(/.exec(s); if (!m) break;
     const op = m.index + m[0].length - 1, cl = closeOf(s, op); if (cl < 0) break;
     const inner = s.slice(op + 1, cl), name = m[1];
     let out;
     if (name === 'cases') out = `\\begin{cases} ${splitTop(inner, ';').map((r) => splitTop(r, ',').map((c) => conv(c.trim(), store)).join(' & ')).join(' \\\\ ')} \\end{cases}`;
     else if (/mat$/.test(name)) { const env = { mat: 'pmatrix', pmat: 'pmatrix', bmat: 'bmatrix', vmat: 'vmatrix', Vmat: 'Vmatrix' }[name]; out = `\\begin{${env}} ${splitTop(inner, ';').map((r) => splitTop(r, ',').map((c) => conv(c.trim(), store)).join(' & ')).join(' \\\\ ')} \\end{${env}}`; }
     else if (name === 'binom' || name === 'frac') { const [a, b = ''] = splitTop(inner, ','); out = `\\${name}{${conv(a, store)}}{${conv(b, store)}}`; }
+    else if (name === 'align') out = `\\begin{aligned} ${splitTop(inner, ';').map((r) => alignRow(r.trim(), store)).join(' \\\\ ')} \\end{aligned}`;
     else if (name === 'abs') out = `\\left|${conv(inner, store)}\\right|`;
     else if (name === 'norm') out = `\\left\\lVert ${conv(inner, store)}\\right\\rVert`;
     else if (name === 'ceil') out = `\\left\\lceil ${conv(inner, store)}\\right\\rceil`;
@@ -175,6 +193,55 @@ export function toLatex(src) {
   return s.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
+/** Calcul instantané : évalue une expression numérique tapée (sans eval). Renvoie le résultat formaté (virgule décimale) ou null. */
+export function evalExpr(src) {
+  let t = String(src ?? '').toLowerCase().replace(/\s+/g, '')
+    .replace(/×|·|\*/g, '*').replace(/÷/g, '/').replace(/²/g, '^2').replace(/³/g, '^3').replace(/√/g, 'sqrt').replace(/π/g, 'pi').replace(/(\d),(\d)/g, '$1.$2').replace(/−/g, '-');
+  if (!t || /[^0-9a-z+\-*/^().!%]/.test(t)) return null;
+  let i = 0, complex = false;
+  const FN = { sqrt: Math.sqrt, rac: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, ln: Math.log, log: Math.log10, exp: Math.exp, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round };
+  const CONST = { pi: Math.PI, e: Math.E, deg: Math.PI / 180 };
+  const fail = () => { throw new Error('x'); };
+  function expr() { let v = term(); while (t[i] === '+' || t[i] === '-') { complex = true; const o = t[i++]; const r = term(); v = o === '+' ? v + r : v - r; } return v; }
+  function term() {
+    let v = unary();
+    for (;;) {
+      if (t[i] === '*' || t[i] === '/') { complex = true; const o = t[i++]; const r = unary(); if (o === '/' && r === 0) fail(); v = o === '*' ? v * r : v / r; }
+      else if (t[i] === '(' || /[a-z]/.test(t[i] || '')) { complex = true; v *= power(); }   // 2(3+4), 2pi
+      else return v;
+    }
+  }
+  function unary() { if (t[i] === '-') { i++; complex = true; return -unary(); } if (t[i] === '+') { i++; return unary(); } return power(); }
+  function power() { const b = postfix(); if (t[i] === '^') { i++; complex = true; const e = unary(); return Math.pow(b, e); } return b; }
+  function postfix() {
+    let v = atom();
+    for (;;) {
+      if (t[i] === '!') { i++; complex = true; if (!Number.isInteger(v) || v < 0 || v > 170) fail(); let f = 1; for (let k = 2; k <= v; k++) f *= k; v = f; }
+      else if (t[i] === '%') { i++; complex = true; v /= 100; }
+      else return v;
+    }
+  }
+  function atom() {
+    if (t[i] === '(') { i++; complex = true; const v = expr(); if (t[i++] !== ')') fail(); return v; }
+    let m = /^\d+(\.\d+)?|^\.\d+/.exec(t.slice(i));
+    if (m) { i += m[0].length; return parseFloat(m[0]); }
+    m = /^[a-z]+/.exec(t.slice(i)); if (!m) fail();
+    // plus long nom connu d'abord (« sqrt », « sin »…), sinon constante
+    const name = m[0];
+    if (FN[name]) { i += name.length; complex = true; if (t[i] !== '(') fail(); i++; const v = expr(); if (t[i++] !== ')') fail(); return FN[name](v); }
+    for (const k of Object.keys(CONST).sort((a, b) => b.length - a.length)) if (name.startsWith(k)) { i += k.length; complex = true; return CONST[k]; }
+    return fail();
+  }
+  try {
+    const v = expr();
+    if (i !== t.length || !complex || !Number.isFinite(v)) return null;
+    const r = Number(v.toPrecision(10));
+    const out = String(r);
+    if (/e/i.test(out)) return null;
+    return out.replace('.', ',');
+  } catch { return null; }
+}
+
 /** Texte lisible (recherche, aperçu) : la formule telle que tapée. */
 export const plainOf = (src) => String(src ?? '').trim();
 
@@ -215,6 +282,7 @@ export const MODELS = [
   { g: 'Algèbre', items: [
     ['Second degré (solutions)', 'x = (-b +- sqrt(b^2-4ac))/(2a)'], ['Discriminant', 'Delta = b^2 - 4ac'], ['Identité (a+b)²', '(a+b)^2 = a^2 + 2ab + b^2'], ['Identité (a−b)²', '(a-b)^2 = a^2 - 2ab + b^2'], ['Différence de carrés', 'a^2 - b^2 = (a-b)(a+b)'],
     ['Binôme de Newton', '(a+b)^n = sum_(k=0)^n binom(n,k) a^(n-k) b^k'], ['Suite arithmétique (somme)', 'S_n = n(u_0 + u_(n-1))/2'], ['Suite géométrique (somme)', 'S_n = u_0 (1-q^n)/(1-q)'], ['Moyenne', 'bar(x) = (sum_(i=1)^n x_i)/n'], ['Logarithme (produit)', 'log(ab) = log a + log b'],
+    ['Résoudre étape par étape', 'align(2x+3=11; 2x=8; x=4)'], ['Développer et réduire', 'align((x+2)^2=x^2+4x+4)'],
   ] },
   { g: 'Géométrie', items: [
     ['Pythagore', 'a^2 + b^2 = c^2'], ['Aire du disque', 'A = pi r^2'], ['Circonférence', 'C = 2 pi r'], ['Volume de la sphère', 'V = 4/3 pi r^3'], ['Volume du cylindre', 'V = pi r^2 h'], ['Aire du triangle', 'A = (b h)/2'],

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toLatex, PALETTE, MODELS, SUGGEST } from '../public/js/mathshort.js';
+import { evalExpr, toLatex, PALETTE, MODELS, SUGGEST } from '../public/js/mathshort.js';
 import { blocksToMarkdown } from '../server/addendum-md.js';
 
 const T = (src, out) => assert.equal(toLatex(src), out, src);
@@ -42,4 +42,28 @@ test('export Markdown : LaTeX complet, en bloc et en ligne', () => {
     { id: '2', type: 'paragraph', parent_id: '', content: { rich_text: [{ type: 'text', plain_text: 'Soit ', text: { content: 'Soit ' } }, { type: 'equation', equation: { expression: 'x^2/3' }, plain_text: 'x^2/3' }] } },
   ]);
   assert.match(md, /\$\$ \\frac\{a\}\{b\} \+ \\sqrt\{x\} \$\$/); assert.match(md, /Soit \$\\frac\{x\^2\}\{3\}\$/);
+});
+
+test('calcul instantané', () => {
+  assert.equal(evalExpr('12*(3+4)'), '84');
+  assert.equal(evalExpr('2^10'), '1024');
+  assert.equal(evalExpr('1,5+2,25'), '3,75');
+  assert.equal(evalExpr('sqrt(16)+3'), '7');
+  assert.equal(evalExpr('5!'), '120');
+  assert.equal(evalExpr('50%*80'), '40');
+  assert.equal(evalExpr('-2^2'), '-4');
+  assert.equal(evalExpr('2(3+4)'), '14');
+  assert.equal(evalExpr('sin(30deg)'), '0,5');
+  for (const bad of ['', '3', 'x+1', '10/0', '2+', '(1+2', 'alert(1)', '1e999*9', '2 3']) assert.equal(evalExpr(bad), null, bad);
+});
+
+test('équations alignées', () => {
+  T('align(x^2-1=0; =(x-1)(x+1))', '\\begin{aligned} x^2-1 &=0 \\\\ &=(x-1)(x+1) \\end{aligned}');
+  T('align(a<=b; c>=d; g!=h)', '\\begin{aligned} a &\\leq b \\\\ c &\\geq d \\\\ g &\\neq h \\end{aligned}');
+  T('align(f(x)=(a+b)^2; =a^2+2ab+b^2)', '\\begin{aligned} f(x) &=(a+b)^2 \\\\ &=a^2+2ab+b^2 \\end{aligned}');
+});
+
+test('texte entre guillemets espacé', () => {
+  T('x=1 "ou" x=-1', 'x=1\\;\\text{ou}\\;x=-1');
+  T('P("pile")=1/2', 'P(\\text{pile})=\\frac{1}{2}');
 });

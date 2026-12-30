@@ -46,6 +46,16 @@ with sync_playwright() as p:
     pg.keyboard.press('Control+a'); pg.keyboard.type('x + \\foo'); pg.wait_for_timeout(1300)
     check('syntaxe incomplète signalée', pg.locator('.eq-wrap.bad').count() == 1)
     pg.screenshot(path=f'{OUT}/math_6_erreur.png')
+    # calcul instantané
+    pg.keyboard.press('Control+a'); pg.keyboard.type('12*(3+4)='); pg.wait_for_timeout(500)
+    check('puce de calcul « 84 »', pg.locator('.eq-chip:has-text("84")').count() == 1)
+    pg.screenshot(path=f'{OUT}/math_7_calcul.png')
+    pg.keyboard.press('Tab'); pg.wait_for_timeout(300)
+    check('Tab insère le résultat', src.inner_text() == '12*(3+4)=84', src.inner_text())
+    # équations alignées
+    pg.keyboard.press('Control+a'); pg.keyboard.type('align(2x+3=11; =8; x=4)'); pg.wait_for_timeout(700)
+    check('équations alignées rendues', pg.locator('.eq-render .katex .mtable').count() >= 1 and pg.locator('.eq-wrap.bad').count() == 0)
+    pg.screenshot(path=f'{OUT}/math_8_align.png')
     pg.keyboard.press('Control+a'); pg.keyboard.type('x^2/3 <= 1,5'); pg.wait_for_timeout(300)
     # Maj+Entrée : nouvelle équation ; Entrée : texte
     pg.keyboard.press('Shift+Enter'); pg.wait_for_timeout(400)
