@@ -40,15 +40,17 @@ const spark = (vals, w = 220, hgt = 38) => {
 };
 
 export async function tabServer(p, { section, incident = '' }) {
-  const srv = h('div', { class: 'st-grid' }), net = h('div', {}), dev = h('div', {}), hist = h('div', {}), inc = h('div', {});
+  const srv = h('div', { class: 'st-grid' }), rep = h('div', { class: 'st-report' }), net = h('div', {}), dev = h('div', {}), hist = h('div', {}), inc = h('div', {});
   const H = await import('./statushist.js');
   if (incident) { p.append(inc); H.incidentCard(inc, incident); }
   p.append(
     section('État du serveur', 'Ressources et activité, relevées sur le serveur. La page se rafraîchit toute seule toutes les 5 secondes tant qu’elle est ouverte.', srv),
     section('Historique et incidents', 'Un relevé par minute, gardé 7 jours : processeur, mémoire, disque, réactivité, erreurs. Chaque alerte reçue a sa fiche avec la cause probable.', hist),
+    section('Rapport pour Claude', 'Un fichier « DeepWell - rapport serveur » dans ton Google Drive, mis à jour à chaque alerte qui apparaît ou disparaît puis toutes les 6 h : état du serveur, alertes en cours, incidents et causes probables. Claude peut le lire quand tu le demandes, sans que tu aies à copier quoi que ce soit. Rien n’est exposé sur internet.', rep),
     section('Temps de réponse (mesuré depuis cet appareil)', 'Le « ping » est l’aller-retour jusqu’au serveur DeepWell : il dépend de votre connexion autant que du serveur.', net),
     section('Cet appareil', 'Performances de l’appareil et du navigateur que vous utilisez en ce moment (téléphone, ordinateur…).', dev));
 
+  drawReport(rep).catch(() => {});
   const drawSrv = async () => {
     const s = await api.get('/api/admin/status');
     const memPct = Math.round(((s.memory.system_total - s.memory.system_free) / s.memory.system_total) * 100);
@@ -105,4 +107,20 @@ export async function tabServer(p, { section, incident = '' }) {
 
   await drawSrv(); drawNet(true); drawDev(); H.historySection(hist).catch(() => {});
   const timer = setInterval(() => { if (!p.isConnected) return clearInterval(timer); drawSrv().catch(() => {}); }, 5000);
+}
+
+/** Carte « Rapport pour Claude » (activation, dernière mise à jour, envoi immédiat, aperçu). */
+export async function drawReport(box) {
+  const st = await api.get('/api/admin/report'), ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+  const act = async (fn) => { try { await fn(); } catch (e) { toast(e.message || 'Erreur'); } drawReport(box); };
+  const on = st.enabled;
+  box.replaceChildren(
+    !st.configured ? h('p', { class: 'muted' }, 'Google n’est pas configuré sur ce serveur (variables GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET).')
+      : !st.drive && !on ? h('p', { class: 'muted' }, 'Connecte d’abord ton Google Drive (Réglages › Sauvegardes), puis reviens ici.')
+        : h('label', { class: 'set-row' }, h('input', { type: 'checkbox', checked: on ? true : null, onchange: (e) => act(() => api.post('/api/admin/report', { enabled: e.target.checked })) }), ' Tenir le rapport à jour dans mon Drive'),
+    on ? h('p', { class: 'muted' }, st.last ? (st.last.ok ? `Dernière mise à jour : ${ago(st.last.at)}.` : `Dernier essai ${ago(st.last.at)} : échec — ${st.last.error}`) : 'En attente de la première mise à jour…') : null,
+    on && !st.mine ? h('p', { class: 'muted' }, 'Le rapport est tenu à jour dans le Drive d’un autre administrateur.') : null,
+    on ? h('div', { class: 'row-actions' },
+      h('button', { class: 'btn', onclick: () => act(async () => { await api.post('/api/admin/report/sync', {}); toast('Rapport mis à jour'); }) }, 'Mettre à jour maintenant'),
+      h('button', { class: 'btn', onclick: () => window.open('/api/admin/report/preview', '_blank') }, 'Voir le rapport')) : null);
 }

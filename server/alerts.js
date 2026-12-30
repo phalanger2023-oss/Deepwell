@@ -6,6 +6,7 @@ import { db, now, getSetting, setSetting } from './db.js';
 import { notifyAdmins } from './push.js';
 import { healthSnapshot } from './status.js';
 import { lastBackup } from './backup.js';
+import { syncReport } from './report.js';
 import { causeOf, openIncident, closeIncident, startSampler } from './incidents.js';
 
 const H = 3600_000;
@@ -45,6 +46,7 @@ export async function healthSweep({ snapshot = healthSnapshot(), at = Date.now()
   }
   setSetting('alerts_state', JSON.stringify(state));
   for (const a of sent) await notifyAdmins({ title: a.title, body: [a.cause || a.body, a.inc ? 'Touche pour voir la fiche.' : ''].filter(Boolean).join(' ').slice(0, 290), tag: `srv-${a.key}`, url: a.inc ? `/#/settings/server/${a.inc}` : '/#/settings/server' }, { urgency: a.level >= 3 ? 'high' : 'normal', ttl: 6 * 3600, bypassQuiet: a.level >= 3 }); // les graves passent même avant 7 h
+  if (sent.length) syncReport(`alerte : ${sent.map((a) => a.key).join(', ')}`).catch(() => {}); // rapport Drive à jour dès qu'une alerte apparaît ou disparaît
   return { active: active.map((a) => a.key), sent: sent.map((a) => a.key) };
 }
 

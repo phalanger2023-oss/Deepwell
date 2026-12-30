@@ -8,6 +8,7 @@ export const RELEASES = [
   {
     version: '3.2.2', date: '2026-12-23',
     nouveautes: [
+      'Serveur : « Rapport pour Claude » — un fichier Markdown (état, alertes en cours, incidents et causes probables, résumé 24 h, sauvegardes) tenu à jour dans le Drive de l’administrateur à chaque alerte puis toutes les 6 h, pour pouvoir être lu sans copier-coller. Activation dans Réglages › Administration › Serveur ; rien n’est exposé sur internet.',
       'Formules : calcul instantané — taper « 12*(3+4)= » propose le résultat, Tab l’insère (fonctions usuelles, puissances, factorielle, pourcentages, virgule décimale).',
       'Formules : équations alignées — align(2x+3=11; =8; x=4) écrit les étapes l’une sous l’autre, alignées sur le signe « = » (aussi dans les Modèles).',
       'Formules mathématiques : écriture rapide, comme sur papier (a/b, x^2, x_i, sqrt(x), alpha, <=, ->, sum_(i=1)^n, mat(1,2;3,4), cases(…), "texte"). Le LaTeX reste accepté et peut être mélangé. Aperçu en direct, parenthèses automatiques, Tab pour sortir d’une parenthèse, suggestions pendant la frappe (lettres grecques, fonctions), signalement des erreurs de syntaxe.',
