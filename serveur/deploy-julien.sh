@@ -18,6 +18,11 @@ STATE=/var/lib/deploy-julien; mkdir -p "$STATE"; chmod 755 "$STATE"   # version 
 [ -d "$DIR" ] || { echo "Dossier introuvable : $DIR"; exit 1; }
 cd "$DIR"
 
+# état de la machine, écrit dans le journal du déploiement : permet de voir ce qui sature (processeur, mémoire, disque) avant / après la construction
+snap() {
+  echo "-- $1 : $(uptime | sed 's/.*load average/charge/') | mémoire utilisée $(free -m | awk '/^Mem:/{printf "%s/%s Mo", $3, $2}') | échange $(free -m | awk '/^Swap:/{printf "%s Mo", $3}') | disque $(df -h / | awk 'NR==2{print $5}') | $(nproc) cœurs"
+  docker stats --no-stream --format '   {{.Name}} : processeur {{.CPUPerc}}, mémoire {{.MemUsage}}' 2>/dev/null | sort -t: -k3 -r | head -6 || true
+}
 preparer() {  # fichier compose résolu, figé et lisible par root seulement : le contrôle porte sur le fichier réellement lancé
   TMP=$(mktemp /root/compose-XXXXXX); chmod 600 "$TMP"; trap 'rm -f "$TMP" "$TMP.json"' EXIT
   docker compose -p "$APP" config > "$TMP"
@@ -42,8 +47,10 @@ case "$ACTION" in
       if [ "$BEFORE" != "$AFTER" ]; then echo "$BEFORE" > "$STATE/$APP.prev"; chmod 644 "$STATE/$APP.prev"; fi   # mémorise la version à restaurer en cas de problème
     fi
     preparer
+    T0=$SECONDS; snap "avant la construction"
     if [ "$ACTION" = rebuild ]; then echo "== Construction sans cache"; docker compose -p "$APP" -f "$TMP" build --no-cache; docker compose -p "$APP" -f "$TMP" up -d
     else echo "== Construction et démarrage"; docker compose -p "$APP" -f "$TMP" up -d --build; fi
+    echo "== Construction et démarrage terminés en $((SECONDS - T0)) s"; snap "après la construction"
     docker compose -p "$APP" -f "$TMP" ps
     # vérification : le conteneur doit rester démarré (pas de boucle de redémarrage) ; sinon le déploiement est déclaré en échec
     echo "== Vérification du démarrage"; sleep 8

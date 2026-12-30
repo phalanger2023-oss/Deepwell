@@ -1,5 +1,5 @@
 /**
- * Localisation estimée d'une adresse IP, 100 % hors ligne (base geoip-lite embarquée : aucune donnée ne quitte le serveur).
+ * Localisation estimée d'une adresse IP, 100 % hors ligne (bases DB-IP et ASN embarquées : aucune donnée ne quitte le serveur).
  * C'est une estimation : précise au niveau du pays, souvent de la région, parfois de la ville (la position de l'opérateur, pas de la personne).
  */
 import net from 'node:net';
@@ -8,17 +8,19 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 // Base plus fine : DB-IP « City Lite » (CC BY 4.0, mise à jour chaque mois par le paquet npm) + base des fournisseurs d'accès (ASN).
-// Chargées à la première utilisation ; si elles manquent, on retombe sur geoip-lite.
+// Chargées à la première utilisation et libérées après 5 min d'inactivité. (L'ancienne base geoip-lite, 110 Mo en mémoire et sur disque, a été retirée.)
 const req = createRequire(import.meta.url);
-const readers = {};
-const reader = (pkg, file) => { // un fichier par famille d'adresses (IPv4 / IPv6), chargé seulement quand il sert (économie de mémoire)
+let readers = {};
+let idleTimer = null;
+/** Les bases occupent beaucoup de mémoire (≈ 70 Mo pour l'IPv4, autant pour l'IPv6) : on les libère après 5 min sans recherche (les résultats déjà trouvés restent en cache). */
+function touch() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { readers = {}; }, 5 * 60_000); idleTimer.unref?.();
+}
+const reader = (pkg, file) => { touch(); // un fichier par famille d'adresses (IPv4 / IPv6), chargé seulement quand il sert (économie de mémoire)
   const key = `${pkg}/${file}`;
   if (!(key in readers)) { readers[key] = null; try { readers[key] = new Reader(readFileSync(`${path4(pkg)}/${file}`)); } catch { readers[key] = null; } }
   return readers[key];
-};
-let legacy; const geoLegacy = (ip) => { // ancienne base : seulement si la nouvelle est absente
-  if (legacy === undefined) { try { legacy = req('geoip-lite'); } catch { legacy = null; } }
-  try { return legacy?.lookup(ip) || null; } catch { return null; }
 };
 const path4 = (pkg) => { const p = req.resolve(`${pkg}/package.json`); return p.slice(0, p.lastIndexOf('/')); };
 const rd = (pkg, base, ip) => { try { return reader(pkg, `${base}-${ip.includes(':') ? 'ipv6' : 'ipv4'}.mmdb`)?.get(ip) || null; } catch { return null; } };
@@ -41,7 +43,7 @@ export function locate(rawIp) {
   else {
     const c = rd('@ip-location-db/dbip-city-mmdb', 'dbip-city', ip);
     const a = rd('@ip-location-db/asn-mmdb', 'asn', ip);
-    const g = c ? null : geoLegacy(ip);
+    const g = null;
     const isp = a?.autonomous_system_organization || '';
     const kind = isp && HOSTING.test(isp) ? 'serveur / VPN probable' : '';
     const cc = c?.country_code || g?.country || '';

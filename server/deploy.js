@@ -42,7 +42,7 @@ const cleanStale = () => db.prepare("UPDATE deploy_jobs SET status='failed', fin
 // --- état distant (GitHub, dépôts publics) : dernier commit de main, mis en cache 60 s ---
 const ghCache = new Map();
 async function remoteHead(app) {
-  const c = ghCache.get(app); if (c && Date.now() - c.at < 60_000) return c.v;
+  const c = ghCache.get(app); if (c && Date.now() - c.at < 120_000) return c.v;
   let v = null;
   try {
     const r = await fetch(`https://api.github.com/repos/${APPS[app].repo}/commits/main`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(6000) });
@@ -95,20 +95,50 @@ export async function previewNotes(app, { fetchImpl = fetch, from: f0, to: t0 } 
 const REBUILD_RE = /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|requirements[\w.-]*\.txt|Pipfile(\.lock)?|pyproject\.toml|poetry\.lock|Dockerfile(\.[\w-]+)?|\.dockerignore|docker-compose[\w.-]*\.ya?ml|compose[\w.-]*\.ya?ml)$/i;
 export const rebuildFiles = (files) => files.filter((f) => REBUILD_RE.test(f));
 
+/** Fichiers lus directement sur raw.githubusercontent.com (sans limite d'API) quand la comparaison GitHub est impossible. */
+const BUILD_FILES = ['package.json', 'package-lock.json', 'Dockerfile', '.dockerignore', 'docker-compose.yml', 'requirements.txt'];
+async function rawBuildFiles(app, ref, fetchImpl) {
+  const out = {};
+  await Promise.all(BUILD_FILES.map(async (f) => {
+    const r = await fetchImpl(`https://raw.githubusercontent.com/${APPS[app].repo}/${ref}/${f}`, { headers: { 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(8000) });
+    out[f] = r.ok ? await r.text() : r.status === 404 ? null : (() => { throw new Error(`HTTP ${r.status}`); })();
+  }));
+  return out;
+}
+/** Plan de secours : compare le CONTENU des fichiers de construction entre les deux versions. Renvoie null si on ne peut pas conclure. */
+async function planFromRaw(app, from, to, fetchImpl) {
+  try {
+    const [x, y] = await Promise.all([rawBuildFiles(app, from, fetchImpl), rawBuildFiles(app, to, fetchImpl)]);
+    if (!(x['Dockerfile'] != null && y['Dockerfile'] != null)) return null; // pas de Dockerfile lisible : on ne peut pas conclure
+    const hit = BUILD_FILES.filter((f) => x[f] !== y[f]);
+    return hit.length ? { action: 'rebuild', reason: `modifié : ${hit.join(', ')}` } : { action: 'deploy', reason: 'dépendances et Dockerfile identiques (vérifié sur les fichiers eux-mêmes)' };
+  } catch { return null; }
+}
+const planCache = new Map(); // « appli:de:vers » → plan (réponses fiables seulement, 10 min) : l'API GitHub sans jeton n'accorde que 60 appels par heure et par adresse
+
 /** Choisit tout seul « deploy » (simple) ou « rebuild » (sans cache) en comparant la version en ligne et la dernière sur GitHub.
- *  Dans le doute (version en ligne inconnue, GitHub injoignable, comparaison trop grande) : rebuild, qui est toujours sûr (juste plus long). */
+ *  Si l'API GitHub refuse (limite d'appels atteinte…), on compare les fichiers eux-mêmes ; dans le doute seulement : rebuild, toujours sûr (juste plus long). */
 export async function planUpdate(app, { fetchImpl = fetch, from: f0, to: t0 } = {}) { // from/to : seulement pour les tests
   const from = f0 ?? heads[app], to = t0 ?? (await remoteHead(app))?.sha;
   if (!from || !to) return { action: 'rebuild', reason: 'version en ligne ou GitHub inconnus : reconstruction par prudence' };
   if (from === to) return { action: 'deploy', reason: 'déjà à jour', same: true };
+  const key = `${app}:${from}:${to}`, useCache = fetchImpl === fetch, c = useCache && planCache.get(key);
+  if (c && Date.now() - c.at < 600_000) return c.v;
+  const keep = (v) => { if (useCache) planCache.set(key, { at: Date.now(), v }); return v; };
+  let why = '';
   try {
     const r = await fetchImpl(`https://api.github.com/repos/${APPS[app].repo}/compare/${from}...${to}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'deepwell' }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return { action: 'rebuild', reason: `comparaison GitHub impossible (HTTP ${r.status}) : reconstruction par prudence` };
-    const j = await r.json(), files = (j.files || []).map((f) => String(f.filename)).concat((j.files || []).map((f) => String(f.previous_filename || '')).filter(Boolean));
-    if ((j.files || []).length >= 300 || j.status === 'diverged' || j.status === 'behind') return { action: 'rebuild', reason: 'trop de changements ou historique différent : reconstruction par prudence' };
-    const hit = [...new Set(rebuildFiles(files))];
-    return hit.length ? { action: 'rebuild', reason: `modifié : ${hit.join(', ')}`, files: (j.files || []).length } : { action: 'deploy', reason: `${(j.files || []).length} fichier(s) modifié(s), aucune dépendance ni Dockerfile`, files: (j.files || []).length };
-  } catch { return { action: 'rebuild', reason: 'comparaison GitHub injoignable : reconstruction par prudence' }; }
+    if (r.ok) {
+      const j = await r.json(), files = (j.files || []).map((f) => String(f.filename)).concat((j.files || []).map((f) => String(f.previous_filename || '')).filter(Boolean));
+      if ((j.files || []).length >= 300 || j.status === 'diverged' || j.status === 'behind') return { action: 'rebuild', reason: 'trop de changements ou historique différent : reconstruction par prudence' };
+      const hit = [...new Set(rebuildFiles(files))];
+      return keep(hit.length ? { action: 'rebuild', reason: `modifié : ${hit.join(', ')}`, files: (j.files || []).length } : { action: 'deploy', reason: `${(j.files || []).length} fichier(s) modifié(s), aucune dépendance ni Dockerfile`, files: (j.files || []).length });
+    }
+    why = `comparaison GitHub impossible (HTTP ${r.status})`;
+  } catch { why = 'comparaison GitHub injoignable'; }
+  const raw = await planFromRaw(app, from, to, fetchImpl);
+  if (raw) return keep({ ...raw, reason: `${raw.reason} — ${why}, comparaison faite sur les fichiers` });
+  return { action: 'rebuild', reason: `${why} : reconstruction par prudence` };
 }
 
 /** Espace : tailles utiles pour décider quoi alléger (aucune suppression ici). */

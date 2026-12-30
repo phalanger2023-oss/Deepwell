@@ -18,7 +18,6 @@
     "@ip-location-db/dbip-city-mmdb": "^2.3.2026060513",
     "adm-zip": "^0.6.1",
     "express": "^5.1.0",
-    "geoip-lite": "^2.0.3",
     "maxmind": "^5.1.1",
     "web-push": "^4.0.0"
   }

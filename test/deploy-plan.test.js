@@ -31,3 +31,16 @@ test('choix automatique : dans le doute, reconstruction (sûre)', async () => {
   assert.equal((await planUpdate('deepwell', { from: A, to: B, fetchImpl: cmp(Array.from({ length: 300 }, (_, i) => `f${i}.js`)) })).action, 'rebuild');
   const same = await planUpdate('deepwell', { from: A, to: A }); assert.equal(same.action, 'deploy'); assert.equal(same.same, true);
 });
+test('API GitHub refusée (limite d’appels) : comparaison des fichiers eux-mêmes, au lieu d’une reconstruction systématique', async () => {
+  const files = (over = {}) => ({ 'package.json': '{"a":1}', 'package-lock.json': 'L', Dockerfile: 'FROM x', '.dockerignore': null, 'docker-compose.yml': 'c', 'requirements.txt': null, ...over });
+  const mk = (a, b) => async (url) => {
+    if (String(url).includes('api.github.com')) return { ok: false, status: 403 };
+    const m = /\/(a{40}|b{40})\/(.+)$/.exec(String(url)); const f = (m[1][0] === 'a' ? a : b)[m[2]];
+    return f == null ? { ok: false, status: 404 } : { ok: true, text: async () => f };
+  };
+  const same = await planUpdate('deepwell', { from: A, to: B, fetchImpl: mk(files(), files()) });
+  assert.equal(same.action, 'deploy'); assert.match(same.reason, /403/);
+  const dep = await planUpdate('deepwell', { from: A, to: B, fetchImpl: mk(files(), files({ 'package.json': '{"a":2}' })) });
+  assert.equal(dep.action, 'rebuild'); assert.match(dep.reason, /package\.json/);
+  assert.equal((await planUpdate('deepwell', { from: A, to: B, fetchImpl: mk(files({ Dockerfile: null }), files({ Dockerfile: null })) })).action, 'rebuild'); // rien de lisible : prudence
+});
