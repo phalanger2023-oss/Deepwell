@@ -1,6 +1,7 @@
 /** Page « Notifications » (la cloche) : tout ce que DeepWell a envoyé (absences, P.CM.S., alertes serveur, infos), avec un clic qui ouvre la page à l'origine de la notification. */
 import { toast, confirmBox } from './util.js';
 import { vi } from './icons.js';
+import { illustration } from './illus.js';
 
 const KINDS = [[/^abs-/, 'users', 'Absences', '#3b82f6'], [/^pcms/, 'cloud-rain', 'P.CM.S.', '#0ea5e9'], [/^srv-/, 'server', 'Serveur', '#f59e0b'], [/^fun-/, 'chart-column', 'Statistiques', '#8b5cf6']];
 const kindOf = (tag) => { const k = KINDS.find(([re]) => re.test(tag || '')); return k ? { icon: k[1], label: k[2], color: k[3] } : { icon: 'bell', label: 'DeepWell', color: '#64748b' }; };
@@ -44,13 +45,13 @@ export async function showNotifications({ S, mainEl, topbar, drawSidebar, h, api
     chips.replaceChildren(...(data.items.length ? [chip('all', 'Toutes'), chip('unseen', `Non lues${un ? ` (${un})` : ''}`), ...labels.map((l) => chip(l, l))] : []));
     const kids = []; let last = '';
     for (const it of visible()) { const d = dayName(it.at); if (d !== last) { kids.push(h('h3', { class: 'nt-day' }, d)); last = d; } kids.push(row(it)); }
-    list.replaceChildren(...(kids.length ? kids : [h('p', { class: 'nt-empty muted' }, data.items.length ? 'Aucune notification dans ce filtre.' : 'Aucune notification pour l’instant. Elles apparaissent ici dès que DeepWell t’en envoie (absences, trajet du matin, alertes du serveur…).')]));
+    list.replaceChildren(...(kids.length ? kids : [h('div', { class: 'empty-state' }, illustration('bell', 130), h('p', { class: 'nt-empty muted' }, data.items.length ? 'Aucune notification dans ce filtre.' : 'Aucune notification pour l’instant. Elles apparaissent ici dès que DeepWell t’en envoie (absences, trajet du matin, alertes du serveur…).'))]));
   }
   draw();
   const markAll = async () => { try { setUnseen((await api.post('/api/push/inbox/seen', {})).unseen); data.items.forEach((i) => { i.seen = 1; }); draw(); } catch (e) { toast(e.message, 'error'); } };
   const clearAll = async () => { if (!(await confirmBox('Vider toutes les notifications ?'))) return; try { await api.del('/api/push/inbox'); data.items = []; setUnseen(0); draw(); } catch (e) { toast(e.message, 'error'); } };
   mainEl.replaceChildren(topbar([{ title: 'Notifications' }]), h('div', { class: 'scroll' }, h('div', { class: 'page nt-page' },
-    h('div', { class: 'nt-head' }, h('div', {}, h('h1', { class: 'title static' }, '🔔 Notifications'), sub), h('a', { class: 'nt-gear', href: '#/settings/appearance', title: 'Réglages des notifications', 'aria-label': 'Réglages des notifications' }, vi('settings', 20))),
+    h('div', { class: 'nt-head' }, h('div', {}, h('h1', { class: 'title static' }, vi('bell', 24), ' Notifications'), sub), h('a', { class: 'nt-gear', href: '#/settings/appearance', title: 'Réglages des notifications', 'aria-label': 'Réglages des notifications' }, vi('settings', 20))),
     chips, list,
     h('div', { class: 'nt-bar' },
       h('button', { class: 'btn', type: 'button', onclick: markAll }, vi('check-check', 16), ' Tout lu'),

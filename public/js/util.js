@@ -50,7 +50,7 @@ export function modal(title, body, { wide = false, onClose } = {}) {
   const esc_ = (e) => { if (e.key === 'Escape') close(); };
   const back = h('div', { class: 'modal-back', onmousedown: (e) => { if (e.target === back) close(); } },
     h('div', { class: `modal ${wide ? 'wide' : ''}`, role: 'dialog', 'aria-label': title },
-      h('div', { class: 'modal-head' }, h('b', {}, title), h('button', { class: 'icon-btn', onclick: close, 'aria-label': 'Fermer' }, '✕')),
+      h('div', { class: 'modal-head' }, h('b', {}, title), h('button', { class: 'icon-btn', onclick: close, 'aria-label': 'Fermer' }, closeGlyph())),
       h('div', { class: 'modal-body' }, body)));
   document.addEventListener('keydown', esc_);
   document.body.append(back);
@@ -135,3 +135,6 @@ export function scrollToEl(getEl, extra = 14) {
     if (Math.abs(el.getBoundingClientRect().top - base - offset) > 8) place(false);
   }, ms);
 }
+
+/** Croix de fermeture vectorielle (masque CSS, même rendu que les autres icônes). */
+export function closeGlyph(size = 16) { const s = document.createElement('span'); s.className = 'vicon'; s.setAttribute('aria-hidden', 'true'); s.style.setProperty('--m', 'url(/icons/x.svg)'); s.style.setProperty('--s', size + 'px'); return s; }

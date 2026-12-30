@@ -12,6 +12,7 @@ import { openComments, closeComments, openThreadsByBlock, openThreadCount } from
 import { rtPlain, plainRt } from './richtext.js';
 import { titleToDom, domToRt, attachTitleMentions } from './titlemention.js';
 import { prettify, formatDate, getPrefs, setPrefs, deviceTz, allTimezones, todayIso } from './dates.js';
+import { illustration } from './illus.js';
 import { iconNode, vi, pickIcon, kindIcon, makeIcon, parseIcon, ICON_COLORS } from './icons.js';
 import { popMenu, movePicker, autoClose } from './menus.js';
 import './math.js';
@@ -142,7 +143,7 @@ function renderAuth(me) {
         S.me = r.user; if (await syncPrefs()) applyTheme(); if (await pdmHandoff()) return; startShell(false);
       } catch (x) { err.textContent = x.message; }
     } },
-      h('div', { class: 'logo' }, S.settings.site_name || 'Deepwell'),
+      h('div', { class: 'logo' }, illustration('mark', 30), S.settings.site_name || 'Deepwell'),
       h('h2', {}, mode === 'login' ? 'Connexion' : me.needsSetup ? 'Créer le compte administrateur' : 'Créer un compte'),
       mode === 'register' ? name : null, email, pw, mode === 'login' ? h('label', { class: 'check small' }, remember, 'Rester connecté 90 jours sur cet appareil') : null, err,
       h('button', { class: 'btn primary wide' }, mode === 'login' ? 'Se connecter' : 'Créer le compte'),
@@ -194,7 +195,7 @@ async function startShell(publicOnly) {
       if (Date.now() - lastAbs < 10 * 60_000) return; lastAbs = Date.now();
       let b; try { b = await api.get('/api/push/inbox?limit=0'); } catch { return; } const more = b.unseen > (S.absUnseen || 0);
       S.absUnseen = b.unseen; S.absProblem = b.problem; drawSidebar();
-      if (b.unseen && (first || more)) toast(`🔔 ${b.unseen} notification${b.unseen > 1 ? 's' : ''} non lue${b.unseen > 1 ? 's' : ''}`);
+      if (b.unseen && (first || more)) toast(`${b.unseen} notification${b.unseen > 1 ? 's' : ''} non lue${b.unseen > 1 ? 's' : ''}`);
       else if (b.problem && first) toast('⚠️ Absences : la lecture de la page de l’école ne fonctionne plus', 'error');
     };
     setTimeout(() => syncAppIcons({ favicon: S.settings.favicon, accent: S.settings.accent }), 2500); // icônes de l'application = icône du site (réglages)
@@ -241,8 +242,8 @@ async function route() {
 }
 
 function showEmpty() {
-  mainEl.replaceChildren(topbar([]), h('div', { class: 'empty' },
-    h('h2', {}, 'Bienvenue 👋'), h('p', {}, 'Votre espace est vide. Créez une première page ou importez votre contenu Notion.'),
+  mainEl.replaceChildren(topbar([]), h('div', { class: 'empty' }, illustration('welcome', 170),
+    h('h2', {}, 'Bienvenue'), h('p', {}, 'Votre espace est vide. Créez une première page ou importez votre contenu Notion.'),
     h('div', { class: 'row-center' }, h('button', { class: 'btn primary', onclick: () => newPage(null) }, '＋ Nouvelle page'),
       h('button', { class: 'btn', onclick: () => (location.hash = '#/settings/import') }, 'Importer depuis Notion'))));
 }
@@ -608,7 +609,7 @@ function openSearch() {
   const close = () => { back.remove(); window.__palRefresh = null; document.removeEventListener('keydown', onKey, true); };
   const back = h('div', { class: 'palette', onmousedown: (e) => { if (e.target === back) close(); } },
     h('div', { class: 'palette-box', role: 'dialog', 'aria-label': 'Recherche' },
-      h('div', { class: 'palette-head' }, h('span', { class: 'palette-ico' }, '🔍'), input, h('kbd', {}, 'Échap')),
+      h('div', { class: 'palette-head' }, h('span', { class: 'palette-ico' }, vi('search', 20)), input, h('kbd', {}, 'Échap')),
       list,
       h('div', { class: 'palette-foot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' naviguer'), h('span', {}, h('kbd', {}, '↵'), ' ouvrir'), h('span', {}, 'clic droit : actions'), h('span', {}, h('kbd', {}, 'Échap'), ' fermer'))));
   let rows = [], sel = 0, seq = 0;
@@ -1352,10 +1353,10 @@ async function showTrash() {
   const trashed = S.tree.pages.filter((p) => p.archived);
   const byId = new Map(S.tree.pages.map((p) => [p.id, p]));
   const top = trashed.filter((p) => !byId.get(p.parent_id)?.archived);
-  mainEl.replaceChildren(topbar([{ title: 'Corbeille' }]), h('div', { class: 'scroll' }, h('div', { class: 'page' }, h('h1', { class: 'title static' }, '🗑 Corbeille'),
+  mainEl.replaceChildren(topbar([{ title: 'Corbeille' }]), h('div', { class: 'scroll' }, h('div', { class: 'page' }, h('h1', { class: 'title static' }, vi('trash-2', 26), ' Corbeille'),
     top.length ? top.map((p) => h('div', { class: 'trash-item' }, h('span', { class: 'trash-name' }, pageIcon(p), ' ', prettify(p.title) || 'Sans titre'),
       h('button', { class: 'btn small', onclick: async () => { await api.patch(`/api/pages/${p.id}`, { archived: false }); await showTrash(); } }, 'Restaurer'),
-      h('button', { class: 'btn small danger', onclick: async () => { if (await confirmBox(`Supprimer définitivement « ${p.title || 'Sans titre'} » et ses sous-pages ? Action irréversible.`)) { await api.del(`/api/pages/${p.id}?permanent=1`); await showTrash(); } } }, 'Supprimer'))) : h('div', { class: 'muted' }, 'La corbeille est vide. A.D.O. : aucun document obsolète.'))));
+      h('button', { class: 'btn small danger', onclick: async () => { if (await confirmBox(`Supprimer définitivement « ${p.title || 'Sans titre'} » et ses sous-pages ? Action irréversible.`)) { await api.del(`/api/pages/${p.id}?permanent=1`); await showTrash(); } } }, 'Supprimer'))) : h('div', { class: 'empty-state' }, illustration('trash', 130), h('div', { class: 'muted' }, 'La corbeille est vide. A.D.O. : aucun document obsolète.')))));
 }
 
 // ================= notes de version =================
@@ -1389,7 +1390,7 @@ async function showSettings(tab, sub = '') {
   const cats = SETTINGS.filter((c) => isAdmin || !c.admin), cat = cats.find((c) => c.tabs.some(([k]) => k === tab)) || cats[0];
   const panel = h('div', { class: 'settings-panel' });
   mainEl.replaceChildren(topbar([{ title: 'Réglages' }]), h('div', { class: 'scroll' }, h('div', { class: 'page settings' },
-    h('h1', { class: 'title static' }, '⚙ Réglages'),
+    h('h1', { class: 'title static' }, vi('settings', 24), ' Réglages'),
     h('div', { class: 'tabs cats' }, cats.map((c) => h('a', { href: `#/settings/${c.tabs[0][0]}`, class: c.key === cat.key ? 'on' : '' }, vi(c.icon, 15), c.label, c.admin ? h('span', { class: 'rel-tag' }, 'réservé') : null))),
     cat.tabs.length > 1 ? h('div', { class: 'tabs subs' }, cat.tabs.map(([k, l]) => h('a', { href: `#/settings/${k}`, class: k === tab ? 'on' : '' }, l))) : null, panel)));
   const fn = { bug: tabBug, reports: tabReports, profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,

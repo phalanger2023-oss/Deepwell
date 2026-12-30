@@ -2,7 +2,7 @@
 import sys, os, json, time, subprocess, tempfile; sys.path.insert(0, os.path.dirname(__file__))
 from dwh import *
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1300, 'height': 900}); errs = []
+    b = p.chromium.launch(); pg = b.new_page(bypass_csp=True, viewport={'width': 1300, 'height': 900}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     setup(pg); r = pg.request
     tok = r.post(B + '/api/deploy/token', headers=H, data='{}').json()['token']

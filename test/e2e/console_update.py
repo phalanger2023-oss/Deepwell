@@ -18,7 +18,7 @@ def route(rt):
         return rt.fulfill(json={'status': 'running' if jobs[i] < 2 else 'done'})
     rt.fulfill(status=404, json={})
 with sync_playwright() as pw:
-    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    br = pw.chromium.launch(); pg = br.new_page(bypass_csp=True, viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     setup(pg); pg.goto(B + '/'); pg.wait_for_timeout(600)
     pg.route('**/api/deploy/**', route)
     def cmd(t):

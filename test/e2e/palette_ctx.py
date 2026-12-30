@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from dwh import *
 from playwright.sync_api import sync_playwright
 with sync_playwright() as pw:
-    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    br = pw.chromium.launch(); pg = br.new_page(bypass_csp=True, viewport={'width': 1200, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     setup(pg); r = pg.request
     for t in ('Zebulon alpha', 'Zebulon beta'): r.post(B + '/api/pages', headers=H, data=json.dumps({'title': t}))
     pg.goto(B + '/'); pg.wait_for_timeout(800)

@@ -3,7 +3,7 @@ import json
 from dwh import *
 
 with sync_playwright() as pw:
-    br = pw.chromium.launch(); ctx = br.new_context(viewport={'width': 390, 'height': 800}, is_mobile=True, has_touch=True, accept_downloads=True); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    br = pw.chromium.launch(); ctx = br.new_context(bypass_csp=True, viewport={'width': 390, 'height': 800}, is_mobile=True, has_touch=True, accept_downloads=True); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pid = setup(pg); r = pg.request
     svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#d44c47"/></svg>'
     up = r.post(B + '/api/files', headers={'x-dw': '1', 'content-type': 'image/svg+xml', 'x-filename': 'rond.svg'}, data=svg).json()

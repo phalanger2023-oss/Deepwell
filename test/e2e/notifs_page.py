@@ -3,7 +3,7 @@ import json, subprocess
 from dwh import *
 
 with sync_playwright() as pw:
-    br = pw.chromium.launch(); ctx = br.new_context(viewport={'width': 1100, 'height': 900}); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    br = pw.chromium.launch(); ctx = br.new_context(bypass_csp=True, viewport={'width': 1100, 'height': 900}); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pid = setup(pg); r = pg.request
     # page des absences + une page P.CM.S. simulée par une page normale
     assert r.post(B + f'/api/absences/page/{pid}/enable', headers=H, data='{}').ok

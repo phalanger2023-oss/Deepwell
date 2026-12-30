@@ -3,7 +3,7 @@ import json, os
 from dwh import *
 
 with sync_playwright() as pw:
-    br = pw.chromium.launch(); ctx = br.new_context(viewport={'width': 1100, 'height': 900}, accept_downloads=True); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    br = pw.chromium.launch(); ctx = br.new_context(bypass_csp=True, viewport={'width': 1100, 'height': 900}, accept_downloads=True); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pid = setup(pg); r = pg.request
     pg.goto(B + '/#/settings/terms'); pg.wait_for_selector('.tm-row', timeout=8000)
     assert pg.locator('.tm-row').count() == 32, pg.locator('.tm-row').count()  # 18 d'origine + 14 ajoutés à la mise à jour

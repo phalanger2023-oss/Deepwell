@@ -5,7 +5,7 @@
  */
 import { h, esc, uuid, safeUrl, ask, askCode, toast, $$, scrollToEl } from './util.js';
 import { lockText, unlockText, redactedItem } from './redact.js';
-import { DW_CLASSES, classItem, catOf, splitPrefixQuery, plainDef } from './dwclasses.js';
+import { DW_CLASSES, CATEGORIES, classItem, catOf, splitPrefixQuery, plainDef } from './dwclasses.js';
 import { equationBlock } from './math.js';
 import { rtToHtml, htmlToRt, plainRt, rtPlain, colorClass, endsWithAtom, startsWithAtom, CENSURE_BLANK } from './richtext.js';
 import { formatDate, prettify, pickDate, todayIso } from './dates.js';
@@ -57,7 +57,8 @@ const SLASH_ITEMS = [
   ['Équation', 'equation', 'équation maths'], ['Zone de censure', 'redacted_zone', 'censure censuré redacted expurgé expurger caviardé caviarder censure barre noire zone vide scp'], ['Table des matières', 'table_of_contents', 'sommaire table des matières'], ['Fichiers du chapitre', 'school_files', 'fichiers chapitre drive pièces jointes scolaire'], ['Sous-page', 'child_page', 'page sous-page'], ['π — jeu de mémoire', 'pi_page', 'pi π jeu mémoire décimales'], ['Google Drive', 'drive_file', 'google drive fichier'],
   ['Bouton', 'button', 'bouton button action automatisation routine'], ['Graphique', 'chart', 'graphique chart diagramme statistiques'], ['Graphique en courbe', 'chart:line', 'graphique courbe ligne'], ['Graphique en anneau', 'chart:donut', 'graphique anneau camembert pie'],
 ];
-const SLASH_ICONS = { redacted_zone: '█', school_files: '📎', paragraph: 'T', heading_1: 'H1', heading_2: 'H2', heading_3: 'H3', bulleted_list_item: '•', numbered_list_item: '1.', to_do: '☑', toggle: '▸', quote: '▌', callout: '💡', code: '</>', divider: '—', image: '🖼', file: '📎', video: '🎬', pdf: '📄', audio: '🎵', bookmark: '🔖', embed: '🌐', table: '▦', column_list2: '▥', column_list3: '▥', equation: '∑', table_of_contents: '☰', child_page: '📄', drive_file: '△', button: '▶', chart: '📊', 'chart:line': '📈', 'chart:donut': '◔' };
+const SLASH_ICONS = { redacted_zone: 'ico:eraser', school_files: 'ico:paperclip', paragraph: 'ico:text', heading_1: 'ico:heading-1', heading_2: 'ico:heading-2', heading_3: 'ico:heading-3', bulleted_list_item: 'ico:list', numbered_list_item: 'ico:list-ordered', to_do: 'ico:square-check', toggle: 'ico:chevron-right', quote: 'ico:quote', callout: 'ico:lightbulb', code: 'ico:code', divider: 'ico:minus', image: 'ico:image', file: 'ico:paperclip', video: 'ico:video', pdf: 'ico:file-text', audio: 'ico:music', bookmark: 'ico:bookmark', embed: 'ico:globe', table: 'ico:table', column_list2: 'ico:columns-2', column_list3: 'ico:columns-3', equation: 'ico:sigma', table_of_contents: 'ico:table-of-contents', child_page: 'ico:file-text', drive_file: 'ico:triangle', button: 'ico:mouse-pointer-click', chart: 'ico:chart-column', 'chart:line': 'ico:chart-line', 'chart:donut': 'ico:chart-pie' };
+const slashGlyph = (ic) => (typeof ic === 'string' && ic.startsWith('ico:') ? vi(ic.slice(4), 18) : ic);
 
 const SHORTCUTS = [
   [/^#{1}\s$/, 'heading_1'], [/^#{2}\s$/, 'heading_2'], [/^#{3}\s$/, 'heading_3'], [/^[-*+]\s$/, 'bulleted_list_item'],
@@ -482,8 +483,8 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
 
     // 2) transformer, puis mise en forme du bloc
     if (text) {
-      const kinds = [['paragraph', 'T', 'Texte'], ['heading_1', 'H1', 'Titre 1'], ['heading_2', 'H2', 'Titre 2'], ['heading_3', 'H3', 'Titre 3'], ['bulleted_list_item', '•', 'Puces'], ['numbered_list_item', '1.', 'Numérotée'], ['to_do', '☑', 'À faire'], ['toggle', '▸', 'Toggle'], ['quote', '▌', 'Citation'], ['callout', '!', 'Cadre']];
-      m.append(h('div', { class: 'bm-sep' }), h('div', { class: 'bm-group' }, h('div', { class: 'bm-title' }, 'Transformer en'), h('div', { class: 'bm-kinds' }, kinds.map(([t, g, l]) => h('button', { class: node.type === t ? 'on' : '', title: l, 'aria-label': l, onclick: () => apply(() => convert(node, t)) }, g)))));
+      const kinds = [['paragraph', 'ico:text', 'Texte'], ['heading_1', 'ico:heading-1', 'Titre 1'], ['heading_2', 'ico:heading-2', 'Titre 2'], ['heading_3', 'ico:heading-3', 'Titre 3'], ['bulleted_list_item', 'ico:list', 'Puces'], ['numbered_list_item', 'ico:list-ordered', 'Numérotée'], ['to_do', 'ico:square-check', 'À faire'], ['toggle', 'ico:chevron-right', 'Toggle'], ['quote', 'ico:quote', 'Citation'], ['callout', 'ico:lightbulb', 'Cadre']];
+      m.append(h('div', { class: 'bm-sep' }), h('div', { class: 'bm-group' }, h('div', { class: 'bm-title' }, 'Transformer en'), h('div', { class: 'bm-kinds' }, kinds.map(([t, g, l]) => h('button', { class: node.type === t ? 'on' : '', title: l, 'aria-label': l, onclick: () => apply(() => convert(node, t)) }, slashGlyph(g))))));
     }
     if (node.type === 'divider') {
       const cur = node.content.color, custom = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(cur || '') ? cur : '#9b9a97', title: 'Couleur personnalisée' });
@@ -663,9 +664,9 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     let lastSection = null;
     const rows = [];
     slash.items.forEach((it, i) => {
-      if (it.section && it.section !== lastSection) { rows.push(h('div', { class: 'slash-section' }, it.section)); lastSection = it.section; }
+      if (it.section && it.section !== lastSection) { rows.push(h('div', { class: 'slash-section' }, it.sectionColor ? h('span', { class: `sec-dot${it.sectionDashed ? ' dashed' : ''}`, style: `--c:${it.sectionColor}` }) : null, it.section)); lastSection = it.section; }
       rows.push(h('div', { class: `slash-item ${i === slash.sel ? 'sel' : ''}`, onmousedown: (e) => { e.preventDefault(); slash.sel = i; runPopup(); } },
-        h('span', it.color ? { class: 'ico', style: `color:${it.color}` } : { class: 'ico' }, it.icon), h('span', { class: 'lbl' }, it.label, it.sub ? h('small', {}, it.sub) : null)));
+        h('span', it.color ? { class: 'ico', style: `color:${it.color}` } : { class: 'ico' }, slashGlyph(it.icon)), h('span', { class: 'lbl' }, it.label, it.sub ? h('small', {}, it.sub) : null)));
     });
     menu.replaceChildren(...rows);
     const r = getSelection().getRangeAt(0).getBoundingClientRect(), box = (r.height ? r : slash.el.getBoundingClientRect());
@@ -713,11 +714,15 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   function openSlash2(el, node, q) {
     const nq = norm(q);
     const catName = (id) => catOf(id)?.name || '', dot = (c) => (catOf(c.cat)?.dashed ? '◌' : '●');
-    const mk = (c, label, run) => ({ section: 'Terminologie', icon: dot(c), color: catOf(c.cat)?.color, label, sub: [catName(c.cat), plainDef(c.def)].filter(Boolean).join(' · '), kw: ['classe', 'terme', c.key, c.label, catName(c.cat), ...(c.aliases || [])], run });
+    const mk = (c, label, run) => ({ section: catName(c.cat) || 'Autres', sectionColor: catOf(c.cat)?.color, sectionDashed: !!catOf(c.cat)?.dashed, cat: c.cat, icon: dot(c), color: catOf(c.cat)?.color, label, sub: plainDef(c.def), kw: ['classe', 'terme', c.key, c.label, catName(c.cat), ...(c.aliases || [])], run });
     // « Hypota-Archon » : un préfixe suivi d'un terme propose directement la combinaison
     const sp = splitPrefixQuery(q), qq = sp ? sp.rest : nq;
     const pool = sp ? DW_CLASSES.filter((c) => !c.prefix).map((c) => mk(c, `${sp.prefix.label}-${c.label}`, () => insertMention(classItem(c.key, sp.prefix.key)))) : DW_CLASSES.map((c) => mk(c, c.label, () => insertMention(classItem(c.key))));
-    const items = pool.map((it, i) => ({ it, i, r: !qq ? 0 : rank(qq, ...(sp ? [] : [it.label]), ...it.kw) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.it);
+    const ranked = pool.map((it, i) => ({ it, i, r: !qq ? 0 : rank(qq, ...(sp ? [] : [it.label]), ...it.kw) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.i - b.i);
+    // sections par catégorie : sans recherche, dans l'ordre des catégories ; avec recherche, la catégorie du meilleur résultat d'abord
+    const catPos = (id) => { const k = CATEGORIES.findIndex((c) => c.id === id); return k < 0 ? 999 : k; };
+    const groups = new Map(); for (const x of ranked) { if (!groups.has(x.it.cat)) groups.set(x.it.cat, { best: x.r, pos: catPos(x.it.cat), list: [] }); groups.get(x.it.cat).list.push(x); }
+    const items = [...groups.values()].sort((a, b) => (qq ? a.best - b.best : 0) || a.pos - b.pos).flatMap((g) => (qq ? g.list : g.list.sort((a, b) => a.i - b.i)).map((x) => x.it));
     if (!items.length) return closeSlash();
     slash = { kind: 'dslash', pre: 2, el, node, q, items, sel: Math.min(slash?.kind === 'dslash' ? slash.sel : 0, items.length - 1) };
     drawPopup();
@@ -750,14 +755,14 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     const tm = (kind, label) => mentionItem({ type: 'template_mention', template_mention: { type: 'template_mention_date', template_mention_date: kind } }, label);
     const dateItems = [['Aujourd’hui', 0], ['Demain', 1], ['Hier', -1]].filter(([l]) => !nq || norm(l).includes(nq) || 'date'.startsWith(nq))
       .map(([l, d]) => tpl && d === 0
-        ? { section: 'Dates', icon: '📌', label: l, sub: 'remplacé par la date de création de la page', run: () => insertMention(tm('today', '@Aujourd’hui')) }
-        : { section: 'Dates', icon: '📅', label: l, sub: formatDate(todayIso(d)), run: () => insertMention(mentionItem({ type: 'date', date: { start: todayIso(d), end: null, time_zone: null } }, todayIso(d))) });
+        ? { section: 'Dates', icon: 'ico:pin', label: l, sub: 'remplacé par la date de création de la page', run: () => insertMention(tm('today', '@Aujourd’hui')) }
+        : { section: 'Dates', icon: 'ico:calendar', label: l, sub: formatDate(todayIso(d)), run: () => insertMention(mentionItem({ type: 'date', date: { start: todayIso(d), end: null, time_zone: null } }, todayIso(d))) });
     const nowIso = () => new Date().toISOString();
     if (!nq || norm('maintenant heure now').includes(nq) || 'date'.startsWith(nq)) dateItems.unshift(tpl
-      ? { section: 'Dates', icon: '📌', label: 'Maintenant', sub: 'remplacé par la date et l’heure de création de la page', run: () => insertMention(tm('now', '@Maintenant')) }
-      : { section: 'Dates', icon: '🕒', label: 'Maintenant', sub: formatDate(nowIso()) + ' (date et heure)', run: () => { const n = nowIso(); insertMention(mentionItem({ type: 'date', date: { start: n, end: null, time_zone: null } }, n)); } });
+      ? { section: 'Dates', icon: 'ico:pin', label: 'Maintenant', sub: 'remplacé par la date et l’heure de création de la page', run: () => insertMention(tm('now', '@Maintenant')) }
+      : { section: 'Dates', icon: 'ico:clock', label: 'Maintenant', sub: formatDate(nowIso()) + ' (date et heure)', run: () => { const n = nowIso(); insertMention(mentionItem({ type: 'date', date: { start: n, end: null, time_zone: null } }, n)); } });
     if (!nq || 'choisir une date calendrier'.includes(nq) || nq.startsWith('dat')) {
-      dateItems.push({ section: 'Dates', icon: '🗓', label: 'Choisir une date…', run: async () => {
+      dateItems.push({ section: 'Dates', icon: 'ico:calendar', label: 'Choisir une date…', run: async () => {
         const { el: e2 } = takeTrigger(); const saved = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
         const d = await pickDate({});
         focusEl(e2); if (saved) { getSelection().removeAllRanges(); getSelection().addRange(saved); }
@@ -765,7 +770,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
       } });
     }
     const people = (await (hooks.users?.() ?? [])).filter((u) => !nq || norm(`${u.name} ${u.email}`).includes(nq)).slice(0, 5)
-      .map((u) => ({ section: 'Personnes', icon: '👤', label: u.name || u.email, sub: u.name ? u.email : '', run: () => insertMention(mentionItem({ type: 'user', user: { object: 'user', id: u.id, name: u.name || u.email } }, `@${u.name || u.email}`)) }));
+      .map((u) => ({ section: 'Personnes', icon: 'ico:user-round', label: u.name || u.email, sub: u.name ? u.email : '', run: () => insertMention(mentionItem({ type: 'user', user: { object: 'user', id: u.id, name: u.name || u.email } }, `@${u.name || u.email}`)) }));
     const pageRows = (list) => list.slice(0, 8).map((p) => ({ section: 'Pages', icon: iconNode(p.icon, 18, kindIcon(p.kind)), label: prettify(p.title) || 'Sans titre', sub: p.parent_title ? prettify(p.parent_title) : '',
       run: () => insertMention(mentionItem({ type: 'page', page: { id: p.id } }, p.title || 'Sans titre')) }));
     const show = (pages, final) => {
@@ -1509,7 +1514,7 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
     bar.hidden = true; getSelection().removeAllRanges(); render(); changed();
   }
   const listPop = () => h('div', {}, h('div', { class: 'bm-title' }, 'Mettre les blocs en…'),
-    [['bulleted_list_item', '•', 'Liste à puces'], ['numbered_list_item', '1.', 'Liste numérotée'], ['to_do', '☑', 'Liste à cocher'], ['paragraph', 'T', 'Texte normal']].map(([t, ic, l]) => popItem([h('span', { class: 'sw fp-ico' }, ic), l], () => listify(t))));
+    [['bulleted_list_item', 'ico:list', 'Liste à puces'], ['numbered_list_item', 'ico:list-ordered', 'Liste numérotée'], ['to_do', 'ico:square-check', 'Liste à cocher'], ['paragraph', 'ico:text', 'Texte normal']].map(([t, ic, l]) => popItem([h('span', { class: 'sw fp-ico' }, slashGlyph(ic)), l], () => listify(t))));
   const fmtBtn = (label, title, fn) => h('button', { title, 'aria-label': title, onmousedown: (e) => { e.preventDefault(); fn(e.currentTarget); } }, label);
   bar.append(fmtBtn(h('b', {}, 'B'), 'Gras (Ctrl+B)', () => toggleFormat('bold')), fmtBtn(h('i', {}, 'I'), 'Italique (Ctrl+I)', () => toggleFormat('italic')),
     fmtBtn(h('u', {}, 'U'), 'Souligné (Ctrl+U)', () => toggleFormat('underline')), fmtBtn(h('s', {}, 'S'), 'Barré', () => toggleFormat('strikeThrough')),

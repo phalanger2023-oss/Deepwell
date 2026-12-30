@@ -1520,3 +1520,60 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 body.phone .page.settings .set-section, .page.settings .set-section { border-radius: 14px; }
 .page.settings .tabs a { white-space: nowrap; }
 @media (max-width: 899px) { .page.settings .tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; } .page.settings .tabs::-webkit-scrollbar { display: none; } .page.settings .tabs.subs a.on { background: var(--fg); color: var(--bg); border-radius: 999px; border-bottom-color: transparent; } }
+
+/* ============ 3.6 : illustrations, icônes et animations ============
+   Animations : uniquement transform/opacité (rien qui recalcule la mise en page), courtes, coupées si l'appareil demande moins de mouvement. */
+.illus { display: block; margin: 0 auto 14px; } .illus svg, .brand-mark svg { display: block; margin: 0 auto; overflow: visible; }
+.empty-state { text-align: center; padding: 28px 12px 40px; }
+.il-sh { fill: color-mix(in srgb, var(--fg) 7%, transparent); }
+.il-card { fill: var(--card); stroke: color-mix(in srgb, var(--fg) 22%, transparent); stroke-width: 1.75; stroke-linejoin: round; }
+.il-acc { fill: color-mix(in srgb, var(--accent) 80%, transparent); }
+.il-acc-s { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: color-mix(in srgb, var(--accent) 60%, transparent); stroke-width: 1.75; }
+.il-line { fill: color-mix(in srgb, var(--fg) 12%, transparent); }
+.il-dot { fill: var(--accent); } .il-dot2 { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
+.il-spark { fill: none; stroke: var(--card); stroke-width: 2; stroke-linecap: round; }
+.illus-trash .il-spark, .illus-search .il-spark { stroke: color-mix(in srgb, var(--fg) 30%, transparent); }
+.il-lid { fill: none; stroke: color-mix(in srgb, var(--fg) 40%, transparent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.il-check { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.il-handle { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; }
+.brand-mark { display: inline-block; vertical-align: middle; margin-right: 9px; line-height: 0; }
+.il-mk { fill: var(--accent); } .il-mk-r { fill: none; stroke: rgba(255,255,255,.88); stroke-width: 2.2; } .il-mk-c { fill: #fff; }
+.auth-card .logo { display: flex; align-items: center; justify-content: center; margin-bottom: 4px; }
+.illus-welcome svg, .illus-bell svg { animation: dw-float 4.5s ease-in-out infinite; }
+@keyframes dw-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+/* entrées douces : la page, les cartes, les menus, les notifications */
+@keyframes dw-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes dw-fade { from { opacity: 0; } }
+@keyframes dw-toast { from { opacity: 0; transform: translate(-50%, 10px); } }
+.scroll > .page, .empty, .auth-card { animation: dw-in .24s var(--ease) backwards; }
+.modal-back { animation: dw-fade .16s ease-out backwards; }
+.ctx-menu, .slash-menu, .fmt-bar, .toc-panel, .eq-panel, .eq-pal { animation: dw-pop .14s var(--ease) backwards; }
+.toast { animation: dw-toast .22s var(--ease) backwards; }
+.set-section, .trash-item { animation: dw-in .26s var(--ease) backwards; }
+.settings-panel > .set-section:nth-child(2) { animation-delay: .03s; } .settings-panel > .set-section:nth-child(3) { animation-delay: .06s; } .settings-panel > .set-section:nth-child(n+4) { animation-delay: .09s; }
+
+/* retours au toucher / au survol */
+a, button, .si, .si-btn, .btn, .icon-btn, .slash-item { transition: background-color .14s ease, color .14s ease, box-shadow .14s ease, transform .1s ease, opacity .14s ease; }
+.icon-btn:active, .si-btn:active { transform: scale(.96); }
+.icon-btn { border-radius: 8px; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; border-radius: 6px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible, [contenteditable]:focus-visible { outline: 0; }
+.slash-item { border-radius: 8px; } .slash-item .ico { border-radius: 8px; color: var(--muted); } .slash-item.sel .ico, .slash-item:hover .ico { color: var(--fg); }
+.slash-item .ico .vicon { display: block; }
+.fp-ico .vicon, .bm-kinds .vicon { display: block; margin: auto; }
+.palette-ico .vicon { display: block; }
+h1.title.static .vicon { margin-right: 4px; vertical-align: -3px; color: var(--muted); }
+.modal-head .icon-btn .vicon { display: block; }
+.sb-tree .si { transition: background-color .14s ease, box-shadow .14s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll > .page, .empty, .auth-card, .modal-back, .ctx-menu, .slash-menu, .fmt-bar, .toc-panel, .eq-panel, .eq-pal, .toast, .set-section, .trash-item, .modal, .palette-box, .illus svg { animation: none !important; }
+  * { transition-duration: .01ms !important; }
+}
+.auth { min-height: 100vh; min-height: 100dvh; background: var(--canvas); }
+.auth-card { border: 0; border-radius: 18px; box-shadow: var(--shadow); padding: 30px 28px; }
+
+/* menus « / » et « // » : en-têtes de section nets, collés en haut pendant le défilement */
+.slash-section { position: sticky; top: -1px; z-index: 1; display: flex; align-items: center; gap: 7px; background: var(--card); padding: 9px 10px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.slash-section .sec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; } .slash-section .sec-dot.dashed { background: transparent; border: 1.5px dashed var(--c); box-sizing: border-box; }
