@@ -899,6 +899,10 @@ async function showPage(id) {
         await renderDatabase(host, { page: d.page, rows: d.children.map((x) => ({ id: x.id, title: x.title, icon: x.icon, cover: x.cover, legacy: x.legacy, locked: x.locked, srank: x.srank, total: x.total, props: x.props || {} })), role: S.token ? 'view' : d.role, onChange: refreshTree });
         return true;
       },
+      reanchorComments: S.token ? null : (list) => { // le texte commenté a bougé : le fil le suit (enregistré côté serveur)
+        for (const u of list) { const c = S.comments.find((x) => x.id === u.id); if (c) Object.assign(c, { block_id: u.block_id, anchor: u.anchor, quote: u.quote }); for (const r of S.comments) if (r.parent_id === u.id) r.block_id = u.block_id; api.patch(`/api/pages/${page.id}/comments/${u.id}`, { block_id: u.block_id, anchor: u.anchor, quote: u.quote }).catch(() => {}); }
+        S.editor?.setComments(openThreadsByBlock(S.comments));
+      },
       commentBlock: S.token ? null : (blockId, label, quote, anchor) => showComments(page, role, { block_id: blockId, label, quote, anchor }),
       openComments: (blockId, cid) => showComments(page, role, null, cid),
       rightClickMode: () => store.get('dw_ctx_mode', 'deepwell'),

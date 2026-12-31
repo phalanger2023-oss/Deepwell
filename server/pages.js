@@ -533,7 +533,17 @@ pagesRouter.post('/:id/comments', requireAuth, (req, res) => {
 pagesRouter.patch('/:id/comments/:cid', requireAuth, (req, res) => {
   const role = accessFor(req.user, req.params.id), c = db.prepare('SELECT * FROM comments WHERE id=? AND page_id=?').get(req.params.cid, req.params.id);
   if (!c) return res.status(404).json({ error: 'Commentaire introuvable' });
-  const { resolved, body, created_at } = req.body || {};
+  const { resolved, body, created_at, block_id, anchor, quote } = req.body || {};
+  if (block_id !== undefined || anchor !== undefined || quote !== undefined) {
+    // ré-ancrage automatique : le texte commenté a changé de bloc ou de position (le fil le suit)
+    if (!can(role, 'comment')) return res.status(403).json({ error: 'Droits insuffisants' });
+    if (!c.block_id || c.parent_id) return res.status(400).json({ error: 'Ce commentaire n’est pas lié à un texte' });
+    const b = typeof block_id === 'string' && block_id && block_id.length <= 64 ? block_id : c.block_id;
+    const a = Number.isInteger(anchor) && anchor >= 0 && anchor < 1e7 ? anchor : c.anchor;
+    const q = typeof quote === 'string' && quote.trim() ? quote.slice(0, 300) : c.quote;
+    db.prepare('UPDATE comments SET block_id=?, anchor=?, quote=? WHERE id=?').run(b, a, q, c.id);
+    db.prepare('UPDATE comments SET block_id=? WHERE parent_id=?').run(b, c.id); // les réponses restent dans le même fil
+  }
   if (created_at !== undefined) {
     // date d'ajout d'origine : modifiable uniquement avec le mode développeur (Réglages), par l'auteur ou le propriétaire de la page
     if (getSetting('dev_mode', '0') !== '1') return res.status(403).json({ error: 'Mode développeur désactivé : la date de création d’un commentaire n’est pas modifiable' });

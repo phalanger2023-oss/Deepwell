@@ -211,21 +211,46 @@ export function createEditor(host, { blocks, editable, hooks, openAll = false })
   }
   // surlignage des textes commentés (CSS Custom Highlight API : le contenu de la page n'est pas modifié)
   let commentMarks = [], markRanges = [];
+  /** Texte d'un bloc (hors pastilles) et ses nœuds, pour retrouver un passage commenté. */
+  const txtMap = (txt) => { const nodes = []; const w = document.createTreeWalker(txt, NodeFilter.SHOW_TEXT); let n, full = ''; while ((n = w.nextNode())) { if (n.parentElement?.closest('[contenteditable="false"]')) continue; nodes.push([n, full.length]); full += n.data; } return { nodes, full }; };
+  /** Où est le passage commenté dans `full` ? Exact (position puis recherche), puis tolérant : le début et/ou la fin du passage si le milieu a été modifié. */
+  function findQuote(full, m) {
+    const q = m.quote; if (!q) return null;
+    if (full.substr(m.anchor, q.length) === q) return [m.anchor, m.anchor + q.length];
+    const at = full.indexOf(q); if (at >= 0) return [at, at + q.length];
+    const ks = [0.6, 0.4, 0.25].map((f) => Math.ceil(q.length * f)).filter((k) => k >= 6 && k < q.length);
+    for (const k of ks) { // début ET fin retrouvés (le milieu a été modifié) : le passage les relie
+      const hi = full.indexOf(q.slice(0, k)), ti = full.lastIndexOf(q.slice(-k));
+      if (hi >= 0 && ti >= hi && ti + k - hi <= q.length * 2 + 20) return [hi, ti + k];
+    }
+    for (const k of ks) { // un seul côté retrouvé : on étend à la longueur d'origine
+      const hi = full.indexOf(q.slice(0, k)), ti = full.lastIndexOf(q.slice(-k));
+      if (hi >= 0) return [hi, Math.min(full.length, hi + q.length)];
+      if (ti >= 0) return [Math.max(0, ti + k - q.length), ti + k];
+    }
+    return null;
+  }
+  let reTimer = 0, rePending = new Map();
   function paintMarks() {
     markRanges = [];
     if (typeof CSS === 'undefined' || !CSS.highlights) return;
+    const all = rootTxts(), claimed = new Set();
     for (const m of commentMarks) {
-      const txt = rootTxts().find((t) => t.closest('.block')?.dataset.id === m.block_id); if (!txt) continue;
-      const nodes = []; const w = document.createTreeWalker(txt, NodeFilter.SHOW_TEXT); let n, full = '';
-      while ((n = w.nextNode())) { if (n.parentElement?.closest('[contenteditable="false"]')) continue; nodes.push([n, full.length]); full += n.data; }
-      const at = full.substr(m.anchor, m.quote.length) === m.quote ? m.anchor : full.indexOf(m.quote);
-      if (at < 0) continue;
-      const loc = (pos, end) => { for (const [nd, st] of nodes) if (pos >= st && (pos < st + nd.data.length || (end && pos === st + nd.data.length))) return [nd, pos - st]; return null; };
-      const a = loc(at, false), z = loc(at + m.quote.length, true); if (!a || !z) continue;
+      let txt = all.find((t) => t.closest('.block')?.dataset.id === m.block_id), map = txt ? txtMap(txt) : null, hit = map ? findQuote(map.full, m) : null;
+      // le passage n'est plus dans son bloc (bloc converti en autre chose, découpé, fusionné, sorti d'un cadre…) : on le cherche dans toute la page et le fil le suit
+      if (!hit && editable && (txt || !info(m.block_id))) {
+        for (const t of all) { if (t === txt || claimed.has(t) || !t.closest('.block')) continue; const mp = txtMap(t), h2 = findQuote(mp.full, { ...m, anchor: -1 }); if (h2 && mp.full.includes(m.quote)) { txt = t; map = mp; hit = h2; break; } }
+      }
+      if (!hit || !map) continue;
+      const [at, end] = hit, loc = (pos, e) => { for (const [nd, st] of map.nodes) if (pos >= st && (pos < st + nd.data.length || (e && pos === st + nd.data.length))) return [nd, pos - st]; return null; };
+      const a = loc(at, false), z = loc(end, true); if (!a || !z) continue;
       const rg = document.createRange(); try { rg.setStart(...a); rg.setEnd(...z); } catch { continue; }
+      const bid = txt.closest('.block').dataset.id, nq = map.full.slice(at, end).slice(0, 300);
+      if (bid !== m.block_id || at !== m.anchor || (nq !== m.quote && nq.trim())) { m.block_id = bid; m.anchor = at; m.quote = nq; rePending.set(m.id, { id: m.id, block_id: bid, anchor: at, quote: nq }); }
       markRanges.push({ rg, id: m.id, block_id: m.block_id, body: m.body, author: m.author, replies: m.replies || 0, at: m.created_at });
     }
     if (markRanges.length) CSS.highlights.set('cm-hl', new Highlight(...markRanges.map((x) => x.rg))); else CSS.highlights.delete('cm-hl');
+    if (rePending.size && editable && hooks.reanchorComments) { clearTimeout(reTimer); reTimer = setTimeout(() => { const list = [...rePending.values()]; rePending.clear(); hooks.reanchorComments(list); }, 1500); }
   }
   let markTimer = 0; const repaintSoon = () => { clearTimeout(markTimer); markTimer = setTimeout(paintMarks, 250); };
   host.addEventListener('input', repaintSoon);

@@ -52,6 +52,7 @@ export const RELEASES = [
       'Page météo des trajets : brouillard, nuit et vent évalués de façon moins sévère (la pluie et le gel restent évalués strictement) ; le brouillard indique la visibilité en mètres.',
     ],
     corrections: [
+      'Commentaires : un commentaire lié à un passage de texte garde ce passage quand on touche au bloc — bloc coupé en deux, fusionné avec un autre, sorti d’un cadre ou déplacé, ou passage modifié à l’intérieur. Le fil suit le texte et son rattachement est enregistré automatiquement.',
       'Termes « // » : une fois insérés dans le texte, ils sont alignés sur la ligne de base (plus de décalage vers le bas) et leur pastille suit la hauteur du texte, y compris à la césure d’une ligne.',
       'Notifications d’alerte du serveur : elles ouvraient un onglet inexistant (le profil) au lieu de la page Serveur.',
       'Alerte « Sauvegarde trop ancienne » : la date de la dernière sauvegarde est maintenant la plus récente de toutes (une sauvegarde « avant déploiement » ancienne n’est plus prise à tort pour la dernière). Si une sauvegarde échoue vraiment, la cause est affichée dans l’alerte et en haut de la page Sauvegardes. Un sous-dossier dans les fichiers téléversés ne fait plus échouer la sauvegarde.',
