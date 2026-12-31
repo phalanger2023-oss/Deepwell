@@ -116,7 +116,7 @@ pagesRouter.get('/search', requireAuth, (req, res) => {
  * Propriétés à remplissage automatique d'une base : colonnes « Nombre » marquées auto_increment et colonnes « ID unique » (Notion).
  * Une nouvelle ligne reçoit (plus grande valeur existante) + 1 ; la valeur reste modifiable à la main ensuite.
  */
-function autoProps(parentId) {
+export function autoProps(parentId) {
   const par = parentId && db.prepare('SELECT kind, schema FROM pages WHERE id=?').get(parentId);
   if (!par || par.kind !== 'database') return {};
   const schema = parse(par.schema, {}) || {}, out = {};
@@ -136,7 +136,7 @@ function autoProps(parentId) {
  * Une nouvelle ligne les reçoit ; les valeurs qui ne correspondent plus à une propriété existante du même type sont ignorées.
  */
 const DEFAULT_TYPES = new Set(['select', 'status', 'multi_select', 'checkbox', 'number', 'rich_text', 'url', 'email', 'phone_number']);
-function defaultProps(parentId) {
+export function defaultProps(parentId) {
   const par = parentId && db.prepare('SELECT kind, schema, props FROM pages WHERE id=?').get(parentId);
   if (!par || par.kind !== 'database') return {};
   const schema = parse(par.schema, {}) || {}, defs = parse(par.props, {})?.dw_defaults, out = {};
@@ -323,7 +323,7 @@ pagesRouter.delete('/:id', requireAuth, (req, res) => {
 const MIN_GAP_MS = 5 * 60_000, MAX_VERSIONS = 120;
 const versionRow = (v) => ({ id: v.id, created_at: v.created_at, user: v.user_name || '', title: v.title, n: v.n, preview: v.preview, reason: v.reason });
 /** Enregistre l'état ACTUEL de la page (avant une modification) si rien n'a été gardé depuis `minGap` ms et si le contenu a changé. */
-function snapshot(pageId, user, reason = '', minGap = MIN_GAP_MS) {
+export function snapshot(pageId, user, reason = '', minGap = MIN_GAP_MS) {
   const lastAt = db.prepare('SELECT created_at FROM page_versions WHERE page_id=? ORDER BY created_at DESC LIMIT 1').get(pageId);
   if (lastAt && now() - lastAt.created_at < minGap) return null; // le plus fréquent : on n'a pas besoin de charger l'instantané précédent
   const last = lastAt && db.prepare('SELECT created_at, data FROM page_versions WHERE page_id=? ORDER BY created_at DESC LIMIT 1').get(pageId);
@@ -482,7 +482,7 @@ function dedupePageLinks(list) {
     return { ...b, type: 'paragraph', content: { color: 'default', rich_text: [{ type: 'mention', mention: { type: 'page', page: { id: target } }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' }, plain_text: title, href: null }] } };
   });
 }
-function writeBlocks(pageId, list) {
+export function writeBlocks(pageId, list) {
   list = dedupePageLinks(list);
   const t = now();
   {

@@ -31,3 +31,9 @@ Si `package.json` ou le `Dockerfile` ont changé : `docker compose build --no-ca
 ```
 docker run --rm -v deepwell_data:/donnees -v "$PWD":/sauvegarde alpine tar czf /sauvegarde/deepwell-data.tgz -C /donnees .
 ```
+
+## Projets (API)
+Route `/api/projects` (session connectée) : `POST /` crée un projet sous la page « PA projet » à partir d'un descriptif JSON
+(`title`, `icon`, `summary`, `status`, `start`, `end`, `notify` [7,1,0], `time` "08:00", `milestones` [{title,date,time?,notes?,notify?}],
+`sections` [{title,icon?,text?,items[]}], `links`, `notes`, `replace`), `GET /` liste, `GET /:id`, `POST /:id/milestones`,
+`POST /:id/track` (suivre une page existante), `DELETE /:id/track`, `GET|PUT /hub`. Aucune migration manuelle : les tables se créent au démarrage.

@@ -29,6 +29,7 @@ import { pushRouter, startPushRelease } from './push.js';
 import { startAlerts } from './alerts.js';
 import { incidentsRouter } from './incidents.js';
 import { reportRouter, startReportSync } from './report.js';
+import { projectsRouter, startProjectSweep } from './projects.js';
 import { startFunStats } from './funstats.js';
 import { appiconsRouter, appIconPublic } from './appicons.js';
 import { censureRouter, migrateCensure, needsMigration } from './censure.js';
@@ -82,6 +83,7 @@ app.use('/api/drive', driveCallback);
 app.use(express.json({ limit: '30mb' }));
 app.use('/api/auth', authRouter);
 app.use('/api/pages', pagesRouter);
+app.use('/api/projects', projectsRouter);
 app.use('/api/drive', driveRouter);
 app.use('/api/school', schoolRouter);
 app.use('/api/pfiles', pageFilesRouter);
@@ -211,7 +213,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     catch (e) { console.error('[censure] conversion impossible :', e.message); }
   })();
   startJobWorker();
-  startGcalSweep(); startPcmsSweep(); startMorningSweep(); startAbsencesSweep(); startAlerts(); startReportSync(); startFunStats(); startPushRelease();
+  startGcalSweep(); startPcmsSweep(); startMorningSweep(); startAbsencesSweep(); startAlerts(); startReportSync(); startProjectSweep(); startFunStats(); startPushRelease();
   localizeRemoteIcons().then((n) => n && console.log(`Icônes Notion rapatriées : ${n}`)).catch(() => {});
   app.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Deepwell : http://localhost:${port}`));
 }
