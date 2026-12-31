@@ -1577,3 +1577,7 @@ h1.title.static .vicon { margin-right: 4px; vertical-align: -3px; color: var(--m
 /* menus « / » et « // » : en-têtes de section nets, collés en haut pendant le défilement */
 .slash-section { position: sticky; top: -1px; z-index: 1; display: flex; align-items: center; gap: 7px; background: var(--card); padding: 9px 10px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .slash-section .sec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; } .slash-section .sec-dot.dashed { background: transparent; border: 1.5px dashed var(--c); box-sizing: border-box; }
+
+/* termes « // » dans le texte : alignés sur la ligne de base (plus de décalage vers le bas), pastille qui suit la hauteur du texte */
+.atom-dw_class { display: inline; vertical-align: baseline; line-height: inherit; font-size: .92em; padding: .08em .5em; overflow: visible; box-decoration-break: clone; -webkit-box-decoration-break: clone; border-radius: .4em; }
+.atom-dw_class.dashed { padding: .04em .46em; }
