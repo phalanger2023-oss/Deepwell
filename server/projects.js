@@ -148,6 +148,8 @@ export function buildProject(spec, cfg) {
   const start = spec.start ? (isDate(spec.start) ? spec.start : (() => { throw err('« start » : date AAAA-MM-JJ'); })()) : '', end = spec.end ? (isDate(spec.end) ? spec.end : (() => { throw err('« end » : date AAAA-MM-JJ'); })()) : '';
   const ms = cleanMilestones(spec.milestones, cfg.notify);
 
+  add('callout', { rich_text: [dateMention(zdate(now()), null), run(' ')], icon: { type: 'emoji', emoji: '⌛' }, color: 'gray_background' }); // date de création, comme sur tes pages
+  add('divider', {});
   if (summary) callout('🎯', `**Objectif**\n${summary}`, 'blue_background');
   const row = add('column_list', {});
   const card = (emoji, label, value, color) => { const col = add('column', {}, row.id); callout(emoji, `**${label}**\n${value}`, color, col.id); };
@@ -160,33 +162,41 @@ export function buildProject(spec, cfg) {
   if (ms.length) for (const m of ms) blocks.push(todoBlock(m));
   else add('paragraph', { rich_text: rich('Aucun jalon pour l’instant : ajoute une case à cocher, puis une date (@) pour recevoir un rappel.'), color: 'gray' });
 
+  const listOf = (v, what) => { if (v == null) return []; if (!Array.isArray(v) || v.length > 200) throw err(`« ${what} » : liste de 200 éléments au plus`); return v; };
+  const flat = (title, items, checked = null) => { // sections visibles en permanence (sans repli), à ta façon : titre puis éléments
+    if (!items.length) return;
+    heading(2, title);
+    for (const it of items) { const b = typeof it === 'string' && checked != null ? itemBlock({ todo: it, checked }, null) : itemBlock(it, null); blocks.push(b); }
+  };
+  flat('📋 Cahier des charges', listOf(spec.cahier, 'cahier'));
+  flat('🛠️ À faire', listOf(spec.todo, 'todo'), false);
+  flat('✅ Faits', listOf(spec.done, 'done'), true);
   const sections = spec.sections == null ? [] : spec.sections;
   if (!Array.isArray(sections) || sections.length > 50) throw err('« sections » : 50 sections au plus');
   sections.forEach((s, i) => {
     if (!s || typeof s !== 'object') throw err(`Section ${i + 1} invalide`);
     const title = txt(s.title, 200, `Section ${i + 1}`).trim();
     if (!title) throw err(`Section ${i + 1} : titre manquant`);
-    const h = heading(2, `${s.icon ? `${String(s.icon).slice(0, 8)} ` : ''}${title}`, { is_toggleable: true });
-    if (s.text) callout(s.emoji || '📌', txt(s.text, 3000, `Section « ${title} »`), SECTION_COLORS[i % SECTION_COLORS.length], h.id);
+    const fold = s.fold === true; // repliable seulement si demandé : sinon le contenu reste visible
+    const h = heading(2, `${s.icon ? `${String(s.icon).slice(0, 8)} ` : ''}${title}`, { is_toggleable: fold }), par = fold ? h.id : null;
+    if (s.text) callout(s.emoji || '📌', txt(s.text, 3000, `Section « ${title} »`), SECTION_COLORS[i % SECTION_COLORS.length], par);
     const items = s.items == null ? [] : s.items;
     if (!Array.isArray(items) || items.length > 200) throw err(`Section « ${title} » : 200 éléments au plus`);
-    for (const it of items) blocks.push(itemBlock(it, h.id));
-    if (!s.text && !items.length) add('paragraph', { rich_text: [], color: 'default' }, h.id);
+    for (const it of items) blocks.push(itemBlock(it, par));
   });
 
   const links = spec.links == null ? [] : spec.links;
   if (!Array.isArray(links) || links.length > 50) throw err('« links » : 50 liens au plus');
   if (links.length) {
-    heading(2, '🔗 Liens', { is_toggleable: true });
-    const h = blocks[blocks.length - 1];
+    heading(2, '🔗 Liens');
     for (const l of links) {
       const label = txt(l?.label, 200, 'Lien'), url = String(l?.url || '');
       if (!/^https?:\/\/\S+$/.test(url) || url.length > 1000) throw err(`Lien « ${label || url} » : adresse http(s) invalide`);
-      add('bulleted_list_item', { rich_text: [run(label || url, {}, url)], color: 'default' }, h.id);
+      add('bulleted_list_item', { rich_text: [run(label || url, {}, url)], color: 'default' });
     }
   }
   const notes = txt(spec.notes, 20000, '« notes »');
-  if (notes.trim()) { heading(2, '📝 Notes', { is_toggleable: true }); const h = blocks[blocks.length - 1]; for (const line of notes.split(/\n+/).filter((x) => x.trim())) add('paragraph', { rich_text: rich(line), color: 'default' }, h.id); }
+  if (notes.trim()) { heading(2, '📝 Notes'); for (const line of notes.split(/\n+/).filter((x) => x.trim())) add('paragraph', { rich_text: rich(line), color: 'default' }); }
   return { blocks, milestones: ms };
 }
 
@@ -198,8 +208,9 @@ export function resolveHub(user, { create = true } = {}) {
   const set = getSetting(hubKey(user.id), '');
   const ok = (id) => id && db.prepare('SELECT id FROM pages WHERE id=? AND archived=0').get(id) && can(accessFor(user, id), 'edit');
   if (ok(set)) return db.prepare('SELECT id,title,kind FROM pages WHERE id=?').get(set);
-  const rows = db.prepare("SELECT id,title,kind,parent_id FROM pages WHERE owner_id=? AND archived=0 AND kind IN ('page','database') ORDER BY (parent_id IS NULL) DESC, created_at").all(user.id);
-  const hit = rows.find((p) => /^(pa\s*)?projets?$/.test(norm(p.title)) || /^pa\s*projets?\b/.test(norm(p.title)));
+  const rows = db.prepare("SELECT id,title,kind,parent_id FROM pages WHERE owner_id=? AND archived=0 AND kind IN ('page','database') ORDER BY created_at").all(user.id);
+  const score = (t) => { const n = norm(t); return /^p\.?\s?a\.?\s*#?\d*\s*[:\-–]?\s*projets?$/.test(n) ? 3 : /^pa\s*projets?$/.test(n) ? 2 : /^projets?$/.test(n) ? 1 : 0; }; // « P.A. 0005 : Projets » d'abord
+  const hit = rows.map((p) => ({ p, sc: score(p.title) })).filter((x) => x.sc).sort((a, b) => b.sc - a.sc)[0]?.p;
   if (hit) return hit;
   if (!create) return null;
   const id = uid(), t = now(), max = db.prepare('SELECT COALESCE(MAX(position),0) m FROM pages WHERE parent_id IS NULL AND owner_id=?').get(user.id).m;
@@ -213,8 +224,9 @@ function cfgOf(body) { return { notify: cleanNotify(body?.notify, DEFAULT_NOTIFY
 
 /** Crée (ou remplace) un projet sous le hub. */
 export function createProject(user, spec, { replace = false } = {}) {
-  const title = txt(spec?.title, 200, '« title »').trim();
+  let title = txt(spec?.title, 200, '« title »').trim();
   if (!title) throw err('« title » : le nom du projet est obligatoire');
+  if (spec.prefix !== false && !/^projet\b/i.test(title)) title = `Projet : ${title}`; // comme tes pages existantes (« Projet : X-ray »)
   const cfg = cfgOf(spec), hub = resolveHub(user), { blocks, milestones } = buildProject(spec, cfg);
   const dup = db.prepare('SELECT id FROM pages WHERE parent_id=? AND archived=0 AND kind=\'page\'').all(hub.id).find((p) => norm(db.prepare('SELECT title FROM pages WHERE id=?').get(p.id).title) === norm(title));
   const icon = spec.icon ? String(spec.icon).slice(0, 8) : '📁';

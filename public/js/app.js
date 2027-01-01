@@ -1380,7 +1380,7 @@ async function showReleases() {
 // ================= réglages =================
 /** Réglages : catégories → sous-catégories. Les catégories « réservées » (administrateur) regroupent tout le pouvoir de gestion de l'instance. */
 const SETTINGS = [
-  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['icons', 'Icônes'], ['terms', 'Terminologie'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
+  { key: 'perso', label: 'Mon espace', icon: 'user', tabs: [['profile', 'Profil'], ['datetime', 'Date et heure'], ['appearance', 'Apparence'], ['icons', 'Icônes'], ['terms', 'Terminologie'], ['projects', 'Projets'], ['bug', 'Signaler un bug'], ['pi', 'π']] },
   { key: 'data', label: 'Données', icon: 'database', tabs: [['drive', 'Google Drive'], ['import', 'Import Notion']] },
   { key: 'admin', label: 'Administration', icon: 'shield', admin: true, tabs: [['users', 'Utilisateurs'], ['activity', 'Connexions et suivi'], ['reports', 'Signalements'], ['backup', 'Sauvegardes'], ['stats', 'Statistiques'], ['deploy', 'Mises à jour'], ['server', 'Serveur']] },
   { key: 'developer', label: 'Développeur', icon: 'code', admin: true, tabs: [['dev', 'Options développeur']] },
@@ -1399,6 +1399,7 @@ async function showSettings(tab, sub = '') {
     cat.tabs.length > 1 ? h('div', { class: 'tabs subs' }, cat.tabs.map(([k, l]) => h('a', { href: `#/settings/${k}`, class: k === tab ? 'on' : '' }, l))) : null, panel)));
   const fn = { bug: tabBug, reports: tabReports, profile: tabProfile, datetime: tabDatetime, appearance: tabAppearance, drive: tabDrive, import: tabImport, backup: tabBackup, activity: tabActivity, users: tabUsers, dev: tabDev,
     icons: async (p) => (await import('./iconsui.js')).tabIcons(p, { section }),
+    projects: async (p) => (await import('./projectsui.js')).tabProjects(p, { section }),
     terms: async (p) => (await import('./termsui.js')).tabTerms(p, { section, S, applySettings }),
     server: async (p) => (await import('./serverstatus.js')).tabServer(p, { section, incident: sub }),
     stats: async (p) => (await import('./statsui.js')).tabStats(p, { section }), deploy: async (p) => (await import('./deployui.js')).tabDeploy(p, { section }), pi: async (p) => (await import('./pigame.js')).tabPi(p, { section, dev: S.me.role === 'admin' && S.settings.dev_mode === '1' }) }[tab] || tabProfile;
